@@ -51,7 +51,7 @@ export function MascotEmptyState({
       </div>
 
       {/* Title */}
-      <h3 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink">
+      <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-ink">
         {title}
       </h3>
 

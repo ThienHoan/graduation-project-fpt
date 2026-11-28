@@ -229,7 +229,7 @@ function BookingSuccessInner() {
           <div className="hidden print:block border-b-2 border-stone-800 pb-4 mb-6">
             <div className="flex justify-between items-start">
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-stone-900 uppercase font-serif">
+                <h1 className="text-2xl font-bold tracking-tight text-stone-900 uppercase">
                   Cổ Phục Rental Atelier
                 </h1>
                 <p className="text-xs text-stone-600 mt-0.5">
@@ -327,7 +327,7 @@ function BookingSuccessInner() {
                       <Clock className="h-5 w-5" />
                     </div>
                     <div>
-                      <h2 className="font-display text-lg sm:text-xl font-bold text-ink">
+                      <h2 className="text-lg sm:text-xl font-bold text-ink">
                         Tiến trình đơn hàng
                       </h2>
                       <p className="text-xs text-stone-500">
@@ -365,7 +365,7 @@ function BookingSuccessInner() {
                       <Shirt className="h-5 w-5" />
                     </div>
                     <div>
-                      <h2 className="font-display text-lg sm:text-xl font-bold text-ink">
+                      <h2 className="text-lg sm:text-xl font-bold text-ink">
                         Trang phục & Phụ kiện giữ lịch
                       </h2>
                       <p className="text-xs text-stone-500">
@@ -405,7 +405,7 @@ function BookingSuccessInner() {
 
                             {/* Garment Info */}
                             <div className="space-y-1">
-                              <h3 className="font-display font-bold text-base sm:text-lg text-ink hover:text-lotus transition">
+                              <h3 className="font-bold text-base sm:text-lg text-ink hover:text-lotus transition">
                                 {item.garmentName ?? "Trang phục Cung Đình Việt Nam"}
                               </h3>
 
@@ -453,7 +453,7 @@ function BookingSuccessInner() {
                                       <span className="text-xs text-stone-400 line-through font-sans tabular-nums">
                                         {formatVND(rawItemTotal)}
                                       </span>
-                                      <span className="font-display text-lg sm:text-xl font-bold text-lotus tabular-nums">
+                                      <span className="text-lg sm:text-xl font-bold text-lotus tabular-nums">
                                         {formatVND(netItemRental)}
                                       </span>
                                     </div>
@@ -465,7 +465,7 @@ function BookingSuccessInner() {
                                     </span>
                                   </div>
                                 ) : (
-                                  <span className="font-display text-lg sm:text-xl font-bold text-ink tabular-nums block">
+                                  <span className="text-lg sm:text-xl font-bold text-ink tabular-nums block">
                                     {formatVND(rawItemTotal)}
                                   </span>
                                 )}
@@ -589,7 +589,7 @@ function BookingSuccessInner() {
                     <HelpCircle className="h-4 w-4" />
                   </div>
                   <div>
-                    <h3 className="font-display text-lg font-bold text-ink">
+                    <h3 className="text-lg font-bold text-ink">
                       Quy trình tiếp theo & Cam kết chất lượng
                     </h3>
                     <p className="text-xs text-stone-500">
@@ -656,7 +656,7 @@ function BookingSuccessInner() {
                       <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-amber-800 bg-amber-100/70 border border-amber-300/50 rounded-full px-2.5 py-0.5">
                         Biên Nhận Chính Thức
                       </span>
-                      <p className="font-display text-3xl font-bold text-lotus mt-1 tracking-tight">
+                      <p className="text-3xl font-bold text-lotus mt-1 tracking-tight">
                         {displayCode}
                       </p>
                     </div>
@@ -758,7 +758,7 @@ function BookingSuccessInner() {
                                 Phương thức: {PAYMENT_METHOD_LABELS[booking.paymentMethod] ?? booking.paymentMethod}
                               </span>
                             </div>
-                            <span className="font-display text-2xl sm:text-3xl font-bold text-lotus">
+                            <span className="text-2xl sm:text-3xl font-bold text-lotus">
                               {formatVND(booking.rentalTotal + booking.depositTotal + (booking.shippingFee ?? 0))}
                             </span>
                           </div>

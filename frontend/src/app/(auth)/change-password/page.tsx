@@ -29,7 +29,7 @@ export default function ChangePasswordPage() {
                 <Shield className="h-6 w-6" />
               </div>
               <div>
-                <h1 className="font-display text-2xl text-oxblood font-semibold">
+                <h1 className="text-2xl text-oxblood font-semibold">
                   Bảo mật & Đổi mật khẩu
                 </h1>
                 <p className="text-sm text-ink/75 mt-0.5">
@@ -42,7 +42,7 @@ export default function ChangePasswordPage() {
           {/* 2-column layout: Form đổi mật khẩu & Thẻ lịch sử bảo mật */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-6 rounded-lg border border-sand/60 bg-white p-6 shadow-sm">
-              <h2 className="font-display text-lg text-ink font-semibold mb-4 border-b border-sand/40 pb-3">
+              <h2 className="text-lg text-ink font-semibold mb-4 border-b border-sand/40 pb-3">
                 Thay đổi mật khẩu
               </h2>
               <ChangePasswordForm />

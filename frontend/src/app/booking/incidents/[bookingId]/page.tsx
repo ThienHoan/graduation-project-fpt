@@ -156,11 +156,11 @@ function QuoteBreakdown({ quote }: { quote: ChangeQuoteResponse }) {
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <div className="rounded-lg border border-lotus/30 bg-lotus/5 px-4 py-3">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-lotus">Thu thêm hôm nay</p>
-          <p className="mt-1 font-display text-2xl text-ink">{formatVND(quote.chargeNow)}</p>
+          <p className="mt-1 text-2xl text-ink">{formatVND(quote.chargeNow)}</p>
         </div>
         <div className="rounded-lg border border-jade/30 bg-jade/5 px-4 py-3">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-jade">Sẽ hoàn lại khi trả đồ</p>
-          <p className="mt-1 font-display text-2xl text-ink">{formatVND(quote.accruedCredit)}</p>
+          <p className="mt-1 text-2xl text-ink">{formatVND(quote.accruedCredit)}</p>
         </div>
       </div>
 
@@ -1167,7 +1167,7 @@ export default function BookingIncidentsPage() {
         <section className="mt-5 rounded-2xl border border-sand bg-white p-5 shadow-sm">
           <div className="flex items-center gap-2">
             <UserRound className="h-4 w-4 text-lotus" />
-            <h2 className="font-display text-xl text-ink">Thông tin khách để liên hệ</h2>
+            <h2 className="text-xl text-ink">Thông tin khách để liên hệ</h2>
           </div>
           <p className="mt-2 text-sm font-semibold text-ink">
             {data.booking.customer?.fullName?.trim() || "Chưa có họ tên"}
@@ -1202,7 +1202,7 @@ export default function BookingIncidentsPage() {
         </div>
       ) : (
         <section className="mt-6 space-y-3">
-          <h2 className="font-display text-2xl text-ink">Món bị ảnh hưởng</h2>
+          <h2 className="text-2xl text-ink">Món bị ảnh hưởng</h2>
           {data.incidents.map((incident) => {
             const snapshot = incident.snapshot;
             return (
@@ -1951,7 +1951,7 @@ export default function BookingIncidentsPage() {
                 <p className="text-xs font-semibold uppercase tracking-[0.22em] text-antique">
                   {quote.requiresHold ? "Báo giá đổi mẫu" : "Báo giá bỏ món"}
                 </p>
-                <h2 className="mt-1 font-display text-2xl text-ink">
+                <h2 className="mt-1 text-2xl text-ink">
                   {quote.status === "awaiting_payment" ? "Chờ thanh toán phần chênh" : "Xem lại thay đổi"}
                 </h2>
               </div>

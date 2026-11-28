@@ -79,7 +79,7 @@ export default function CustomerIncidentsPage() {
       ) : bookings.length === 0 ? (
         <div className="rounded-2xl border border-sand bg-white px-6 py-16 text-center">
           <CheckCircle2 className="mx-auto h-10 w-10 text-jade" />
-          <h2 className="mt-4 font-display text-2xl text-ink">Mọi thứ đã sẵn sàng</h2>
+          <h2 className="mt-4 text-2xl text-ink">Mọi thứ đã sẵn sàng</h2>
           <p className="mx-auto mt-2 max-w-md text-sm leading-7 text-stone-600">
             Hiện không có đơn thuê nào cần đổi mẫu hay bỏ món. Khi cửa hàng phát hiện món không sẵn sàng, sự cố sẽ
             xuất hiện tại đây.
@@ -103,7 +103,7 @@ export default function CustomerIncidentsPage() {
               >
                 <header className="flex flex-col gap-3 border-b border-sand bg-mist/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <p className="font-display text-xl text-ink">Đơn #{booking.bookingCode}</p>
+                    <p className="text-xl text-ink">Đơn #{booking.bookingCode}</p>
                     <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-stone-500">
                       <CalendarDays className="h-3.5 w-3.5" />
                       {formatDate(booking.rentalStartDate)} – {formatDate(booking.rentalEndDate)}

@@ -61,7 +61,6 @@ const inputStyle: React.CSSProperties = {
   border: "none",
   borderBottom: "1px solid #e3beb8",
   padding: "0.75rem 0",
-  fontFamily: "Manrope, sans-serif",
   fontSize: "16px",
   color: "#261816",
   outline: "none",
@@ -260,7 +259,7 @@ export default function CustomerMeasurementsPage() {
     <div>
       {/* Page Header */}
       <div className="mb-12">
-        <h1 className="text-4xl font-medium" style={{ color: "#261816", fontFamily: "EB Garamond, serif" }}>
+        <h1 className="font-display text-4xl font-medium" style={{ color: "#261816" }}>
           Số đo cơ thể
         </h1>
         <p className="mt-2 max-w-2xl text-base leading-relaxed" style={{ color: "#5a403c" }}>
@@ -286,7 +285,7 @@ export default function CustomerMeasurementsPage() {
 
                 {/* Standard Size */}
                 <div>
-                  <h3 className="mb-6 flex items-center gap-2 text-xl font-semibold" style={{ color: "#261816", fontFamily: "EB Garamond, serif" }}>
+                  <h3 className="mb-6 flex items-center gap-2 text-xl font-semibold" style={{ color: "#261816" }}>
                     <User className="h-5 w-5" style={{ color: "#C5A059" }} />
                     Size tiêu chuẩn
                   </h3>
@@ -306,7 +305,6 @@ export default function CustomerMeasurementsPage() {
                           borderBottom: "1px solid #e3beb8",
                           outline: "none",
                           color: form.usualSize ? "#261816" : "#8e706b",
-                          fontFamily: "Manrope, sans-serif",
                         }}
                       >
                         <option value="">Chọn size...</option>
@@ -328,7 +326,7 @@ export default function CustomerMeasurementsPage() {
 
                 {/* Core Measurements */}
                 <div>
-                  <h3 className="mb-6 flex items-center gap-2 text-xl font-semibold" style={{ color: "#261816", fontFamily: "EB Garamond, serif" }}>
+                  <h3 className="mb-6 flex items-center gap-2 text-xl font-semibold" style={{ color: "#261816" }}>
                     <Ruler className="h-5 w-5" style={{ color: "#C5A059" }} />
                     Số đo cơ bản
                   </h3>
@@ -386,7 +384,7 @@ export default function CustomerMeasurementsPage() {
         <div className="lg:col-span-4">
           <div className="sticky top-8 rounded-xl border p-8" style={{ backgroundColor: "#ffe9e6", borderColor: "#e3beb8" }}>
             <BookOpen className="h-8 w-8 mb-3 block" style={{ color: "#8B0000" }} />
-            <h3 className="mb-2 text-2xl font-semibold" style={{ color: "#261816", fontFamily: "EB Garamond, serif" }}>
+            <h3 className="mb-2 text-2xl font-semibold" style={{ color: "#261816" }}>
               Hướng dẫn đo
             </h3>
             <p className="mb-6 text-sm leading-relaxed" style={{ color: "#5a403c" }}>

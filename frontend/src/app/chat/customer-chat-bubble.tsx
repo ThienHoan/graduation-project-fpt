@@ -256,7 +256,7 @@ export function CustomerChatBubble({
           {/* Header */}
           <div className="flex shrink-0 items-center justify-between gap-3 bg-gradient-to-r from-oxblood to-lotus px-4 py-3.5 text-white">
             <div className="flex-1">
-              <h3 className="font-display text-base font-semibold tracking-wide text-white">Hộp thư CSKH</h3>
+              <h3 className="text-base font-semibold tracking-wide text-white">Hộp thư CSKH</h3>
               <p className="text-xs text-stone-200">Đội ngũ Cổ Phục hỗ trợ 24/7</p>
             </div>
             <button

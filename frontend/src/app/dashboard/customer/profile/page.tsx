@@ -156,7 +156,7 @@ export default function CustomerProfilePage() {
                 {userInitial}
               </div>
               <div>
-                <p className="font-display text-2xl text-ink">
+                <p className="text-2xl text-ink">
                   {user.fullName ?? <span className="text-base italic text-stone-400">Chưa cập nhật</span>}
                 </p>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-antique">Thành viên di sản</p>
@@ -252,7 +252,7 @@ export default function CustomerProfilePage() {
         {/* Column 2: Edit form */}
         <div className="lg:col-span-7">
           <form onSubmit={handleSubmit} className="rounded-2xl border border-sand bg-parchment/60 p-8 shadow-xs md:p-10">
-            <h3 className="mb-8 flex items-center gap-2 font-display text-2xl text-lotus font-semibold">
+            <h3 className="mb-8 flex items-center gap-2 text-2xl text-lotus font-semibold">
               <FileEdit className="h-5 w-5" />
               Cập nhật thông tin
             </h3>
@@ -310,7 +310,7 @@ export default function CustomerProfilePage() {
 
           {/* Change Password Form */}
           <div className="mt-8 rounded-2xl border border-sand bg-white p-8 shadow-xs md:p-10">
-            <h3 className="mb-6 flex items-center gap-2 font-display text-2xl text-lotus font-semibold">
+            <h3 className="mb-6 flex items-center gap-2 text-2xl text-lotus font-semibold">
               <Lock className="h-5 w-5" />
               Bảo mật & Mật khẩu
             </h3>

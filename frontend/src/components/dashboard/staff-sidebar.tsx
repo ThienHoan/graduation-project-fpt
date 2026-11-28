@@ -277,7 +277,7 @@ export function StaffSidebar({
           {!isCollapsed ? (
             <div className="min-w-0 pr-2">
               <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-lotus font-display text-base font-bold text-parchment shadow-xs">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-lotus text-base font-bold text-parchment shadow-xs">
                   CP
                 </span>
                 <div className="min-w-0">
@@ -292,7 +292,7 @@ export function StaffSidebar({
             </div>
           ) : (
             <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-lotus/10 border border-lotus/20 shadow-xs">
-              <span className="font-display text-lg font-bold text-lotus">CP</span>
+              <span className="text-lg font-bold text-lotus">CP</span>
             </div>
           )}
 
@@ -347,7 +347,7 @@ export function StaffSidebar({
               tabIndex={0}
               className="group flex cursor-pointer items-center gap-3 rounded-xl border border-sand/70 bg-white/90 p-2.5 shadow-xs transition hover:border-lotus/40 hover:bg-white"
             >
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-lotus/10 font-display text-base font-semibold text-lotus ring-1 ring-lotus/20 group-hover:bg-lotus group-hover:text-white transition-colors">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-lotus/10 text-base font-semibold text-lotus ring-1 ring-lotus/20 group-hover:bg-lotus group-hover:text-white transition-colors">
                 {initials}
               </div>
               <div className="min-w-0 flex-1">
@@ -366,7 +366,7 @@ export function StaffSidebar({
                 onClick={onProfile}
                 onMouseEnter={(e) => showTooltip(`${effectiveName} • Staff / Vận hành`, e)}
                 onMouseLeave={hideTooltip}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-lotus/10 font-display text-base font-semibold text-lotus ring-1 ring-lotus/20 hover:bg-lotus hover:text-white transition-colors"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-lotus/10 text-base font-semibold text-lotus ring-1 ring-lotus/20 hover:bg-lotus hover:text-white transition-colors"
                 aria-label="Xem hồ sơ nhân viên"
               >
                 {initials}

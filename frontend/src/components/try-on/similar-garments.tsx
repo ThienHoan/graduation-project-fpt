@@ -38,7 +38,7 @@ export function SimilarGarments({ currentGarmentId, onSelectGarment }: SimilarGa
     <section className="rounded-2xl border border-sand bg-white p-6 shadow-sm">
       <div className="mb-4 flex items-center justify-between">
         <div>
-          <h2 className="font-display text-2xl text-ink">Gợi ý sản phẩm tương tự</h2>
+          <h2 className="text-2xl text-ink">Gợi ý sản phẩm tương tự</h2>
           <p className="mt-1 text-xs text-stone-500">
             Các mẫu có cùng phong cách, màu sắc hoặc kiểu dáng để bạn thử thêm.
           </p>

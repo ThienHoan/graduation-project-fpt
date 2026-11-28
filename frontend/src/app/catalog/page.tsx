@@ -129,7 +129,7 @@ function CatalogGarmentCard({
       {/* Thông tin card */}
       <div className="flex flex-1 flex-col p-4">
         <Link href={`/catalog/${selectedGarmentId}`} className="hover:underline">
-          <h3 className="font-display text-xl font-bold text-oxblood line-clamp-1">
+          <h3 className="text-xl font-bold text-oxblood line-clamp-1">
             {group.name}
           </h3>
         </Link>
@@ -401,7 +401,7 @@ export default function CatalogPage() {
         {showCart && (
           <div className="absolute right-0 top-14 w-84 rounded-2xl border border-sand bg-white p-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-sand pb-3">
-              <h3 className="font-display text-lg font-bold text-oxblood">
+              <h3 className="text-lg font-bold text-oxblood">
                 Giỏ thuê đồ ({cartCountVal})
               </h3>
               <button
@@ -580,7 +580,7 @@ export default function CatalogPage() {
 
             {aiTopics.map((topic, ti) => (
               <div key={ti} className="mt-4">
-                <h3 className="font-display text-lg font-bold text-oxblood">{topic.title}</h3>
+                <h3 className="text-lg font-bold text-oxblood">{topic.title}</h3>
                 <p className="mt-1 text-xs italic text-stone-600">{topic.assistantReply}</p>
 
                 {topic.products.length > 0 && (
@@ -736,7 +736,7 @@ export default function CatalogPage() {
                       const eff = effectiveMap[sz.garmentSizeId];
                       if (!eff?.hasOverride) {
                         return (
-                          <span className="font-display text-2xl font-bold text-lotus sm:text-3xl">
+                          <span className="text-2xl font-bold text-lotus sm:text-3xl">
                             {formatVND(sz.dailyPrice)}
                             <span className="text-xs font-normal text-stone-600">/ngày</span>
                           </span>
@@ -747,7 +747,7 @@ export default function CatalogPage() {
                           <span className="mr-2 text-base font-normal text-stone-400 line-through">
                             {formatVND(eff.basePrice)}
                           </span>
-                          <span className="font-display text-2xl font-bold text-lotus sm:text-3xl">
+                          <span className="text-2xl font-bold text-lotus sm:text-3xl">
                             {formatVND(eff.effectivePrice)}
                             <span className="text-xs font-normal text-stone-600">/ngày</span>
                           </span>

@@ -769,7 +769,7 @@ export default function CustomerDashboardPage() {
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="font-display text-xl text-ink">Có món trong đơn cần thay đổi</h2>
+                <h2 className="text-xl text-ink">Có món trong đơn cần thay đổi</h2>
                 <p className="mt-1 text-sm leading-6 text-amber-800">
                   {incidentBookingIds.length === 1
                     ? "Một đơn thuê có món không còn sẵn sàng cho lịch thuê. Vui lòng chọn mẫu khác, bỏ món hoặc huỷ đơn."
@@ -1033,7 +1033,7 @@ export default function CustomerDashboardPage() {
 
                       {/* Meta info */}
                       <div className="flex-1 min-w-0">
-                        <h3 className="font-display text-2xl sm:text-3xl font-bold text-ink break-words">
+                        <h3 className="text-2xl sm:text-3xl font-bold text-ink break-words">
                           {activeBooking.items[0]?.garmentName ?? "Trang phục cung đình"}
                         </h3>
 
@@ -1199,7 +1199,7 @@ export default function CustomerDashboardPage() {
                 <div className="flex justify-center mb-1">
                   <HeritageMascot mood="idle" size="md" showSparkles={false} />
                 </div>
-                <h3 className="font-display text-2xl font-bold text-ink">
+                <h3 className="text-2xl font-bold text-ink">
                   Bạn chưa có đơn thuê nào
                 </h3>
                 <p className="mx-auto mt-2 max-w-md text-xs sm:text-sm text-stone-500">
@@ -1224,7 +1224,7 @@ export default function CustomerDashboardPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Truck className="h-5 w-5 text-antique" />
-                  <h3 className="font-display text-2xl font-bold text-ink">
+                  <h3 className="text-2xl font-bold text-ink">
                     Lộ trình giao hàng thực tế
                   </h3>
                   {showDemoTracking && !deliveryTrack && (
@@ -1634,7 +1634,7 @@ export default function CustomerDashboardPage() {
         <aside className="space-y-6 lg:col-span-4">
           {/* Quick Service Widgets */}
           <div className="space-y-4">
-            <h3 className="font-display text-xl font-bold text-ink flex items-center gap-2">
+            <h3 className="text-xl font-bold text-ink flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-antique" />
               <span>Tiện ích cá nhân</span>
             </h3>
@@ -1659,7 +1659,7 @@ export default function CustomerDashboardPage() {
                     <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition" />
                   </div>
                 </div>
-                <h4 className="font-display text-xl font-bold text-ink group-hover:text-lotus transition">
+                <h4 className="text-xl font-bold text-ink group-hover:text-lotus transition">
                   {item.title}
                 </h4>
                 <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
@@ -1676,7 +1676,7 @@ export default function CustomerDashboardPage() {
                 <Store className="h-5 w-5" />
               </div>
               <div>
-                <h4 className="font-display text-lg font-bold text-ink">
+                <h4 className="text-lg font-bold text-ink">
                   Atelier Cổ Phục Rental
                 </h4>
                 <p className="text-[11px] text-stone-500">
@@ -1799,7 +1799,7 @@ export default function CustomerDashboardPage() {
                   <RotateCcw className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-display text-lg font-bold text-ink sm:text-xl">
+                  <h3 className="text-lg font-bold text-ink sm:text-xl">
                     Hướng dẫn hoàn trả đơn quá hạn
                   </h3>
                   <p className="text-xs text-stone-500">
@@ -1938,7 +1938,7 @@ export default function CustomerDashboardPage() {
                   <ClipboardCheck className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="font-display text-xl font-bold text-ink">
+                  <h3 className="text-xl font-bold text-ink">
                     Biên bản kiểm định & Đối soát cọc
                   </h3>
                   <p className="text-xs text-stone-500">

@@ -5,8 +5,6 @@
 @tailwind utilities;
 
 :root {
-  --font-manrope: "Manrope", ui-sans-serif, system-ui, sans-serif;
-  --font-cormorant: "Cormorant Garamond", Georgia, serif;
   color-scheme: light;
   background: #fcfaf7;
   color: #251917;
@@ -25,7 +23,8 @@ body {
     radial-gradient(circle at top, rgba(198, 166, 100, 0.14), transparent 30%),
     linear-gradient(180deg, #fcfaf7 0%, #f6efe7 100%);
   color: #251917;
-  font-family: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-variant-numeric: lining-nums;
 }
 
 a {

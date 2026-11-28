@@ -67,7 +67,7 @@ export function BookingFlowShell({
     <div className="flex flex-1">
       <aside className="hidden h-[calc(100vh-64px)] w-64 shrink-0 border-r border-sand/70 bg-parchment p-6 lg:sticky lg:top-16 lg:flex lg:flex-col">
           <div className="mb-8">
-            <h2 className="font-display text-2xl text-lotus">Tiến trình đặt thuê</h2>
+            <h2 className="text-2xl text-lotus">Tiến trình đặt thuê</h2>
             <p className="mt-1 text-sm text-stone-500">Theo dõi từng bước xác nhận</p>
           </div>
           <nav className="relative flex flex-1 flex-col gap-4">
@@ -314,7 +314,7 @@ export function StaffPortalShell({
         <main className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h1 className="font-display text-4xl text-ink sm:text-5xl">{title}</h1>
+              <h1 className="text-4xl text-ink sm:text-5xl">{title}</h1>
               <p className="mt-2 text-base text-stone-600">{subtitle}</p>
             </div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-bronze">Staff Operations</p>
@@ -498,7 +498,7 @@ export function ManagerPortalShell({
         <main className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
           <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h1 className="font-display text-4xl text-ink sm:text-5xl">{title}</h1>
+              <h1 className="text-4xl text-ink sm:text-5xl">{title}</h1>
               <p className="mt-2 text-base text-stone-600">{subtitle}</p>
             </div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-bronze">Manager / Owner</p>
@@ -578,7 +578,7 @@ export function AdminPortalShell({
       {/* Side Navigation */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-sand bg-parchment p-4 lg:flex">
         <div className="mb-8 px-3 pt-4">
-          <h1 className="font-bold text-3xl text-lotus">Cổ Phục Rental</h1>
+          <h1 className="font-display font-bold text-3xl text-lotus">Cổ Phục Rental</h1>
           <p className="mt-1 text-sm text-stone-500">Hệ thống quản trị</p>
         </div>
         <div className="mb-8 flex items-center gap-4 rounded-xl border border-sand/70 bg-white p-4">
@@ -636,7 +636,7 @@ export function AdminPortalShell({
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-sand bg-mist/95 px-4 backdrop-blur md:px-6 lg:px-8">
           <div>
-            <h2 className="font-bold text-3xl text-lotus">Cổ Phục Rental</h2>
+            <h2 className="font-display font-bold text-3xl text-lotus">Cổ Phục Rental</h2>
             <p className="text-xs uppercase tracking-[0.18em] text-stone-500">{subtitle}</p>
           </div>
           <div className="flex items-center gap-2 md:gap-3">
@@ -692,7 +692,7 @@ export function ConfirmModal({
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={onCancel}>
       <div className="w-full max-w-sm rounded-xl border border-sand bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h3 className="font-display text-2xl text-ink">{title}</h3>
+        <h3 className="text-2xl text-ink">{title}</h3>
         <p className="mt-3 text-sm leading-7 text-stone-600">{message}</p>
         <div className="mt-6 flex justify-end gap-3">
           <button

@@ -53,7 +53,6 @@ const inputStyle: React.CSSProperties = {
   border: "none",
   borderBottom: "1px solid #e3beb8",
   padding: "0.5rem 0",
-  fontFamily: "Manrope, sans-serif",
   fontSize: "16px",
   color: "#261816",
   outline: "none",
@@ -253,7 +252,7 @@ export default function CustomerAddressesPage() {
     <div>
       {/* Page Header */}
       <div className="mb-10 border-b pb-6" style={{ borderColor: "#e3beb8" }}>
-        <h1 className="text-3xl font-semibold md:text-4xl" style={{ color: "#261816", fontFamily: "EB Garamond, serif" }}>
+        <h1 className="font-display text-3xl font-semibold md:text-4xl" style={{ color: "#261816" }}>
           Địa Chỉ Nhận Đồ
         </h1>
         <p className="mt-2 text-base" style={{ color: "#5a403c" }}>
@@ -265,7 +264,7 @@ export default function CustomerAddressesPage() {
 
         {/* Left: Saved Addresses (5 cols) */}
         <div className="flex flex-col gap-6 lg:col-span-5">
-          <h2 className="text-2xl font-semibold" style={{ color: "#261816", fontFamily: "EB Garamond, serif" }}>
+          <h2 className="text-2xl font-semibold" style={{ color: "#261816" }}>
             Địa chỉ đã lưu
           </h2>
 
@@ -348,7 +347,7 @@ export default function CustomerAddressesPage() {
         <div className="lg:col-span-7">
           <div className="rounded-xl border p-6 md:p-8"
             style={{ backgroundColor: "#ffffff", borderColor: "#e3beb8", boxShadow: "0 2px 12px rgba(74,4,4,0.04)" }}>
-            <h2 className="mb-6 text-2xl font-semibold" style={{ color: "#261816", fontFamily: "EB Garamond, serif" }}>
+            <h2 className="mb-6 text-2xl font-semibold" style={{ color: "#261816" }}>
               {editingId ? "Chỉnh Sửa Địa Chỉ" : "Thêm Địa Chỉ Mới"}
             </h2>
 

@@ -672,7 +672,7 @@ function CalendarTab({ showToast }: { showToast: (k: "success" | "error", m: str
       {pendingBlock && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
           <div className="w-full max-w-lg rounded-xl border border-sand bg-white p-6 shadow-xl">
-            <h3 className="font-display text-2xl text-ink">Không thể ẩn sự kiện</h3>
+            <h3 className="text-2xl text-ink">Không thể ẩn sự kiện</h3>
             <p className="mt-1 text-sm text-stone-600">
               Sự kiện <strong>{pendingBlock.event.name}</strong> còn{" "}
               <strong className="text-red-600">{pendingBlock.total} đề xuất chờ duyệt</strong> cần
@@ -727,7 +727,7 @@ function CalendarTab({ showToast }: { showToast: (k: "success" | "error", m: str
       {generateResult && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
           <div className="w-full max-w-lg rounded-xl border border-sand bg-white p-6 shadow-xl">
-            <h3 className="font-display text-2xl text-ink">Kết quả sinh đề xuất</h3>
+            <h3 className="text-2xl text-ink">Kết quả sinh đề xuất</h3>
             <p className="mt-2 text-sm text-stone-600">
               Sự kiện <span className="font-semibold">{generateResult.eventName}</span> — tạo được{" "}
               <span className="font-semibold text-lotus">{generateResult.result.generated}</span> đề xuất.
@@ -983,7 +983,7 @@ function CalendarFormModal({
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-ink/40 backdrop-blur-sm p-4">
       <div className="w-full max-w-xl rounded-xl border border-sand bg-white shadow-2xl overflow-hidden animate-zoom-in">
         <header className="flex items-center justify-between border-b border-sand bg-warm-ivory px-6 py-4">
-          <h3 className="font-display text-2xl text-ink">{editing ? "Sửa sự kiện" : "Thêm sự kiện"}</h3>
+          <h3 className="text-2xl text-ink">{editing ? "Sửa sự kiện" : "Thêm sự kiện"}</h3>
           <button type="button" onClick={onClose} className="text-stone-500 hover:text-ink">
             <X className="h-5 w-5" />
           </button>
@@ -1732,7 +1732,7 @@ function SuggestionFormModal({
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-ink/40 backdrop-blur-sm p-4">
       <div className="w-full max-w-2xl rounded-xl border border-sand bg-white shadow-2xl overflow-hidden animate-zoom-in">
         <header className="flex items-center justify-between border-b border-sand bg-warm-ivory px-6 py-4">
-          <h3 className="font-display text-2xl text-ink">Tạo đề xuất thủ công</h3>
+          <h3 className="text-2xl text-ink">Tạo đề xuất thủ công</h3>
           <button type="button" onClick={onClose} className="text-stone-500 hover:text-ink">
             <X className="h-5 w-5" />
           </button>
@@ -1889,7 +1889,7 @@ function EditPriceModal({
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-ink/40 backdrop-blur-sm p-4">
       <div className="w-full max-w-md rounded-xl border border-sand bg-white shadow-2xl overflow-hidden animate-zoom-in">
         <header className="flex items-center justify-between border-b border-sand bg-warm-ivory px-6 py-4">
-          <h3 className="font-display text-2xl text-ink">Sửa giá đề xuất</h3>
+          <h3 className="text-2xl text-ink">Sửa giá đề xuất</h3>
           <button type="button" onClick={onClose} className="text-stone-500 hover:text-ink">
             <X className="h-5 w-5" />
           </button>

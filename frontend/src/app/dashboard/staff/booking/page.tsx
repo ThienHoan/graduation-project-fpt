@@ -1253,7 +1253,7 @@ export default function StaffBookingManagementPage() {
       {refundDialog && refundDialog.refundMethod === "bank_transfer" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm">
           <div className="mx-4 w-full max-w-md rounded-lg border border-sand bg-white p-8 shadow-2xl">
-            <h3 className="font-display text-2xl text-ink">{refundDialog.refundId ? "Bổ sung tài khoản nhận hoàn" : "Tạo yêu cầu hoàn cọc chuyển khoản"}</h3>
+            <h3 className="text-2xl text-ink">{refundDialog.refundId ? "Bổ sung tài khoản nhận hoàn" : "Tạo yêu cầu hoàn cọc chuyển khoản"}</h3>
             <p className="mt-1 text-sm text-stone-500">
               Khách: <strong>{refundDialog.customerName ?? "—"}</strong>. Sau khi tạo, yêu cầu sẽ chờ Quản lý duyệt.
             </p>
@@ -1348,7 +1348,7 @@ export default function StaffBookingManagementPage() {
       {paymentDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm">
           <div className="mx-4 w-full max-w-md rounded-lg border border-sand bg-white p-8 shadow-2xl">
-            <h3 className="font-display text-2xl text-ink">Xác nhận thanh toán</h3>
+            <h3 className="text-2xl text-ink">Xác nhận thanh toán</h3>
             <p className="mt-1 text-sm text-stone-500">
               Khách: <strong>{paymentDialog.customerName ?? "—"}</strong>
             </p>
@@ -1433,7 +1433,7 @@ export default function StaffBookingManagementPage() {
           <div className="mx-4 w-full max-w-md rounded-2xl border border-sand bg-white p-8 shadow-2xl">
             <div className="flex flex-col items-center text-center">
               <AlertTriangle className="h-12 w-12 text-amber-500 mb-4" />
-              <h3 className="font-display text-2xl text-ink">Không thể chuyển trạng thái</h3>
+              <h3 className="text-2xl text-ink">Không thể chuyển trạng thái</h3>
               <p className="mt-4 text-sm leading-relaxed text-stone-600 whitespace-pre-line">
                 {errorDialog}
               </p>

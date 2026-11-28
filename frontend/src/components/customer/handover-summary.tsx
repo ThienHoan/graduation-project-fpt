@@ -65,7 +65,7 @@ export function HandoverSummary({ handover, compact = false }: Props) {
         <div className="flex items-start gap-3">
           <ClipboardCheck className={`h-6 w-6 shrink-0 mt-0.5 ${isConfirmed ? "text-jade" : "text-antique"}`} />
           <div>
-            <h3 className="font-display text-2xl text-ink">Biên bản bàn giao</h3>
+            <h3 className="text-2xl text-ink">Biên bản bàn giao</h3>
             <p className="mt-1 text-xs text-stone-500">Thông tin được ghi nhận tại thời điểm giao nhận thực tế</p>
           </div>
         </div>

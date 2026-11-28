@@ -365,7 +365,7 @@ export function HeritageMascot({
             {/* Holding Royal Jade Tablet / Scroll (Cầm thẻ ngọc hoặc chiếu chỉ) */}
             <g transform="translate(68, 120)">
               <rect x="0" y="0" width="24" height="20" rx="3" fill="url(#goldManeGrad)" stroke="#694819" strokeWidth="1" />
-              <text x="12" y="14" fontSize="8" fontWeight="bold" fill="#581616" textAnchor="middle" fontFamily="sans-serif">
+              <text x="12" y="14" fontSize="8" fontWeight="bold" fill="#581616" textAnchor="middle" fontFamily="var(--font-sans), sans-serif">
                 CÁT TƯỜNG
               </text>
             </g>

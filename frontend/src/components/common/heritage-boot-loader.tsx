@@ -115,7 +115,7 @@ export function HeritageBootLoader() {
 
         {/* Con số % mạ vàng */}
         <div className="mt-8 flex items-baseline gap-1">
-          <span className="font-display text-5xl font-black tracking-tight text-white tabular-nums drop-shadow-[0_2px_12px_rgba(251,191,36,0.3)]">
+          <span className="text-5xl font-black tracking-tight text-white tabular-nums drop-shadow-[0_2px_12px_rgba(251,191,36,0.3)]">
             {percent}
           </span>
           <span className="text-xl font-bold text-amber-400">%</span>

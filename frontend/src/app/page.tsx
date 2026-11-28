@@ -316,7 +316,7 @@ export default function HomePage() {
                           <span className="text-xs font-bold uppercase tracking-widest text-amber-400">
                             Triều Nguyễn · Cổ Phục
                           </span>
-                          <h3 className="mt-0.5 font-display text-2xl font-bold text-white group-hover:text-amber-200 transition-colors">
+                          <h3 className="mt-0.5 text-2xl font-bold text-white group-hover:text-amber-200 transition-colors">
                             Nhật Bình Cung Đình Xanh Ngọc
                           </h3>
                         </div>
@@ -350,7 +350,7 @@ export default function HomePage() {
           <ScrollReveal variant="fade-up">
             <div className="grid grid-cols-2 divide-y divide-white/10 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
               <div className="flex flex-col items-center p-3 text-center">
-                <span className="font-display text-3xl font-bold text-amber-300 drop-shadow-[0_2px_10px_rgba(251,191,36,0.3)]">
+                <span className="text-3xl font-bold text-amber-300 drop-shadow-[0_2px_10px_rgba(251,191,36,0.3)]">
                   <CountUp end={100} suffix="%" duration={1.6} />
                 </span>
                 <span className="text-pretty mt-1 text-xs font-semibold text-stone-300">
@@ -358,7 +358,7 @@ export default function HomePage() {
                 </span>
               </div>
               <div className="flex flex-col items-center p-3 text-center">
-                <span className="font-display text-3xl font-bold text-amber-300 drop-shadow-[0_2px_10px_rgba(251,191,36,0.3)]">
+                <span className="text-3xl font-bold text-amber-300 drop-shadow-[0_2px_10px_rgba(251,191,36,0.3)]">
                   <CountUp end={500} suffix="+" duration={1.8} />
                 </span>
                 <span className="text-pretty mt-1 text-xs font-semibold text-stone-300">
@@ -366,7 +366,7 @@ export default function HomePage() {
                 </span>
               </div>
               <div className="flex flex-col items-center p-3 text-center">
-                <span className="font-display text-3xl font-bold text-amber-300 drop-shadow-[0_2px_10px_rgba(251,191,36,0.3)]">
+                <span className="text-3xl font-bold text-amber-300 drop-shadow-[0_2px_10px_rgba(251,191,36,0.3)]">
                   <CountUp end={3} duration={1.2} /> Triều Đại
                 </span>
                 <span className="text-pretty mt-1 text-xs font-semibold text-stone-300">
@@ -374,7 +374,7 @@ export default function HomePage() {
                 </span>
               </div>
               <div className="flex flex-col items-center p-3 text-center">
-                <span className="font-display text-3xl font-bold text-amber-300 drop-shadow-[0_2px_10px_rgba(251,191,36,0.3)]">
+                <span className="text-3xl font-bold text-amber-300 drop-shadow-[0_2px_10px_rgba(251,191,36,0.3)]">
                   <CountUp end={24} duration={1.4} /> Giờ
                 </span>
                 <span className="text-pretty mt-1 text-xs font-semibold text-stone-300">

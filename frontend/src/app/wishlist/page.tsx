@@ -328,7 +328,7 @@ export default function WishlistPage() {
                   <div className="flex items-center gap-4 rounded-xl border border-sand bg-white px-5 py-3.5 shadow-xs">
                     <div className="border-r border-sand/80 pr-4 text-center">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 block">Đã Lưu</span>
-                      <span className="font-display text-2xl sm:text-3xl font-bold text-lotus leading-none">
+                      <span className="text-2xl sm:text-3xl font-bold text-lotus leading-none">
                         {items.length}
                         <span className="text-xs font-sans font-normal text-stone-500 ml-1">mẫu</span>
                       </span>
@@ -338,7 +338,7 @@ export default function WishlistPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 block">
                         Dự toán thuê 1 ngày
                       </span>
-                      <p className="font-display text-lg sm:text-xl font-bold text-oxblood leading-none">
+                      <p className="text-lg sm:text-xl font-bold text-oxblood leading-none">
                         {formatVND(financialSummary.totalDailyRent)}
                       </p>
                       <span className="text-[10px] font-medium text-stone-500 block">
@@ -582,7 +582,7 @@ export default function WishlistPage() {
                       {/* Card Information */}
                       <div className="flex flex-1 flex-col p-4">
                         <Link href={`/catalog/${item.garmentId}`} className="hover:underline">
-                          <h3 className="font-display text-xl font-bold text-oxblood line-clamp-1">
+                          <h3 className="text-xl font-bold text-oxblood line-clamp-1">
                             {item.name}
                           </h3>
                         </Link>
@@ -660,7 +660,7 @@ export default function WishlistPage() {
               <div className="overflow-x-auto rounded-2xl border border-sand bg-white shadow-xs p-6">
                 <div className="min-w-[800px]">
                   <div className="border-b border-sand pb-4 mb-6">
-                    <h2 className="font-display text-xl font-bold text-oxblood">
+                    <h2 className="text-xl font-bold text-oxblood">
                       Bảng So Sánh Chi Tiết Cổ Phục Trong Danh Sách
                     </h2>
                     <p className="text-xs text-stone-500">
@@ -701,7 +701,7 @@ export default function WishlistPage() {
                               <div>
                                 <Link
                                   href={`/catalog/${item.garmentId}`}
-                                  className="font-display font-bold text-base text-oxblood hover:text-lotus transition line-clamp-1"
+                                  className="font-bold text-base text-oxblood hover:text-lotus transition line-clamp-1"
                                 >
                                   {item.name}
                                 </Link>
@@ -734,7 +734,7 @@ export default function WishlistPage() {
                           {/* Price */}
                           <td className="py-4 px-4">
                             <div>
-                              <span className="font-display text-base font-bold text-lotus block">
+                              <span className="text-base font-bold text-lotus block">
                                 {formatVND(item.dailyPrice)}/ngày
                               </span>
                               <span className="text-[10px] text-emerald-700 block">
@@ -788,7 +788,7 @@ export default function WishlistPage() {
                       <Sparkles className="h-3.5 w-3.5 text-lotus" />
                       <span>Khám phá thêm</span>
                     </div>
-                    <h3 className="font-display text-2xl font-bold text-oxblood mt-1">
+                    <h3 className="text-2xl font-bold text-oxblood mt-1">
                       Cổ Phục Cùng Phong Cách Có Thể Bạn Thích
                     </h3>
                   </div>
@@ -852,7 +852,7 @@ export default function WishlistPage() {
 
                         <div className="flex flex-1 flex-col p-4">
                           <Link href={`/catalog/${group.garmentId}`} className="hover:underline">
-                            <h4 className="font-display text-lg font-bold text-oxblood line-clamp-1">
+                            <h4 className="text-lg font-bold text-oxblood line-clamp-1">
                               {group.name}
                             </h4>
                           </Link>
@@ -930,7 +930,7 @@ export default function WishlistPage() {
                         <Sparkles className="h-3.5 w-3.5 text-lotus" />
                         <span>Gợi Ý Dành Riêng Cho Bạn</span>
                       </div>
-                      <h3 className="font-display text-2xl font-bold text-oxblood mt-1">
+                      <h3 className="text-2xl font-bold text-oxblood mt-1">
                         Cổ Phục Được Yêu Thích Nhất
                       </h3>
                     </div>
@@ -994,7 +994,7 @@ export default function WishlistPage() {
 
                           <div className="flex flex-1 flex-col p-4">
                             <Link href={`/catalog/${group.garmentId}`} className="hover:underline">
-                              <h4 className="font-display text-lg font-bold text-oxblood line-clamp-1">
+                              <h4 className="text-lg font-bold text-oxblood line-clamp-1">
                                 {group.name}
                               </h4>
                             </Link>
@@ -1106,7 +1106,7 @@ export default function WishlistPage() {
               </button>
             </div>
             <div className="p-4 bg-white border-t border-sand flex items-center justify-between">
-              <h4 className="font-display text-lg font-bold text-oxblood">{lightboxImage.title}</h4>
+              <h4 className="text-lg font-bold text-oxblood">{lightboxImage.title}</h4>
               <button
                 type="button"
                 onClick={() => setLightboxImage(null)}

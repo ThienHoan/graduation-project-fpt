@@ -206,7 +206,7 @@ export function AccessoriesManagerClient() {
         ].map((s) => (
           <div key={s.label} className="rounded-xl border border-sand bg-white p-5 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">{s.label}</p>
-            <p className="mt-1 font-display text-4xl text-ink">{s.value}</p>
+            <p className="mt-1 text-4xl text-ink">{s.value}</p>
           </div>
         ))}
       </div>
@@ -286,7 +286,7 @@ export function AccessoriesManagerClient() {
                     )}
                     <div className="min-w-0">
                       <p className="font-mono text-xs font-semibold text-antique">{a.code}</p>
-                      <h3 className="mt-0.5 truncate font-display text-2xl text-ink">{a.name}</h3>
+                      <h3 className="mt-0.5 truncate text-2xl text-ink">{a.name}</h3>
                       <p className="mt-1 text-xs text-stone-500">
                         {[a.category, a.color, a.material].filter(Boolean).join(" · ") || "—"}
                       </p>
@@ -522,7 +522,7 @@ function AssetsPanel({
     <section className="rounded-xl border border-sand bg-white p-5 shadow-sm sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-3xl text-ink">Tài sản: {accessory.name}</h2>
+          <h2 className="text-3xl text-ink">Tài sản: {accessory.name}</h2>
           <p className="mt-1 text-xs text-stone-500">
             Mã {accessory.code} · {assets.length} món
           </p>
@@ -850,7 +850,7 @@ function AccessoryFormModal({
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-sand bg-white p-6 shadow-2xl"
       >
         <div className="mb-6 flex items-center justify-between">
-          <h3 className="font-display text-2xl text-ink">{initial ? "Sửa phụ kiện" : "Thêm phụ kiện"}</h3>
+          <h3 className="text-2xl text-ink">{initial ? "Sửa phụ kiện" : "Thêm phụ kiện"}</h3>
           <button type="button" onClick={() => void handleClose()} className="text-stone-500 hover:text-lotus">
             <X className="h-5 w-5" />
           </button>
@@ -997,7 +997,7 @@ function AccessoryAssetFormModal({
         className="w-full max-w-md rounded-lg border border-sand bg-white p-6 shadow-2xl"
       >
         <div className="mb-6 flex items-center justify-between">
-          <h3 className="font-display text-2xl text-ink">Thêm tài sản mới</h3>
+          <h3 className="text-2xl text-ink">Thêm tài sản mới</h3>
           <button type="button" onClick={onClose} className="text-stone-500 hover:text-lotus">
             <X className="h-5 w-5" />
           </button>

@@ -215,7 +215,7 @@ export function PriceRulesTab({ showToast }: { showToast: (kind: "success" | "er
       <section className="rounded-xl border border-sand bg-white p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
-            <h2 className="font-display text-2xl text-ink">Luật giá tự động</h2>
+            <h2 className="text-2xl text-ink">Luật giá tự động</h2>
             <p className="mt-1 text-sm text-stone-500">
               Giá thuê được tính tự động cho <b>từng ngày</b> trong khoảng thuê. Giá gốc sản phẩm không bị sửa — hệ thống
               lưu giá gốc, giá sau điều chỉnh và luật đã áp vào từng đơn. Nếu nhiều luật trùng ngày, chỉ luật có độ ưu tiên
@@ -322,7 +322,7 @@ export function PriceRulesTab({ showToast }: { showToast: (kind: "success" | "er
       {formOpen && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/40 p-4" onClick={() => setFormOpen(false)}>
           <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="mb-4 font-display text-2xl text-ink">{editing ? "Sửa luật giá" : "Thêm luật giá"}</h3>
+            <h3 className="mb-4 text-2xl text-ink">{editing ? "Sửa luật giá" : "Thêm luật giá"}</h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-semibold text-stone-500">Tên luật *</label>

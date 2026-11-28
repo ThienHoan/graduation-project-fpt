@@ -323,7 +323,7 @@ function BookingDateSelectionInner() {
         <section className="xl:col-span-5">
           <div className="rounded-xl border border-sand bg-white shadow-md">
             <div className="border-b border-sand px-6 py-4 flex items-center justify-between">
-              <h2 className="font-display text-xl text-ink">Giỏ thuê ({cartItems.length})</h2>
+              <h2 className="text-xl text-ink">Giỏ thuê ({cartItems.length})</h2>
               <Link href="/catalog" className="text-xs text-lotus hover:underline">+ Thêm món</Link>
             </div>
             <div className="divide-y divide-sand">
@@ -494,7 +494,7 @@ function BookingDateSelectionInner() {
           </div>
 
           <div className="rounded-xl border border-sand bg-white p-6 shadow-md sm:p-8">
-            <h3 className="font-display text-3xl text-ink">Tóm tắt chi phí</h3>
+            <h3 className="text-3xl text-ink">Tóm tắt chi phí</h3>
             <div className="mt-6 space-y-3 text-sm">
               {cartItems.map((item) => (
                 <div key={item.garmentSizeId} className="flex items-center justify-between text-stone-500">
@@ -529,7 +529,7 @@ function BookingDateSelectionInner() {
                   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-stone-500">Tổng cần thanh toán</p>
                   <p className="text-xs text-stone-500">Bao gồm cọc</p>
                 </div>
-                <span className="font-display text-3xl text-lotus">
+                <span className="text-3xl text-lotus">
                   {days > 0 ? formatVND(rentalTotal + accessoryTotal + depositTotal) : "—"}
                 </span>
               </div>

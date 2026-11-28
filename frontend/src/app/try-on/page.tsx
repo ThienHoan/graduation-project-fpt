@@ -501,7 +501,7 @@ function TryOnInner() {
             {/* 1. Garment selector */}
             <section className="rounded-2xl border border-sand bg-white p-6 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="font-display text-2xl font-semibold text-ink">1. Chọn cổ phục</h2>
+                <h2 className="text-2xl font-semibold text-ink">1. Chọn cổ phục</h2>
                 <span className="text-xs font-semibold uppercase tracking-wider text-lotus">Bước 1</span>
               </div>
 
@@ -690,7 +690,7 @@ function TryOnInner() {
             {/* 2. Mode selector */}
             <section className="rounded-2xl border border-sand bg-white p-6 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="font-display text-2xl font-semibold text-ink">2. Chế độ thử đồ</h2>
+                <h2 className="text-2xl font-semibold text-ink">2. Chế độ thử đồ</h2>
                 <span className="text-xs font-semibold uppercase tracking-wider text-lotus">Bước 2</span>
               </div>
               <div className="grid grid-cols-2 gap-3.5">
@@ -734,7 +734,7 @@ function TryOnInner() {
             {/* 3. Image source + Capture/Upload */}
             <section className="rounded-2xl border border-sand bg-white p-6 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="font-display text-2xl font-semibold text-ink">3. Ảnh của bạn</h2>
+                <h2 className="text-2xl font-semibold text-ink">3. Ảnh của bạn</h2>
                 <span className="text-xs font-semibold uppercase tracking-wider text-lotus">Bước 3</span>
               </div>
 
@@ -821,7 +821,7 @@ function TryOnInner() {
               {viewState === "setup" && !imageBase64 && (
                 <div className="flex flex-1 flex-col items-center justify-center p-8 text-center bg-mist/30">
                   <HeritageMascot mood="wave" size="md" showSparkles={true} />
-                  <h3 className="font-display text-2xl font-semibold text-ink mt-2">Khung xem thử AI</h3>
+                  <h3 className="text-2xl font-semibold text-ink mt-2">Khung xem thử AI</h3>
                   <p className="mt-2 max-w-md text-xs leading-relaxed text-stone-500">
                     Hình ảnh mặc thử cổ phục của bạn sẽ xuất hiện tại đây sau khi bạn chọn ảnh và bấm &quot;Bắt đầu mặc thử AI&quot;.
                   </p>
@@ -960,7 +960,7 @@ function TryOnInner() {
                 <History className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="font-display text-2xl font-semibold text-ink">Lịch sử thử đồ gần đây</h2>
+                <h2 className="text-2xl font-semibold text-ink">Lịch sử thử đồ gần đây</h2>
                 <p className="text-xs text-stone-500">
                   Các ảnh AI đã tạo được lưu trữ bảo mật để bạn xem lại, tải về hoặc tiếp tục thử đồ.
                 </p>

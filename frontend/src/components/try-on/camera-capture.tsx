@@ -254,7 +254,7 @@ export function CameraCapture({ onCapture }: CameraCaptureProps) {
 
         {countdown !== null && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/40 text-white backdrop-blur-[2px]">
-            <span className="font-display text-8xl drop-shadow-xl animate-pulse">{countdown}</span>
+            <span className="text-8xl drop-shadow-xl animate-pulse">{countdown}</span>
             <span className="mt-3 text-xs font-semibold uppercase tracking-[0.25em] drop-shadow">Chuẩn bị chụp</span>
           </div>
         )}
