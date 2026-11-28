@@ -123,7 +123,7 @@ function VerifyEmailContent() {
         </div>
 
         <div className="mb-8 text-center">
-          <h1 className="font-serif text-3xl font-bold text-ink">Xác thực Email</h1>
+          <h1 className="font-display text-3xl font-bold text-ink">Xác thực Email</h1>
           <p className="mt-2 text-sm text-slate-700">
             Mã OTP 6 chữ số đã được gửi đến
           </p>

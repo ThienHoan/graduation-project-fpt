@@ -276,14 +276,14 @@ function PaymentInner() {
 
           <div className="mt-8 rounded-xl border border-sand bg-[#fff8f6] p-4">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">Mã booking</p>
-            <p className="mt-1 font-display text-2xl text-lotus">{displayCode}</p>
+            <p className="mt-1 text-2xl text-lotus">{displayCode}</p>
           </div>
 
           {paymentData.amount > 0 && (
             <div className="mt-6 rounded-lg border border-antique/40 bg-antique/10 p-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-semibold text-bronze">Số tiền thanh toán</span>
-                <span className="font-display text-2xl text-lotus">{formatVND(paymentData.amount)}</span>
+                <span className="text-2xl text-lotus">{formatVND(paymentData.amount)}</span>
               </div>
             </div>
           )}

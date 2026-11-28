@@ -22,8 +22,13 @@ const config: Config = {
         forest: "#203e39",
       },
       fontFamily: {
-        sans: ["var(--font-manrope)", "Manrope", "ui-sans-serif", "system-ui", "sans-serif"],
-        display: ["var(--font-cormorant)", "Cormorant Garamond", "Georgia", "serif"],
+        // Chỉ 2 font cho toàn dự án (xem src/app/fonts.ts).
+        // sans: chữ thường + số + dashboard. display: chỉ h1/h2 lớn ở trang khách hàng.
+        // serif/mono giữ làm alias để class cũ không rơi về Times/Courier.
+        sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
+        display: ["var(--font-display)", "Georgia", "serif"],
+        serif: ["var(--font-display)", "Georgia", "serif"],
+        mono: ["var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
       },
       boxShadow: {
         "xs": "0 1px 2px rgba(77, 16, 15, 0.04)",

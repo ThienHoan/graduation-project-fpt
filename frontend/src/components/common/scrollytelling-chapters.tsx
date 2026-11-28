@@ -286,7 +286,7 @@ export function ScrollytellingChapters({
                 <span>Chương 02 — Tuyệt Kỹ Dệt Thêu Di Sản</span>
               </div>
 
-              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black leading-tight text-white">
+              <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl font-black leading-tight text-white">
                 Tơ Sen, Gấm Quý
                 <br />
                 <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-amber-400 to-rose-400">

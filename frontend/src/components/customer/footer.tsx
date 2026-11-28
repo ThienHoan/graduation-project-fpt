@@ -18,7 +18,7 @@ export function CustomerFooter() {
 
           {/* Column 2: Danh mục */}
           <div>
-            <h4 className="font-display text-lg text-antique">Danh mục</h4>
+            <h4 className="text-lg text-antique">Danh mục</h4>
             <ul className="mt-4 space-y-2.5">
               <li>
                 <Link href="/catalog" className="text-sm text-white/70 transition hover:text-white">
@@ -40,7 +40,7 @@ export function CustomerFooter() {
 
           {/* Column 3: Hỗ trợ */}
           <div>
-            <h4 className="font-display text-lg text-antique">Hỗ trợ</h4>
+            <h4 className="text-lg text-antique">Hỗ trợ</h4>
             <ul className="mt-4 space-y-2.5">
               <li>
                 <Link href="/dashboard/customer" className="text-sm text-white/70 transition hover:text-white">

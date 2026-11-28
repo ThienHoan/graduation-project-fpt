@@ -327,7 +327,7 @@ function BookingLogisticsInner() {
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-lotus/10 text-lotus">
                 <Sparkles className="h-4 w-4 text-antique" />
               </div>
-              <h2 className="font-display text-2xl font-semibold text-ink">Chăm sóc & tiền cọc</h2>
+              <h2 className="text-2xl font-semibold text-ink">Chăm sóc & tiền cọc</h2>
             </div>
             <ul className="space-y-3 text-xs leading-relaxed text-stone-600">
               <li className="flex gap-2.5"><ShieldCheck className="h-4 w-4 text-antique shrink-0 mt-0.5" /><span>Tiền cọc sẽ được áp vào bước xác nhận cuối cùng.</span></li>

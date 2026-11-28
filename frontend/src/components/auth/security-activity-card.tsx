@@ -49,7 +49,7 @@ export function SecurityActivityCard() {
     <div className="rounded-lg border border-sand/80 bg-white p-5 shadow-sm">
       <div className="flex items-center justify-between pb-4 border-b border-sand/40">
         <div>
-          <h3 className="font-display text-lg text-ink font-semibold flex items-center gap-2">
+          <h3 className="text-lg text-ink font-semibold flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-lotus" />
             Lịch sử hoạt động bảo mật
           </h3>

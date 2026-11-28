@@ -552,7 +552,7 @@ export default function GarmentDetailPage({ params }: { params: Promise<{ slug: 
                       <span className="block text-xs font-medium text-stone-600">
                         Giá thuê theo ngày
                       </span>
-                      <div className="mt-1 font-display text-3xl font-bold text-lotus sm:text-4xl">
+                      <div className="mt-1 text-3xl font-bold text-lotus sm:text-4xl">
                         {(() => {
                           if (!selectedSize) return "—";
                           const eff = effectiveMap[selectedSize.garmentSizeId];
@@ -606,7 +606,7 @@ export default function GarmentDetailPage({ params }: { params: Promise<{ slug: 
 
               {/* Thông số chất liệu & Dịp mặc */}
               <div className="border-b border-sand pb-6">
-                <h2 className="font-display text-2xl font-bold text-oxblood">Quy Cách &amp; Chất Liệu</h2>
+                <h2 className="text-2xl font-bold text-oxblood">Quy Cách &amp; Chất Liệu</h2>
                 {(() => {
                   const specs: Array<{ label: string; value: string }> = [];
                   if (group.description) specs.push({ label: "Mô tả phục dựng", value: group.description });
@@ -894,7 +894,7 @@ export default function GarmentDetailPage({ params }: { params: Promise<{ slug: 
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="font-display text-lg font-bold text-ink">
+                        <h3 className="text-lg font-bold text-ink">
                           Ướm Thử Y Phục Với AI
                         </h3>
                         <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-500/20">
@@ -1044,7 +1044,7 @@ export default function GarmentDetailPage({ params }: { params: Promise<{ slug: 
             <section className="mt-20 grid grid-cols-1 gap-8 md:grid-cols-2">
               {(group.careInstructions ?? []).length > 0 && (
                 <div className="rounded-2xl border border-sand bg-white p-6 sm:p-8 shadow-xs">
-                  <div className="flex items-center gap-2.5 font-display text-2xl font-bold text-oxblood">
+                  <div className="flex items-center gap-2.5 text-2xl font-bold text-oxblood">
                     <ShieldCheck className="h-5 w-5 text-lotus" />
                     <span>Hướng Dẫn Bảo Quản Tiêu Chuẩn Bảo Tàng</span>
                   </div>
@@ -1058,7 +1058,7 @@ export default function GarmentDetailPage({ params }: { params: Promise<{ slug: 
 
               {(group.usageConditions ?? []).length > 0 && (
                 <div className="rounded-2xl border border-sand bg-white p-6 sm:p-8 shadow-xs">
-                  <div className="flex items-center gap-2.5 font-display text-2xl font-bold text-oxblood">
+                  <div className="flex items-center gap-2.5 text-2xl font-bold text-oxblood">
                     <CheckCircle2 className="h-5 w-5 text-lotus" />
                     <span>Điều Kiện Bàn Giao &amp; Hoàn Cọc</span>
                   </div>

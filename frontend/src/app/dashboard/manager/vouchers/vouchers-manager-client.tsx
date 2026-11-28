@@ -280,7 +280,7 @@ export function VouchersManagerClient() {
       {formOpen && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/40 p-4" onClick={() => setFormOpen(false)}>
           <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="mb-4 font-display text-2xl text-ink">{editing ? `Sửa voucher ${editing.code}` : "Tạo voucher"}</h3>
+            <h3 className="mb-4 text-2xl text-ink">{editing ? `Sửa voucher ${editing.code}` : "Tạo voucher"}</h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-stone-500">Mã voucher *</label>

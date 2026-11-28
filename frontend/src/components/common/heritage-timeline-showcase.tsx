@@ -204,7 +204,7 @@ export function HeritageTimelineShowcase() {
                 </div>
 
                 <span
-                  className={`font-display text-lg font-bold transition-colors ${
+                  className={`text-lg font-bold transition-colors ${
                     isActive ? "text-oxblood" : "text-stone-700 group-hover:text-ink"
                   }`}
                 >
@@ -245,7 +245,7 @@ export function HeritageTimelineShowcase() {
                   {activeEpoch.costumes.length} mẫu tiêu biểu trong kho
                 </span>
               </div>
-              <h3 className="mt-1.5 font-display text-2xl font-bold text-oxblood">
+              <h3 className="mt-1.5 text-2xl font-bold text-oxblood">
                 {activeEpoch.title}
               </h3>
             </div>
@@ -302,7 +302,7 @@ export function HeritageTimelineShowcase() {
 
                 {/* Thông tin di sản */}
                 <div className="p-5">
-                  <h4 className="font-display text-2xl font-bold text-oxblood">
+                  <h4 className="text-2xl font-bold text-oxblood">
                     {costume.name}
                   </h4>
                   <p className="mt-2 text-xs leading-relaxed text-stone-600 line-clamp-2">

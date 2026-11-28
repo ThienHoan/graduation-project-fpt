@@ -419,7 +419,7 @@ export default function CustomerNotificationsPage() {
           </section>
 
           <section className="rounded-xl border border-sand bg-mist p-6">
-            <h3 className="font-display text-2xl text-ink">Ghi chú</h3>
+            <h3 className="text-2xl text-ink">Ghi chú</h3>
             <p className="mt-2 text-sm leading-7 text-stone-600">
               Những thông báo này được hệ thống tạo tự động từ các mốc đơn thuê, thanh toán và chăm sóc khách hàng. Nếu bạn không thấy gì mới, hãy kiểm tra lại tuỳ chọn email/in-app ở cột bên.
             </p>

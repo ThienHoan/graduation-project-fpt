@@ -433,7 +433,7 @@ export function Heritage3dShowcaseCarousel() {
               <span className="w-2 h-2 rounded-full bg-[#00d4ff] animate-ping" />
               03 / KHO DI SẢN THẬT · ĐANG SẴN SÀNG CHO THUÊ
             </div>
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white flex items-center gap-3">
+            <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-white flex items-center gap-3">
               <span>Bảo vật cổ phục thực tế tại kho</span>
               <span className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.06] border border-white/10 text-xs font-normal text-white/50 tracking-normal">
                 <ArrowDown className="w-3.5 h-3.5 text-[#00d4ff] animate-bounce" />

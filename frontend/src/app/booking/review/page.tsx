@@ -503,7 +503,7 @@ function BookingReviewInner() {
 
         <aside className="xl:col-span-5 xl:sticky xl:top-28">
           <section className="rounded-2xl border border-sand bg-white p-6 sm:p-8 shadow-md">
-            <h2 className="border-b border-sand pb-4 font-serif text-2xl font-bold text-ink">
+            <h2 className="border-b border-sand pb-4 text-2xl font-bold text-ink">
               Tóm tắt thanh toán
             </h2>
 

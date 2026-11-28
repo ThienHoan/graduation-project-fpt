@@ -379,7 +379,7 @@ export function FaqManagerClient() {
         <section className="space-y-4 rounded-xl border border-sand bg-white p-5 shadow-sm">
           <header className="flex flex-wrap items-start justify-between gap-3 border-b border-sand/70 pb-3">
             <div>
-              <h3 className="font-display text-xl text-ink">
+              <h3 className="text-xl text-ink">
                 {faqMeta(selected.key).label}
               </h3>
               <p className="text-xs text-stone-500">

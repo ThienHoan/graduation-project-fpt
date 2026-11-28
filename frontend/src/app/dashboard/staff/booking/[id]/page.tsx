@@ -788,7 +788,7 @@ export default function StaffBookingDetailPage() {
       {paymentDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm">
           <div className="mx-4 w-full max-w-md rounded-lg border border-sand bg-white p-8 shadow-2xl">
-            <h3 className="font-display text-2xl text-ink">Xác nhận thanh toán</h3>
+            <h3 className="text-2xl text-ink">Xác nhận thanh toán</h3>
             <p className="mt-1 text-sm text-stone-500">
               Khách: <strong>{booking.customerName ?? "—"}</strong>
             </p>

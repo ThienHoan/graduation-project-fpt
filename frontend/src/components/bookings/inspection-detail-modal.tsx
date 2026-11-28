@@ -210,7 +210,7 @@ export function InspectionDetailModal({
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-serif text-lg font-semibold text-ink">
+                <h3 className="text-lg font-semibold text-ink">
                   Biên bản thẩm định trả đồ
                 </h3>
                 {bookingId && (
@@ -400,7 +400,7 @@ export function InspectionDetailModal({
 
               {/* Photo Comparison: Handover (Before) vs Inspection (After) */}
               <div className="space-y-3">
-                <h4 className="font-serif text-sm font-semibold uppercase tracking-wider text-stone-600">
+                <h4 className="text-sm font-semibold uppercase tracking-wider text-stone-600">
                   Bằng chứng ảnh đối chiếu (Trước &amp; Sau khi trả)
                 </h4>
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -483,7 +483,7 @@ export function InspectionDetailModal({
               {/* Findings table */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-serif text-sm font-semibold uppercase tracking-wider text-stone-600 flex items-center gap-2">
+                  <h4 className="text-sm font-semibold uppercase tracking-wider text-stone-600 flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-amber-500" />
                     <span>Các điểm bất thường &amp; Lỗi hư hại ghi nhận ({activeSession.findings.length})</span>
                   </h4>

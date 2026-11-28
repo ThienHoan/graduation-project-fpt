@@ -298,7 +298,7 @@ export default function CustomerLoyaltyPage() {
                     {tierInfo.cardName}
                   </span>
                   <div className="inline-flex items-center gap-2 mt-0.5">
-                    <span className="font-display text-2xl sm:text-3xl font-bold tracking-wide text-white">
+                    <span className="text-2xl sm:text-3xl font-bold tracking-wide text-white">
                       {tierInfo.label}
                     </span>
                     <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200 border border-white/20">
@@ -498,7 +498,7 @@ export default function CustomerLoyaltyPage() {
                 )}
               </div>
 
-              <h3 className="font-display text-xl sm:text-2xl font-bold text-ink">
+              <h3 className="text-xl sm:text-2xl font-bold text-ink">
                 Tiến Trình Duy Trì Hạng {tierInfo.label}
               </h3>
 
@@ -577,7 +577,7 @@ export default function CustomerLoyaltyPage() {
             <div>
               <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-amber-700 shrink-0" />
-                <h3 className="font-display text-xl sm:text-2xl font-bold text-ink">
+                <h3 className="text-xl sm:text-2xl font-bold text-ink">
                   Đơn Thuê Đang Chờ Tích Điểm
                 </h3>
               </div>
@@ -645,7 +645,7 @@ export default function CustomerLoyaltyPage() {
               <Gift className="h-3.5 w-3.5" />
               <span>Kho Ưu Đãi Hội Viên</span>
             </div>
-            <h3 className="font-display text-xl sm:text-2xl font-bold text-ink">
+            <h3 className="text-xl sm:text-2xl font-bold text-ink">
               Đổi Điểm Lấy Mã Giảm Giá
             </h3>
             <p className="text-xs text-stone-500 mt-0.5">
@@ -694,7 +694,7 @@ export default function CustomerLoyaltyPage() {
 
                     {/* Voucher Title */}
                     <div>
-                      <h4 className="font-display text-lg font-bold text-ink group-hover:text-lotus transition leading-snug">
+                      <h4 className="text-lg font-bold text-ink group-hover:text-lotus transition leading-snug">
                         {rule.discountType === "fixed" ? (
                           <>
                             Giảm{" "}
@@ -799,7 +799,7 @@ export default function CustomerLoyaltyPage() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-lotus" />
-            <h3 className="font-display text-xl sm:text-2xl font-bold text-ink">
+            <h3 className="text-xl sm:text-2xl font-bold text-ink">
               Lịch Sử Giao Dịch Điểm
             </h3>
           </div>
@@ -917,7 +917,7 @@ export default function CustomerLoyaltyPage() {
       <section className="rounded-3xl border border-sand bg-parchment/60 p-6 sm:p-7 space-y-5">
         <div className="flex items-center gap-2">
           <HelpCircle className="h-4 w-4 text-lotus shrink-0" />
-          <h4 className="font-display text-xl sm:text-2xl font-bold text-ink">
+          <h4 className="text-xl sm:text-2xl font-bold text-ink">
             Quy Chuẩn & Hệ Thống Thứ Hạng Thành Viên
           </h4>
         </div>
@@ -939,7 +939,7 @@ export default function CustomerLoyaltyPage() {
                   </span>
                 )}
               </div>
-              <h5 className="font-display text-lg font-bold text-ink">Hạng Basic</h5>
+              <h5 className="text-lg font-bold text-ink">Hạng Basic</h5>
               <p className="text-[11px] text-stone-500 leading-relaxed">
                 Tự động kích hoạt ngay khi quý khách tạo tài khoản tại xưởng Cổ Phục.
               </p>
@@ -967,7 +967,7 @@ export default function CustomerLoyaltyPage() {
                   </span>
                 )}
               </div>
-              <h5 className="font-display text-lg font-bold text-emerald-950">Hạng Plus</h5>
+              <h5 className="text-lg font-bold text-emerald-950">Hạng Plus</h5>
               <p className="text-[11px] text-stone-500 leading-relaxed">
                 Đạt từ <strong className="text-emerald-800 tabular-nums">2.000 điểm tích lũy</strong> (~2.000.000đ tiền thuê). Chu kỳ giữ hạng 12 tháng.
               </p>
@@ -996,7 +996,7 @@ export default function CustomerLoyaltyPage() {
                   </span>
                 )}
               </div>
-              <h5 className="font-display text-lg font-bold text-amber-950">Hạng Premium</h5>
+              <h5 className="text-lg font-bold text-amber-950">Hạng Premium</h5>
               <p className="text-[11px] text-stone-500 leading-relaxed">
                 Đạt từ <strong className="text-amber-900 tabular-nums">6.000 điểm tích lũy</strong> (~6.000.000đ tiền thuê). Chu kỳ giữ hạng 12 tháng.
               </p>

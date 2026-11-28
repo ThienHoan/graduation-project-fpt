@@ -203,7 +203,7 @@ export function ProductStatsClient() {
           <div className="grid gap-6 xl:grid-cols-2">
             {/* HOT */}
             <section className="rounded-xl border border-sand bg-white p-5">
-              <h2 className="mb-1 flex items-center gap-2 font-display text-2xl text-ink">
+              <h2 className="mb-1 flex items-center gap-2 text-2xl text-ink">
                 <Flame className="h-6 w-6 text-lotus" />
                 Sản phẩm HOT
               </h2>
@@ -241,7 +241,7 @@ export function ProductStatsClient() {
 
             {/* LOW DEMAND */}
             <section className="rounded-xl border border-sand bg-white p-5">
-              <h2 className="mb-1 flex items-center gap-2 font-display text-2xl text-ink">
+              <h2 className="mb-1 flex items-center gap-2 text-2xl text-ink">
                 <TrendingDown className="h-6 w-6 text-amber-600" />
                 Ít được thuê
               </h2>
@@ -288,7 +288,7 @@ export function ProductStatsClient() {
           {/* Bảng chi tiết */}
           <section className="rounded-xl border border-sand bg-white">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sand p-4">
-              <h2 className="font-display text-2xl text-ink">Chi tiết theo sản phẩm</h2>
+              <h2 className="text-2xl text-ink">Chi tiết theo sản phẩm</h2>
               <div className="flex gap-1">
                 {(["", "HOT", "NORMAL", "LOW_DEMAND", "NEW"] as const).map((c) => (
                   <button

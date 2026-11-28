@@ -60,7 +60,7 @@ export function MascotSpeechBubble({
               <Sparkles className="h-3 w-3" />
             </span>
             <div>
-              <h4 className="font-display text-sm font-bold leading-tight text-ink">
+              <h4 className="text-sm font-bold leading-tight text-ink">
                 {title}
               </h4>
               {subtitle && (

@@ -103,7 +103,7 @@ export function ImperialSeal({
           scale: 0.95,
           rotate: -6,
         }}
-        className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-sm border-2 border-dashed border-red-700/80 bg-red-100/35 p-3 text-center font-serif font-black tracking-widest text-red-800 shadow-[inset_0_0_12px_rgba(185,28,28,0.2),0_4px_14px_rgba(185,28,28,0.25)] backdrop-blur-2xs select-none transition-shadow hover:shadow-[0_0_20px_rgba(220,38,38,0.4)] ${sizeClasses}`}
+        className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-sm border-2 border-dashed border-red-700/80 bg-red-100/35 p-3 text-center font-black tracking-widest text-red-800 shadow-[inset_0_0_12px_rgba(185,28,28,0.2),0_4px_14px_rgba(185,28,28,0.25)] backdrop-blur-2xs select-none transition-shadow hover:shadow-[0_0_20px_rgba(220,38,38,0.4)] ${sizeClasses}`}
         title="Nhấp để đóng dấu ấn Hoàng Cung"
       >
         {/* Viền đôi thư pháp phong cách ấn triện */}

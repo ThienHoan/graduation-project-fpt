@@ -508,7 +508,7 @@ export default function ManagerIncidentsPage() {
                     </span>
                   ) : null}
                 </div>
-                <h2 className="mt-1 font-display text-2xl text-ink">
+                <h2 className="mt-1 text-2xl text-ink">
                   {drawer.detail ? `#${drawer.detail.bookingCode}` : "Đang tải..."}
                 </h2>
                 {drawer.detail ? (

@@ -298,7 +298,7 @@ export function FloatingHeritageCompanion({ className = "" }: FloatingHeritageCo
           <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-antique/20 text-antique text-[9px]">
             ✦
           </span>
-          <span className="font-display text-[11px] font-bold tracking-wide text-ink">
+          <span className="text-[11px] font-bold tracking-wide text-ink">
             Bé Nghê Cổ Phục
           </span>
           {/* Nút thu nhỏ kín đáo */}
@@ -335,7 +335,7 @@ export function FloatingHeritageCompanion({ className = "" }: FloatingHeritageCo
                 <span className="flex h-4 w-4 items-center justify-center rounded-full bg-antique/20 text-antique">
                   <Sparkles className="h-2.5 w-2.5" />
                 </span>
-                <span className="font-display text-xs font-bold text-ink">
+                <span className="text-xs font-bold text-ink">
                   Bé Nghê mách bạn:
                 </span>
               </div>

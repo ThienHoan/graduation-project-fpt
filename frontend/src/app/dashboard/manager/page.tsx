@@ -2490,7 +2490,7 @@ function OverviewTab({
         <section className="flex flex-col rounded-xl border border-sand bg-white p-6 shadow-xs">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h2 className="font-display text-2xl text-ink">Việc cần xử lý</h2>
+              <h2 className="text-2xl text-ink">Việc cần xử lý</h2>
               <p className="text-sm text-stone-500">
                 Ưu tiên vận hành trong ngày
               </p>
@@ -2549,7 +2549,7 @@ function OverviewTab({
       <section className="rounded-xl border border-sand bg-white p-6 shadow-xs">
         <div className="mb-5 flex items-center justify-between">
           <div>
-            <h2 className="font-display text-2xl text-ink">
+            <h2 className="text-2xl text-ink">
               Tổng Quan Kho Tài Sản
             </h2>
             <p className="text-sm text-stone-500">
@@ -2624,7 +2624,7 @@ function OverviewTab({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="rounded-xl border border-sand bg-white p-6 shadow-xs lg:col-span-2">
-          <h2 className="mb-5 font-display text-2xl text-ink">
+          <h2 className="mb-5 text-2xl text-ink">
             Tình Trạng Vận Hành
           </h2>
           <BookingPipelineChart countBy={countBy} />
@@ -2654,14 +2654,14 @@ function OverviewTab({
 
         <div className="flex flex-col gap-6">
           <div className="rounded-xl border border-sand bg-white p-6 shadow-xs">
-            <h2 className="mb-4 font-display text-xl text-ink">Kho Tài Sản</h2>
+            <h2 className="mb-4 text-xl text-ink">Kho Tài Sản</h2>
             <AssetDonutChart
               assetCounts={assetCounts}
               total={effectiveAssets.length}
             />
           </div>
           <div className="flex flex-col rounded-xl border border-sand bg-white p-6 shadow-xs">
-            <h2 className="mb-4 font-display text-xl text-ink">
+            <h2 className="mb-4 text-xl text-ink">
               Truy Cập Nhanh
             </h2>
             <div className="flex flex-1 flex-col gap-3">
@@ -2826,7 +2826,7 @@ function InventoryTab({
       {/* ── Top Header Toolbar cho Kho Hiện Vật: Nút Xuất Kiểm Kê đặt độc lập ở góc trên bên phải ── */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="font-display text-2xl font-bold text-ink">Kho Hiện Vật &amp; Trang Phục</h2>
+          <h2 className="text-2xl font-bold text-ink">Kho Hiện Vật &amp; Trang Phục</h2>
           <p className="text-xs text-stone-500">
             Quản lý tập trung {garments.length} mẫu cổ phục và {assets.length} hiện vật vật lý lưu kho
           </p>
@@ -2850,7 +2850,7 @@ function InventoryTab({
       <section className="w-1/2 flex flex-col border-r border-sand bg-warm-ivory">
         <div className="p-4 border-b border-sand bg-surface-container-low sticky top-0 z-10 flex justify-between items-center">
           <div className="flex items-center gap-3">
-            <h2 className="font-display text-xl text-ink">
+            <h2 className="text-xl text-ink">
               Danh mục Tuyệt tác
             </h2>
             <span className="text-xs text-stone-500">
@@ -2964,7 +2964,7 @@ function InventoryTab({
                         )}
                       </div>
                       <div className="p-3">
-                        <h3 className="font-display text-base text-ink line-clamp-1">
+                        <h3 className="text-base text-ink line-clamp-1">
                           {g.name}
                         </h3>
                         <div className="mt-1 text-xs text-stone-500">
@@ -3027,7 +3027,7 @@ function InventoryTab({
       <section className="w-1/2 flex flex-col bg-surface">
         <div className="p-4 border-b border-sand bg-surface-container-low sticky top-0 z-10 flex justify-between items-center">
           <div className="flex items-center gap-3">
-            <h2 className="font-display text-xl text-ink">Quản lý Hiện vật</h2>
+            <h2 className="text-xl text-ink">Quản lý Hiện vật</h2>
             <span className="text-xs text-stone-500">
               {assets.length} tài sản
             </span>
@@ -3144,7 +3144,7 @@ function InventoryTab({
             {selectedAsset && (
               <aside className="w-80 bg-surface-container-low border-l border-outline-variant flex flex-col flex-shrink-0 shadow-[-4px_0_15px_-3px_rgba(74,4,4,0.05)] z-20">
                 <div className="p-4 border-b border-outline-variant flex justify-between items-center bg-warm-ivory">
-                  <h3 className="font-display text-lg text-ink">
+                  <h3 className="text-lg text-ink">
                     {selectedAsset.assetCode}
                   </h3>
                   <button
@@ -3634,7 +3634,7 @@ function GarmentFormModal({
         className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-lg border border-sand bg-white p-6 shadow-2xl"
       >
         <div className="mb-6 flex items-center justify-between">
-          <h3 className="font-display text-2xl text-ink">
+          <h3 className="text-2xl text-ink">
             {garment ? "Sửa trang phục" : "Thêm trang phục mới"}
           </h3>
           <button
@@ -4208,7 +4208,7 @@ function GarmentAccessoriesSection({ garmentId }: { garmentId: string }) {
   return (
     <div className="border-t border-sand bg-white">
       <div className="flex items-center justify-between gap-3 px-4 py-3">
-        <h3 className="font-display text-lg text-ink">
+        <h3 className="text-lg text-ink">
           Phụ kiện đi kèm{" "}
           <span className="text-xs font-sans font-medium text-stone-500">
             ({links.length})
@@ -4388,7 +4388,7 @@ function GarmentAccessoryLinkModal({
         className="w-full max-w-md rounded-lg border border-sand bg-white p-6 shadow-2xl"
       >
         <div className="mb-6 flex items-center justify-between">
-          <h3 className="font-display text-2xl text-ink">
+          <h3 className="text-2xl text-ink">
             {link ? "Sửa phụ kiện đi kèm" : "Gắn phụ kiện"}
           </h3>
           <button
@@ -4520,7 +4520,7 @@ function DeleteGarmentConfirmModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm p-4">
       <div className="w-full max-w-sm rounded-lg border border-sand bg-white p-6 shadow-2xl">
         <div className="mb-4">
-          <h3 className="font-display text-xl text-ink">Xóa trang phục</h3>
+          <h3 className="text-xl text-ink">Xóa trang phục</h3>
           <p className="mt-2 text-sm text-stone-500">
             Bạn có chắc chắn muốn xóa trang phục này không? Trang phục sẽ được
             xóa mềm (ẩn khỏi danh mục công khai) và chuyển vào tab &ldquo;Đã xóa mềm&rdquo;. Bạn có thể khôi phục lại bất kỳ lúc nào.
@@ -4603,7 +4603,7 @@ function AssetFormModal({
         className="w-full max-w-md rounded-lg border border-sand bg-white p-6 shadow-2xl"
       >
         <div className="mb-6 flex items-center justify-between">
-          <h3 className="font-display text-2xl text-ink">Thêm tài sản mới</h3>
+          <h3 className="text-2xl text-ink">Thêm tài sản mới</h3>
           <button
             type="button"
             onClick={onClose}
@@ -5666,7 +5666,7 @@ function FinanceTab({
       {/* ── Top Header Toolbar cho Đối Soát Tài Chính: Nút Xuất Báo Cáo độc lập ở trên cùng ── */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="font-display text-2xl font-bold text-ink">Báo Cáo &amp; Đối Soát Doanh Thu</h2>
+          <h2 className="text-2xl font-bold text-ink">Báo Cáo &amp; Đối Soát Doanh Thu</h2>
           <p className="text-xs text-stone-500">
             Dữ liệu dòng tiền, cọc giữ và doanh thu thực nhận theo kỳ hạch toán
           </p>
@@ -6333,7 +6333,7 @@ function MonthlyFinanceChart({
     <div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-display text-2xl text-ink">
+          <h2 className="text-2xl text-ink">
             Doanh Thu & Tiền Cọc Theo Tháng
           </h2>
           <p className="text-sm text-stone-500">
@@ -7233,7 +7233,7 @@ function RejectedHandoversTab({
               >
                 <div className="flex items-start justify-between">
                   <div>
-                    <h3 className="font-display text-lg text-ink">
+                    <h3 className="text-lg text-ink">
                       Đơn {booking.id.split("-")[0].toUpperCase()}
                     </h3>
                     <p className="text-sm text-stone-500">
@@ -7284,7 +7284,7 @@ function RejectedHandoversTab({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl max-h-[90vh] overflow-y-auto">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="font-display text-xl text-ink">
+              <h3 className="text-xl text-ink">
                 Xử lý từ chối - Đơn{" "}
                 {selectedBooking.id.split("-")[0].toUpperCase()}
               </h3>
