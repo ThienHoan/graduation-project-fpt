@@ -85,7 +85,7 @@ describe("Chat integration (live sockets)", () => {
         ChatService,
         ChatGateway,
         { provide: PrismaService, useValue: fakePrisma },
-        { provide: AiService, useValue: { productAdvisor: vi.fn(), callOpenRouter: vi.fn() } },
+        { provide: AiService, useValue: { productAdvisor: vi.fn(), callTextModel: vi.fn() } },
         {
           provide: AssistantRouterService,
           useValue: {
