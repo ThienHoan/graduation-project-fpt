@@ -184,6 +184,13 @@ describe("AiService", () => {
     delete process.env.OPENROUTER_BASE_URL;
     delete process.env.OPENROUTER_FALLBACK_MODEL;
     delete process.env.OPENROUTER_VISION_MODEL;
+    // Cô lập khỏi provider dự phòng thật trong .env (OpenRouter/Groq): test này
+    // không được gọi mạng, mọi request phải do fetch mock xử lý.
+    delete process.env.OPENROUTER_API_KEY;
+    delete process.env.AI_FALLBACK_BASE_URL;
+    delete process.env.AI_FALLBACK_API_KEY;
+    delete process.env.AI_FALLBACK_PROVIDER_MODEL;
+    delete process.env.AI_FALLBACK_PROVIDER_FALLBACK_MODEL;
   });
 
   afterEach(() => {
@@ -324,12 +331,12 @@ describe("AiService", () => {
 
     it("throws when API key is missing", async () => {
       delete process.env.AI_API_KEY;
-      delete process.env.OPENROUTER_API_KEY;
+      delete process.env.AI_FALLBACK_API_KEY;
       prisma.garment.findMany.mockResolvedValue(MOCK_CATALOG as any);
 
       await expect(
         service.productAdvisor({ message: "Có gì đẹp?" }),
-      ).rejects.toThrow("OPENROUTER_API_KEY not configured");
+      ).rejects.toThrow("AI text provider not configured");
     });
 
     it("throws on OpenRouter API error", async () => {
@@ -652,6 +659,33 @@ describe("AiService", () => {
       expect(prompt).toContain("hỏi lại đúng MỘT câu");
       expect(prompt).toContain("1. Nếu ĐÃ CÓ số đo của khách");
       expect(prompt).toContain("3. Nếu size phù hợp đã hết");
+    });
+
+    it("gives styling questions their own scope instead of a staff handoff", async () => {
+      prisma.garment.findMany.mockResolvedValue(MOCK_BROWSE_CATALOG as any);
+      const fetchMock = mockOpenRouter({
+        topics: [
+          {
+            title: "Phối đồ đi tiệc cưới",
+            assistantReply: "Em gợi ý áo dài đỏ thêu sen cho tiệc cưới.",
+            recommendedProductIds: ["g-1"],
+            reasons: { "g-1": "Màu đỏ, hợp tiệc cưới" },
+          },
+        ],
+      });
+
+      const result = await service.productAdvisor(
+        { message: "Tư vấn giúp em cách phối đồ đi tiệc cưới", intent: "ai.styling" },
+        true,
+      );
+
+      const prompt = getSystemPrompt(fetchMock);
+      expect(prompt).toContain("LOẠI CÂU HỎI: PHỐI ĐỒ");
+      expect(prompt).toContain('KHÔNG trả lời "cần nhân viên hỗ trợ trực tiếp"');
+      expect(prompt).toContain("Chọn 1-3 mẫu phù hợp nhất");
+      expect(prompt).not.toContain("LUÔN đề xuất 3-4 sản phẩm");
+      // 1 mẫu vẫn hợp lệ với câu phối đồ.
+      expect(result.data?.topics[0].recommendedProductIds).toEqual(["g-1"]);
     });
 
     it("does not force 3-4 ids for a comparison question", async () => {
