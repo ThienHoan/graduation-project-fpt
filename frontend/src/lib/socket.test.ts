@@ -102,6 +102,38 @@ describe("resolveChatSocketUrl", () => {
       expect.objectContaining({ addTrailingSlash: false }),
     );
   });
+
+  it("auth callback đọc token mới nhất trong storage mỗi lần connect", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SOCKET_URL", "");
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "http://localhost:4000/api");
+    const { storeAuthSession } = await import("./auth");
+    storeAuthSession({
+      accessToken: "fresh-token",
+      user: {
+        id: "u1",
+        email: "staff@example.com",
+        role: "staff",
+        isActive: true,
+        fullName: "Staff",
+        phone: null,
+      },
+    });
+
+    const createChatSocket = await loadCreateChatSocket();
+    createChatSocket("stale-token");
+
+    const calls = (
+      ioMock as unknown as {
+        mock: { calls: Array<[string, { auth: (cb: (data: object) => void) => void }]> };
+      }
+    ).mock.calls;
+    const options = calls[calls.length - 1][1];
+    const callback = vi.fn();
+    options.auth(callback);
+
+    expect(callback).toHaveBeenCalledWith({ token: "Bearer fresh-token" });
+    window.localStorage.clear();
+  });
 });
 
 describe("resolveSocketUrl", () => {

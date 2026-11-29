@@ -3,6 +3,7 @@ import { Prisma, type AppRole, type messages } from "@prisma/client";
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
+import { readAiPositiveNumber } from "../../common/ai-provider";
 import type { AuthenticatedUser } from "../auth/auth-user";
 import { AiService } from "../ai/ai.service";
 import { RedisService } from "../redis/redis.service";
@@ -32,6 +33,9 @@ export const AI_TOTAL_TIMEOUT_MS = (() => {
     ? Math.floor(configured)
     : 60_000;
 })();
+// Chừa một khoảng nhỏ để AiService kịp trả lỗi có kiểm soát trước khi
+// `withAiDeadline` cắt ngang.
+const AI_DEADLINE_MARGIN_MS = 2_000;
 // Khoá phân tán phải sống lâu hơn tổng timeout của model, nếu không instance
 // khác có thể chen vào đúng lúc lượt trước còn đang chạy.
 export const AI_AUTO_REPLY_LOCK_TTL_SECONDS = Math.max(
@@ -1052,6 +1056,7 @@ export class ChatService {
             customerId,
           },
           true,
+          { deadlineAt: Date.now() + AI_TOTAL_TIMEOUT_MS - AI_DEADLINE_MARGIN_MS },
         ),
       );
     } catch (error) {
@@ -1235,6 +1240,7 @@ export class ChatService {
               customerId: conversation.customer_id,
             },
             true,
+            { deadlineAt: Date.now() + AI_TOTAL_TIMEOUT_MS - AI_DEADLINE_MARGIN_MS },
           ),
         );
         topics = this.normalizeSuggestionTopics(result.data?.topics ?? []);
@@ -1407,7 +1413,9 @@ export class ChatService {
         ...(options.before ? { created_at: { lt: options.before } } : {}),
       },
       orderBy: { created_at: "desc" },
-      take: options.limit ?? 15,
+      take:
+        options.limit ??
+        Math.max(1, Math.floor(readAiPositiveNumber("AI_HISTORY_LIMIT", undefined, 15))),
     });
 
     return recentMessages
@@ -1550,7 +1558,7 @@ export class ChatService {
 
   /**
    * Khi model lỗi/timeout hoặc trả về rỗng, gửi một câu xác nhận thay vì im lặng.
-   * Có cooldown để tránh spam khi OpenRouter sập trong thời gian dài.
+   * Có cooldown để tránh spam khi provider AI sập trong thời gian dài.
    */
   private async createAutoReplyFallback(
     conversationId: string,

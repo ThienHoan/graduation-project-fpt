@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  defaultModelForProvider,
   isOpenRouter,
   readAiModel,
   readAiPositiveNumber,
   readAiProviderConfig,
+  readAiSecondaryModel,
+  readAiSecondaryProviderConfig,
   readVisionModel,
   readVisionProviderConfig,
 } from "./ai-provider";
@@ -15,6 +18,13 @@ const ENV_KEYS = [
   "AI_FALLBACK_MODEL",
   "AI_TIMEOUT_MS",
   "AI_MAX_TOKENS",
+  "AI_FALLBACK_BASE_URL",
+  "AI_FALLBACK_API_KEY",
+  "AI_FALLBACK_PROVIDER_MODEL",
+  "AI_FALLBACK_PROVIDER_FALLBACK_MODEL",
+  "AI_PROMPT_MAX_PRODUCTS",
+  "AI_HISTORY_LIMIT",
+  "AI_RETRY_BASE_MS",
   "VISION_BASE_URL",
   "VISION_API_KEY",
   "VISION_MODEL",
@@ -42,11 +52,15 @@ afterEach(() => {
 });
 
 describe("ai provider config", () => {
-  it("defaults to OpenRouter when nothing is configured", () => {
+  it("defaults to Gemini's OpenAI-compatible endpoint when nothing is configured", () => {
     clearAiEnv();
     const config = readAiProviderConfig();
-    expect(config.baseUrl).toBe("https://openrouter.ai/api/v1");
-    expect(config.chatCompletionsUrl).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(config.baseUrl).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/openai",
+    );
+    expect(config.chatCompletionsUrl).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    );
     expect(config.apiKey).toBe("");
   });
 
@@ -63,25 +77,14 @@ describe("ai provider config", () => {
     expect(config.apiKey).toBe("AQ.zzzz");
   });
 
-  it("still reads the legacy OPENROUTER_* variables", () => {
+  it("ignores the legacy OPENROUTER_* variables for text", () => {
     clearAiEnv();
     process.env.OPENROUTER_API_KEY = "sk-or-legacy";
     process.env.OPENROUTER_MODEL = "openai/gpt-4o";
 
     const config = readAiProviderConfig();
-    expect(config.apiKey).toBe("sk-or-legacy");
-    expect(readAiModel("text")).toBe("openai/gpt-4o");
-  });
-
-  it("prefers AI_* over OPENROUTER_*", () => {
-    clearAiEnv();
-    process.env.OPENROUTER_API_KEY = "sk-or-legacy";
-    process.env.AI_API_KEY = "AQ.new";
-    process.env.OPENROUTER_MODEL = "openai/gpt-4o";
-    process.env.AI_MODEL = "gemini-2.5-flash";
-
-    expect(readAiProviderConfig().apiKey).toBe("AQ.new");
-    expect(readAiModel("text")).toBe("gemini-2.5-flash");
+    expect(config.apiKey).toBe("");
+    expect(readAiModel("text")).toBeUndefined();
   });
 
   it("keeps image inspection on OpenRouter even when text AI points to Gemini", () => {
@@ -147,5 +150,57 @@ describe("ai provider config", () => {
     expect(isOpenRouter("https://openrouter.ai/api/v1")).toBe(true);
     expect(isOpenRouter("https://generativelanguage.googleapis.com/v1beta/openai")).toBe(false);
     expect(isOpenRouter("not-a-url")).toBe(false);
+  });
+
+  it("returns no secondary provider when the fallback key is missing", () => {
+    clearAiEnv();
+    process.env.AI_FALLBACK_BASE_URL = "https://api.groq.com/openai/v1";
+    expect(readAiSecondaryProviderConfig()).toBeNull();
+  });
+
+  it("reads the optional secondary (Groq-style) provider", () => {
+    clearAiEnv();
+    process.env.AI_FALLBACK_BASE_URL = "https://api.groq.com/openai/v1/";
+    process.env.AI_FALLBACK_API_KEY = "gsk-test";
+    process.env.AI_FALLBACK_PROVIDER_MODEL = "openai/gpt-oss-120b";
+
+    const config = readAiSecondaryProviderConfig();
+    expect(config?.baseUrl).toBe("https://api.groq.com/openai/v1");
+    expect(config?.chatCompletionsUrl).toBe(
+      "https://api.groq.com/openai/v1/chat/completions",
+    );
+    expect(config?.apiKey).toBe("gsk-test");
+    expect(readAiSecondaryModel("text")).toBe("openai/gpt-oss-120b");
+  });
+
+  it("keeps AI_FALLBACK_MODEL separate from the secondary provider model", () => {
+    clearAiEnv();
+    process.env.AI_FALLBACK_MODEL = "same-provider-fallback";
+    process.env.AI_FALLBACK_BASE_URL = "https://api.groq.com/openai/v1";
+    process.env.AI_FALLBACK_API_KEY = "gsk-test";
+
+    expect(readAiModel("fallback")).toBe("same-provider-fallback");
+    expect(readAiSecondaryModel("text")).toBeUndefined();
+  });
+
+  it("defaults the secondary model by provider host", () => {
+    expect(defaultModelForProvider("https://api.groq.com/openai/v1")).toBe(
+      "openai/gpt-oss-120b",
+    );
+    expect(defaultModelForProvider("https://openrouter.ai/api/v1")).toBe(
+      "openai/gpt-4o-mini",
+    );
+  });
+
+  it("reads numeric limits without a legacy env name", () => {
+    clearAiEnv();
+    process.env.AI_PROMPT_MAX_PRODUCTS = "15";
+    process.env.AI_HISTORY_LIMIT = "12";
+
+    expect(readAiPositiveNumber("AI_PROMPT_MAX_PRODUCTS", undefined, 30)).toBe(15);
+    expect(readAiPositiveNumber("AI_HISTORY_LIMIT", undefined, 15)).toBe(12);
+
+    delete process.env.AI_HISTORY_LIMIT;
+    expect(readAiPositiveNumber("AI_HISTORY_LIMIT", undefined, 15)).toBe(15);
   });
 });
