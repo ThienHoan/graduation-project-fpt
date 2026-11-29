@@ -1,4 +1,5 @@
 import { io, type Socket } from "socket.io-client";
+import { readStoredAccessToken } from "./auth";
 import { resolveSocketTransports, resolveSocketUrl, shouldAddTrailingSlash } from "./socket-config";
 
 export { shouldAddTrailingSlash };
@@ -16,30 +17,51 @@ export function resolveChatSocketUrl(): string {
 const chatSocketUrl = resolveChatSocketUrl();
 
 let socket: Socket | null = null;
+let currentToken: string | null = null;
+
+/**
+ * Token dùng cho handshake: ưu tiên token mới nhất trong storage, fallback
+ * token truyền vào lúc tạo socket.
+ *
+ * Đọc lại mỗi lần connect (không cache) để khi token được làm mới/đăng nhập
+ * lại, các lần reconnect tự động dùng token mới thay vì mãi gửi token cũ —
+ * đây là nguyên nhân staff bị kẹt "Đang kết nối..." phải F5.
+ */
+function resolveAuthToken(accessToken: string): string {
+  return `Bearer ${readStoredAccessToken() ?? accessToken}`;
+}
+
+function buildAuthCallback(
+  accessToken: string,
+): (cb: (data: object) => void) => void {
+  return (cb) => {
+    cb({ token: resolveAuthToken(accessToken) });
+  };
+}
 
 export function createChatSocket(accessToken: string) {
-  const token = `Bearer ${accessToken}`;
+  const token = resolveAuthToken(accessToken);
+  const auth = buildAuthCallback(accessToken);
 
   if (socket) {
+    // Luôn cập nhật callback để lần reconnect kế tiếp đọc token mới nhất.
+    socket.auth = auth;
+
     if (socket.connected) {
-      const currentAuth = socket.auth;
-      if (
-        currentAuth &&
-        typeof currentAuth === "object" &&
-        currentAuth.token !== token
-      ) {
-        socket.auth = { token };
+      if (currentToken !== token) {
+        currentToken = token;
         socket.disconnect().connect();
       }
     } else {
-      socket.auth = { token };
+      currentToken = token;
       socket.connect();
     }
     return socket;
   }
 
+  currentToken = token;
   socket = io(chatSocketUrl, {
-    auth: { token },
+    auth,
     // Đi qua rewrite của Vercel chỉ HTTP polling được proxy, WebSocket Upgrade
     // bị chặn. `resolveSocketTransports` chọn `["polling"]` khi cùng origin (qua
     // rewrite) và `["polling","websocket"]` khi nối thẳng backend.
@@ -52,10 +74,6 @@ export function createChatSocket(accessToken: string) {
     timeout: 30000,
   });
 
-  //socket.on("connect", () => console.log("socket connected", socket!.id));
-  //socket.on("disconnect", (reason) => console.log("socket disconnected", reason));
-  //socket.on("connect_error", (err) => console.log("socket connect_error", err.message));
-
   return socket;
 }
 
@@ -65,10 +83,9 @@ export function getChatSocket() {
 
 export function disconnectChatSocket() {
   if (!socket) return;
-  //console.log("disconnectChatSocket: disconnecting socket", socket.id);
   socket.removeAllListeners();
   socket.disconnect();
   socket.io.reconnection(false);
   socket = null;
-  //console.log("disconnectChatSocket: socket set to null, reconnection disabled");
+  currentToken = null;
 }

@@ -679,8 +679,27 @@ export default function ChatPage() {
     socket.connect();
   }
 
+  // Server chủ động ngắt (token hết hạn/tài khoản bị khoá): Socket.IO không
+  // auto-reconnect. Nối lại có backoff để token còn sai thì không spam server.
+  let serverReconnectAttempts = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleReconnect = () => {
+    if (reconnectTimer) return;
+    serverReconnectAttempts += 1;
+    const delay = Math.min(2000 * serverReconnectAttempts, 15000);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (!socket.connected) socket.connect();
+    }, delay);
+  };
+
   const onConnect = () => {
     setConnected(true);
+    serverReconnectAttempts = 0;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     const conv = selectedConversationRef.current;
     if (!conv) return;
 
@@ -705,20 +724,42 @@ export default function ChatPage() {
       void refreshUser().then((user) => {
         if (!user) authSignOut();
       });
-      socket.connect();
+      scheduleReconnect();
     }
+  };
+  // Lỗi handshake (mạng/proxy/token) trước đây không được xử lý nên UI đứng
+  // ở "Đang kết nối..." mãi. Chỉ log; watchdog bên dưới lo việc nối lại.
+  const onConnectError = (error: Error) => {
+    setConnected(false);
+    console.warn("chat socket connect_error:", error?.message ?? error);
   };
 
   socket.on("connect", onConnect);
   socket.on("disconnect", onDisconnect);
+  socket.on("connect_error", onConnectError);
+
+  // Watchdog: một số trường hợp (polling qua proxy bị treo) socket không phát
+  // connect/disconnect và cũng không tự reconnect. Cứ 5s nếu chưa connected
+  // và không còn active thì gọi connect() lại — không cần F5.
+  const watchdog = setInterval(() => {
+    if (!socket.connected && !socket.active) {
+      socket.connect();
+    }
+  }, 5000);
 
   if (socket.connected) {
     onConnect();
   }
 
   return () => {
+    clearInterval(watchdog);
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     socket.off("connect", onConnect);
     socket.off("disconnect", onDisconnect);
+    socket.off("connect_error", onConnectError);
   };
   }, [socket, isStaff, session, authSignOut, refreshUser]);
 

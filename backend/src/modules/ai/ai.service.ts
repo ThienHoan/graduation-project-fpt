@@ -5,6 +5,7 @@ import { ok } from "../../common/api-response";
 import { requestChatCompletion } from "../../common/ai-chat-client";
 import {
   isOpenRouter,
+  readAiPositiveNumber,
   readVisionModel,
   readVisionProviderConfig,
 } from "../../common/ai-provider";
@@ -893,7 +894,11 @@ export class AiService implements OnModuleInit {
     return ok(getCanonicalOccasions());
   }
 
-  async productAdvisor(dto: ProductAdvisorDto, isAutoReply = false) {
+  async productAdvisor(
+    dto: ProductAdvisorDto,
+    isAutoReply = false,
+    options: { deadlineAt?: number } = {},
+  ) {
     // Auto-reply/suggestion đã đi qua router rule-based dùng chung. Bỏ hẳn
     // detectIntent + hardcoded ở đây để không phân loại hai lần; chỉ route AI
     // mới tới được hàm này. `/ai/product-advisor` (isAutoReply=false) giữ
@@ -1066,7 +1071,7 @@ export class AiService implements OnModuleInit {
       browse: scope?.browse,
     });
     const userContent = this.buildUserMessage(dto.message, dto.history, dto.rentalStartDate, dto.rentalEndDate);
-    const raw = await this.callOpenRouter(systemPrompt, userContent);
+    const raw = await this.callTextModel(systemPrompt, userContent, options.deadlineAt);
     return ok(this.parseAdvisorResponse(raw, promptCatalog));
   }
 
@@ -1719,7 +1724,6 @@ export class AiService implements OnModuleInit {
 Bạn đang tự động trả lời khách hàng khi staff offline.
 - Trả lời NGẮN GỌN, chỉ tập trung vào câu hỏi sản phẩm.
 - Không hỏi lại khách, không đề xuất thêm nếu khách không yêu cầu. TRỪ câu hỏi chọn size: nếu thiếu số đo của khách, được hỏi lại đúng MỘT câu ngắn (chiều cao, cân nặng, vòng ngực/eo).
-- Không hứa giảm giá, không tạo booking, không xử lý hoàn tiền.
 - Nếu khách hỏi về đơn hàng/giao dịch/cuộc hẹn → bảo họ đợi staff trả lời.
 - Không thêm thông tin ngoài danh sách sản phẩm.`
       : "";
@@ -1734,8 +1738,7 @@ Khách đang hỏi về size hoặc độ vừa vặn của mẫu. Trả lời t
   1. Nếu ĐÃ CÓ số đo của khách: kết luận ngay size vừa nhất + lý do (so số đo khách với số đo từng size).
   2. Nếu CHƯA CÓ số đo của khách: nêu size phù hợp theo số đo của mẫu, rồi hỏi lại đúng MỘT câu ngắn xin chiều cao, cân nặng, vòng ngực/eo.
   3. Nếu size phù hợp đã hết: nói rõ hết size đó và gợi ý size còn lại gần nhất.
-- CHỈ dùng số liệu có trong danh sách. TUYỆT ĐỐI không bịa số đo; số đo của mẫu chưa nhập thì nói rõ là shop chưa có và đề nghị staff kiểm tra.
-- Không cần đề xuất đủ 3-4 mẫu nếu câu hỏi chỉ về một mẫu.`
+- CHỈ dùng số liệu có trong danh sách. TUYỆT ĐỐI không bịa số đo; số đo của mẫu chưa nhập thì nói rõ là shop chưa có và đề nghị staff kiểm tra.`
         : aiIntent === "ai.comparison"
           ? `\n\n### LOẠI CÂU HỎI: SO SÁNH MẪU
 Khách muốn so sánh các mẫu với nhau. Chỉ so sánh các mẫu có trong danh sách ở trên.
@@ -1743,6 +1746,19 @@ Khách muốn so sánh các mẫu với nhau. Chỉ so sánh các mẫu có tron
 - Nêu rõ nên chọn mẫu nào cho trường hợp nào (dịp, dáng người, ngân sách).
 - Không nhắc tới mẫu ngoài danh sách; không bịa thông tin ngoài danh sách.`
           : "";
+
+    // Phối đồ / chọn trang phục theo dịp là câu hỏi tư vấn hợp lệ. Không có
+    // section này, model coi là ngoài phạm vi và trả câu chuyển staff.
+    const stylingSection =
+      aiIntent === "ai.styling"
+        ? `\n\n### LOẠI CÂU HỎI: PHỐI ĐỒ / CHỌN TRANG PHỤC THEO DỊP
+Khách đang hỏi nên mặc gì, phối đồ gì hoặc chọn mẫu nào cho một dịp (tiệc, cưới, chụp ảnh, lễ hội, đi làm...).
+- Đây LÀ câu hỏi trong phạm vi tư vấn sản phẩm — KHÔNG trả lời "cần nhân viên hỗ trợ trực tiếp".
+- Chọn các mẫu trong danh sách trên hợp nhất với dịp/màu/dáng khách nhắc; ưu tiên mẫu có cột "Dịp" khớp câu hỏi.
+- Với mỗi mẫu, nêu ngắn: vì sao hợp dịp, màu sắc, giá thuê/ngày.
+- Nếu khách hỏi phụ kiện (giày, túi, trang sức) mà shop không cho thuê: nói rõ shop chỉ cho thuê trang phục và gợi ý tông màu phụ kiện hợp với mẫu; KHÔNG bịa sản phẩm phụ kiện.
+- Nếu không có mẫu nào đúng dịp: nói rõ và gợi ý mẫu gần nhất trong danh sách.`
+        : "";
 
     // Khách nêu 2 mẫu để so sánh nhưng catalog chỉ có 1 → phải nói thật, không
     // tự thêm mẫu thứ hai để so sánh.
@@ -1774,26 +1790,26 @@ Khi trả lời:
 
     const browseSection = browse
       ? `\n\n### KHÁCH MUỐN DUYỆT / HỎI MỞ RỘNG
-- Ưu tiên gợi ý 3-4 sản phẩm tiêu biểu thuộc các danh mục KHÁC NHAU nếu danh sách có nhiều danh mục.
+- Ưu tiên các sản phẩm tiêu biểu thuộc các danh mục KHÁC NHAU nếu danh sách có nhiều danh mục.
 - Không chỉ trả về một danh mục duy nhất nếu shop còn danh mục khác.
 - Nếu khách đã nêu một loại cụ thể (ví dụ "áo dài khác..."), chỉ gợi ý trong loại đó.
 - Nếu danh sách chỉ có một danh mục, nói rõ shop hiện chỉ có danh mục đó.`
       : "";
 
     const droppedNote = droppedKeyword
-      ? `\n\n### LƯU Ý: KHÔNG TÌM THẤY KEYWORD CHÍNH XÁC\nKhông có sản phẩm nào khớp với từ khóa "${droppedKeyword}" mà khách yêu cầu. Các sản phẩm bên dưới CHỈ khớp với các tiêu chí còn lại.\nKhi trả lời:\n- Giải thích RÕ rằng chưa có mẫu đúng theo yêu cầu "${droppedKeyword}".\n- Gợi ý 3-4 sản phẩm đáp ứng các tiêu chí còn lại, kèm lý do từng sản phẩm.\n- VÍ DỤ: "Shop hiện chưa có mẫu đúng họa tiết hoa cúc. Tuy nhiên em gợi ý các sản phẩm sau đáp ứng màu sắc và loại: [tên 1], [tên 2], [tên 3]."`
+      ? `\n\n### LƯU Ý: KHÔNG TÌM THẤY KEYWORD CHÍNH XÁC\nKhông có sản phẩm nào khớp với từ khóa "${droppedKeyword}" mà khách yêu cầu. Các sản phẩm bên dưới CHỈ khớp với các tiêu chí còn lại.\nKhi trả lời:\n- Giải thích RÕ rằng chưa có mẫu đúng theo yêu cầu "${droppedKeyword}".\n- Gợi ý các sản phẩm đáp ứng các tiêu chí còn lại, kèm lý do từng sản phẩm.\n- VÍ DỤ: "Shop hiện chưa có mẫu đúng họa tiết hoa cúc. Tuy nhiên em gợi ý các sản phẩm sau đáp ứng màu sắc và loại: [tên 1], [tên 2], [tên 3]."`
       : "";
     const droppedOccNote = droppedOccasion
-      ? `\n\n### LƯU Ý: KHÔNG CÓ SẢN PHẨM CHO DỊP NÀY\nKhông có sản phẩm nào phù hợp cho ${droppedOccasion.join(", ")} theo yêu cầu của khách. Các sản phẩm bên dưới KHÔNG đúng dịp này, chỉ khớp tiêu chí còn lại (loại, màu, size, budget).\nKhi trả lời:\n- Nói rõ rằng shop chưa có mẫu phù hợp cho dịp "${droppedOccasion.join(", ")}".\n- Gợi ý 3-4 sản phẩm đáp ứng các tiêu chí khác, giải thích lý do từng sản phẩm.\n- VÍ DỤ: "Shop chưa có mẫu phù hợp chụp kỷ yếu. Tuy nhiên em gợi ý các sản phẩm: [tên 1] màu [màu], [tên 2] màu [màu] đáp ứng màu sắc và loại."`
+      ? `\n\n### LƯU Ý: KHÔNG CÓ SẢN PHẨM CHO DỊP NÀY\nKhông có sản phẩm nào phù hợp cho ${droppedOccasion.join(", ")} theo yêu cầu của khách. Các sản phẩm bên dưới KHÔNG đúng dịp này, chỉ khớp tiêu chí còn lại (loại, màu, size, budget).\nKhi trả lời:\n- Nói rõ rằng shop chưa có mẫu phù hợp cho dịp "${droppedOccasion.join(", ")}".\n- Gợi ý các sản phẩm đáp ứng các tiêu chí khác, giải thích lý do từng sản phẩm.\n- VÍ DỤ: "Shop chưa có mẫu phù hợp chụp kỷ yếu. Tuy nhiên em gợi ý các sản phẩm: [tên 1] màu [màu], [tên 2] màu [màu] đáp ứng màu sắc và loại."`
       : "";
     const droppedColorNote = droppedColor
-      ? `\n\n### LƯU Ý: KHÔNG CÓ SẢN PHẨM MÀU NÀY\nKhông có sản phẩm nào màu ${droppedColor.filter((c) => c.length <= 10).join(", ")} theo yêu cầu. Các sản phẩm bên dưới chỉ khớp tiêu chí còn lại (loại, size, budget).\nKhi trả lời:\n- Nói rõ rằng shop chưa có màu "${droppedColor.filter((c) => c.length <= 10).join(", ")}" như yêu cầu.\n- Gợi ý 3-4 sản phẩm đáp ứng các tiêu chí khác, giải thích lý do từng sản phẩm.\n- VÍ DỤ: "Shop hiện không có áo dài màu tím. Em gợi ý các sản phẩm: [tên 1] size [size], [tên 2] size [size] đáp ứng loại và size."`
+      ? `\n\n### LƯU Ý: KHÔNG CÓ SẢN PHẨM MÀU NÀY\nKhông có sản phẩm nào màu ${droppedColor.filter((c) => c.length <= 10).join(", ")} theo yêu cầu. Các sản phẩm bên dưới chỉ khớp tiêu chí còn lại (loại, size, budget).\nKhi trả lời:\n- Nói rõ rằng shop chưa có màu "${droppedColor.filter((c) => c.length <= 10).join(", ")}" như yêu cầu.\n- Gợi ý các sản phẩm đáp ứng các tiêu chí khác, giải thích lý do từng sản phẩm.\n- VÍ DỤ: "Shop hiện không có áo dài màu tím. Em gợi ý các sản phẩm: [tên 1] size [size], [tên 2] size [size] đáp ứng loại và size."`
       : "";
     const droppedSizeNote = droppedSize
-      ? `\n\n### LƯU Ý: KHÔNG CÓ SẢN PHẨM SIZE NÀY\nKhông có sản phẩm nào size ${droppedSize.join(", ")} theo yêu cầu. Các sản phẩm bên dưới chỉ khớp tiêu chí còn lại (loại, màu, budget).\nKhi trả lời:\n- Nói rõ rằng shop chưa có size "${droppedSize.join(", ")}" như yêu cầu.\n- Gợi ý 3-4 sản phẩm đáp ứng các tiêu chí khác, giải thích lý do từng sản phẩm.\n- VÍ DỤ: "Shop hiện không còn size M. Em gợi ý các sản phẩm: [tên 1] màu [màu] size L, [tên 2] màu [màu] size L đáp ứng màu sắc và loại."`
+      ? `\n\n### LƯU Ý: KHÔNG CÓ SẢN PHẨM SIZE NÀY\nKhông có sản phẩm nào size ${droppedSize.join(", ")} theo yêu cầu. Các sản phẩm bên dưới chỉ khớp tiêu chí còn lại (loại, màu, budget).\nKhi trả lời:\n- Nói rõ rằng shop chưa có size "${droppedSize.join(", ")}" như yêu cầu.\n- Gợi ý các sản phẩm đáp ứng các tiêu chí khác, giải thích lý do từng sản phẩm.\n- VÍ DỤ: "Shop hiện không còn size M. Em gợi ý các sản phẩm: [tên 1] màu [màu] size L, [tên 2] màu [màu] size L đáp ứng màu sắc và loại."`
       : "";
     const droppedCategoryNote = droppedCategory
-      ? `\n\n### LƯU Ý: KHÔNG CÓ SẢN PHẨM THUỘC LOẠI NÀY\nShop chưa có sản phẩm thuộc loại "${droppedCategory.join(", ")}" phù hợp. Các sản phẩm bên dưới thuộc loại khác.\nKhi trả lời:\n- Nói rõ shop chưa có mẫu thuộc loại "${droppedCategory.join(", ")}".\n- Gợi ý 3-4 sản phẩm thuộc loại khác, giải thích ngắn gọn.\n- Không được nói là có sản phẩm thuộc loại khách yêu cầu nếu danh sách không có.`
+      ? `\n\n### LƯU Ý: KHÔNG CÓ SẢN PHẨM THUỘC LOẠI NÀY\nShop chưa có sản phẩm thuộc loại "${droppedCategory.join(", ")}" phù hợp. Các sản phẩm bên dưới thuộc loại khác.\nKhi trả lời:\n- Nói rõ shop chưa có mẫu thuộc loại "${droppedCategory.join(", ")}".\n- Gợi ý các sản phẩm thuộc loại khác, giải thích ngắn gọn.\n- Không được nói là có sản phẩm thuộc loại khách yêu cầu nếu danh sách không có.`
       : "";
 
     // Số lượng sản phẩm phải theo loại câu hỏi: câu tìm sản phẩm mới cần 3-4
@@ -1805,10 +1821,13 @@ Khi trả lời:
         : aiIntent === "ai.comparison"
           ? `- **recommendedProductIds chỉ chứa đúng các mẫu đã so sánh** (2-4 mẫu), không chèn mẫu ngoài danh sách so sánh.
 - Nếu chỉ có 1 mẫu để so sánh, trả lời đúng 1 mẫu và nói rõ shop chưa có mẫu còn lại; KHÔNG tự thêm mẫu thứ hai.`
-          : `- **LUÔN đề xuất 3-4 sản phẩm** trong mỗi topic, trừ khi tổng sản phẩm trong danh sách ít hơn.
+          : aiIntent === "ai.styling"
+            ? `- **Chọn 1-3 mẫu phù hợp nhất** với dịp khách hỏi; chỉ nêu các mẫu thật sự hợp, không cần đủ 3-4 mẫu.
+- **recommendedProductIds** chỉ chứa các mẫu đã nêu trong câu trả lời.`
+            : `- **LUÔN đề xuất 3-4 sản phẩm** trong mỗi topic, trừ khi tổng sản phẩm trong danh sách ít hơn.
 - **recommendedProductIds** phải chứa 3-4 ID sản phẩm. KHÔNG chỉ chọn 1 sản phẩm duy nhất.`;
 
-    return `Bạn là trợ lý AI tư vấn sản phẩm cho cửa hàng cho thuê áo dài và trang phục truyền thống Việt Nam. Bạn phân tích lịch sử chat và catalogue để tư vấn.${autoReplySection}${aiIntentSection}${comparisonGapSection}${customerMeasurementSection}${droppedNote}${droppedOccNote}${droppedColorNote}${droppedSizeNote}${droppedCategoryNote}${exclusionSection}${browseSection}
+    return `Bạn là trợ lý AI tư vấn sản phẩm cho cửa hàng cho thuê áo dài và trang phục truyền thống Việt Nam. Bạn phân tích lịch sử chat và catalogue để tư vấn.${autoReplySection}${aiIntentSection}${stylingSection}${comparisonGapSection}${customerMeasurementSection}${droppedNote}${droppedOccNote}${droppedColorNote}${droppedSizeNote}${droppedCategoryNote}${exclusionSection}${browseSection}
 
 Dưới đây là danh sách sản phẩm hiện có trong cửa hàng:
 
@@ -1862,7 +1881,10 @@ Tối đa 3 topics.`;
   }
 
   private selectPromptProducts(catalog: AdvisorProduct[], browse: boolean): AdvisorProduct[] {
-    const MAX_PRODUCTS = 30;
+    const MAX_PRODUCTS = Math.max(
+      1,
+      Math.floor(readAiPositiveNumber("AI_PROMPT_MAX_PRODUCTS", undefined, 30)),
+    );
     if (!browse) return catalog.slice(0, MAX_PRODUCTS);
 
     const grouped = new Map<string, AdvisorProduct[]>();
@@ -1927,14 +1949,19 @@ Tối đa 3 topics.`;
     return parts.join("\n");
   }
 
-  private async callOpenRouter(systemPrompt: string, userMessage: string): Promise<string> {
-    // Tên hàm giữ nguyên để không phải sửa nơi gọi; provider + retry + fallback
-    // model nằm trong requestChatCompletion (dùng chung với gợi ý giá).
+  private async callTextModel(
+    systemPrompt: string,
+    userMessage: string,
+    deadlineAt?: number,
+  ): Promise<string> {
+    // Provider + retry + failover nằm trong requestChatCompletion (dùng chung
+    // với gợi ý giá). Luồng giám định ảnh dùng provider riêng, không đi qua đây.
     return requestChatCompletion({
       systemPrompt,
       userMessage,
       temperature: 0.2,
       label: "Product advisor",
+      deadlineAt,
     });
   }
 

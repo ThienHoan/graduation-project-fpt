@@ -1,6 +1,6 @@
 import { ConnectedSocket, MessageBody, SubscribeMessage, WebSocketGateway, OnGatewayConnection, OnGatewayDisconnect, WebSocketServer } from "@nestjs/websockets";
 import { JwtService } from "@nestjs/jwt";
-import { Injectable, OnModuleInit, OnModuleDestroy } from "@nestjs/common";
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from "@nestjs/common";
 import type { AppRole } from "@prisma/client";
 import type { Server, Socket } from "socket.io";
 import { ChatService } from "./chat.service";
@@ -61,10 +61,26 @@ export function getStaffLockTimeoutMs(): number {
 @Injectable()
 export class ChatGateway implements OnModuleInit, OnModuleDestroy, OnGatewayConnection, OnGatewayDisconnect {
 
+  private readonly logger = new Logger(ChatGateway.name);
+
   async onModuleInit() {
-    // Server restart — in-memory timers are gone
-    await this.chatService.resolveAllReopenedConversations();
-    await this.chatService.releaseStaleStaffAssignments();
+    // Server restart — in-memory timers are gone. Dọn DB chạy nền: nếu query
+    // chậm/lỗi thì gateway vẫn phải sẵn sàng nhận socket ngay, tránh việc
+    // staff mở trang chat mà server chưa "listen" xong.
+    void Promise.allSettled([
+      this.chatService.resolveAllReopenedConversations(),
+      this.chatService.releaseStaleStaffAssignments(),
+    ]).then((results) => {
+      for (const result of results) {
+        if (result.status === "rejected") {
+          this.logger.warn(
+            `Chat startup cleanup failed: ${
+              result.reason instanceof Error ? result.reason.message : String(result.reason)
+            }`,
+          );
+        }
+      }
+    });
     this.rateLimitCleanupInterval = setInterval(() => this.cleanupRateLimits(), ChatGateway.RATE_LIMIT_WINDOW_MS);
     this.managerSupportSweepInterval = setInterval(() => void this.sweepManagerSupport(), MANAGER_SUPPORT_SWEEP_MS);
   }
@@ -137,77 +153,98 @@ export class ChatGateway implements OnModuleInit, OnModuleDestroy, OnGatewayConn
   ) {}
 
   async handleConnection(client: AuthSocket) {
-    const token = this.getTokenFromHandshake(client);
-    if (!token) {
-      client.disconnect();
-      return;
-    }
-
-    let payload: JwtPayload;
     try {
-      payload = await this.jwtService.verifyAsync<JwtPayload>(token);
-    } catch {
-      client.disconnect();
-      return;
-    }
-
-    if (!payload?.sub || !payload?.role) {
-      client.disconnect();
-      return;
-    }
-
-    const user = await this.prisma.userAccount.findUnique({
-      where: { id: payload.sub },
-      include: { profile: true },
-    });
-
-    if (!user || !user.isActive) {
-      client.disconnect();
-      return;
-    }
-
-    const fullName = user.profile?.fullName ?? user.email;
-    const dbRole = user.role;
-    client.data.user = {
-      userId: user.id,
-      role: dbRole,
-      fullName,
-    };
-
-    let userSockets = this.onlineUsers.get(user.id);
-    const isNewStaff = this.isStaffSide(dbRole) && (!userSockets || userSockets.size === 0);
-    if (!userSockets) {
-      userSockets = new Set();
-      this.onlineUsers.set(user.id, userSockets);
-    }
-    userSockets.add(client.id);
-    if (isNewStaff) {
-      this.onlineStaffCount++;
-      //console.log("CONNECT staff", client.id, user.id, "onlineStaffCount:", this.onlineStaffCount, "totalSockets:", userSockets.size);
-    }
-    if (this.isStaffSide(dbRole)) {
-      client.join("staff");
-    } else {
-      client.join("customers");
-    }
-    // Phòng riêng để gửi thông báo đúng người (vd khách trả lời trong phiên
-    // quản lý hỗ trợ chỉ cần báo cho quản lý đang hỗ trợ).
-    client.join(`user:${user.id}`);
-
-    // Auto-join user to their active conversation rooms
-    try {
-      const convs = await this.prisma.conversations.findMany({
-        where: this.isStaffSide(dbRole)
-          ? { staff_id: user.id, status: { in: ["open", "resolved"] } }
-          : { customer_id: user.id, status: { in: ["open", "resolved"] } },
-        select: { id: true },
-      });
-      for (const c of convs) {
-        client.join(c.id);
-        //console.log("JOIN (auto-connect)", client.id, c.id);
+      const token = this.getTokenFromHandshake(client);
+      if (!token) {
+        this.logger.warn(`Chat socket ${client.id} rejected: missing token`);
+        client.disconnect();
+        return;
       }
-    } catch {
-      // Non-critical — room join is just pub/sub routing
+
+      let payload: JwtPayload;
+      try {
+        payload = await this.jwtService.verifyAsync<JwtPayload>(token);
+      } catch {
+        this.logger.warn(`Chat socket ${client.id} rejected: invalid/expired token`);
+        client.disconnect();
+        return;
+      }
+
+      if (!payload?.sub || !payload?.role) {
+        this.logger.warn(`Chat socket ${client.id} rejected: token missing sub/role`);
+        client.disconnect();
+        return;
+      }
+
+      const user = await this.prisma.userAccount.findUnique({
+        where: { id: payload.sub },
+        include: { profile: true },
+      });
+
+      if (!user || !user.isActive) {
+        this.logger.warn(
+          `Chat socket ${client.id} rejected: user ${payload.sub} not found or inactive`,
+        );
+        client.disconnect();
+        return;
+      }
+
+      const fullName = user.profile?.fullName ?? user.email;
+      const dbRole = user.role;
+      client.data.user = {
+        userId: user.id,
+        role: dbRole,
+        fullName,
+      };
+
+      let userSockets = this.onlineUsers.get(user.id);
+      const isNewStaff = this.isStaffSide(dbRole) && (!userSockets || userSockets.size === 0);
+      if (!userSockets) {
+        userSockets = new Set();
+        this.onlineUsers.set(user.id, userSockets);
+      }
+      userSockets.add(client.id);
+      if (isNewStaff) {
+        this.onlineStaffCount++;
+      }
+      if (this.isStaffSide(dbRole)) {
+        client.join("staff");
+      } else {
+        client.join("customers");
+      }
+      // Phòng riêng để gửi thông báo đúng người (vd khách trả lời trong phiên
+      // quản lý hỗ trợ chỉ cần báo cho quản lý đang hỗ trợ).
+      client.join(`user:${user.id}`);
+
+      // Auto-join user to their active conversation rooms
+      try {
+        const convs = await this.prisma.conversations.findMany({
+          where: this.isStaffSide(dbRole)
+            ? { staff_id: user.id, status: { in: ["open", "resolved"] } }
+            : { customer_id: user.id, status: { in: ["open", "resolved"] } },
+          select: { id: true },
+        });
+        for (const c of convs) {
+          client.join(c.id);
+        }
+      } catch (error) {
+        // Non-critical — room join is just pub/sub routing
+        this.logger.warn(
+          `Chat socket ${client.id} auto-join rooms failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    } catch (error) {
+      // Lỗi DB/hạ tầng không được làm sập connection handler (client sẽ kẹt
+      // ở "Đang kết nối..." mà không có tín hiệu nào). Log rồi đóng socket để
+      // client tự reconnect.
+      this.logger.error(
+        `Chat socket ${client.id} connection failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      client.disconnect();
     }
   }
 

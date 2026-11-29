@@ -377,9 +377,9 @@ export function StaffChatWorkspace({
         conversationId: selectedConversation.id,
         productId,
       });
-      showAiToast(`Đã gửi product card`);
+      showAiToast("Đã chia sẻ sản phẩm với khách hàng");
     } catch {
-      showAiToast("Không thể gửi product card.");
+      showAiToast("Không thể chia sẻ sản phẩm với khách hàng.");
     }
   }
 
