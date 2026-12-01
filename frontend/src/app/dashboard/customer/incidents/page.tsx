@@ -103,7 +103,7 @@ export default function CustomerIncidentsPage() {
               >
                 <header className="flex flex-col gap-3 border-b border-sand bg-mist/40 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <p className="text-xl text-ink">Đơn #{booking.bookingCode}</p>
+                    <p className="text-xl text-ink">Đơn {booking.bookingCode}</p>
                     <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-stone-500">
                       <CalendarDays className="h-3.5 w-3.5" />
                       {formatDate(booking.rentalStartDate)} – {formatDate(booking.rentalEndDate)}

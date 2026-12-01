@@ -111,7 +111,7 @@ function ExtensionResultInner() {
     );
   }
 
-  const code = `#${extension.bookingId.slice(0, 8).toUpperCase()}`;
+  const code = `${extension.bookingId.slice(0, 8).toUpperCase()}`;
 
   if (extension.status === "applied") {
     return (

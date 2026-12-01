@@ -128,7 +128,7 @@ export class PaymentsService {
       const paymentLinkRes = await this.payos.paymentRequests.create({
         orderCode: intent.orderCode,
         amount: intent.amount,
-        description: `Thue trang phuc #${intent.bookingId.slice(0, 8)}`,
+        description: `Thue trang phuc ${intent.bookingId.slice(0, 8)}`,
         cancelUrl: `${frontendUrl}/booking/payment?bookingId=${intent.bookingId}&cancelled=1`,
         returnUrl: `${frontendUrl}/booking/payment?bookingId=${intent.bookingId}`,
         items: intent.items,
@@ -281,7 +281,7 @@ export class PaymentsService {
       const link = await this.payos.paymentRequests.create({
         orderCode: intent.orderCode,
         amount,
-        description: `Gia han #${bookingId.slice(0, 8)}`,
+        description: `Gia han ${bookingId.slice(0, 8)}`,
         items: [{ name: `Gia hạn thuê ${extension.extraDays} ngày`, quantity: 1, price: amount }],
         cancelUrl: `${frontendUrl}/booking/extension?extensionId=${extension.id}&cancelled=1`,
         returnUrl: `${frontendUrl}/booking/extension?extensionId=${extension.id}`,
@@ -355,7 +355,7 @@ export class PaymentsService {
       const link = await this.payos.paymentRequests.create({
         orderCode: intent.orderCode,
         amount,
-        description: `Doi mau #${input.bookingId.slice(0, 8)}`,
+        description: `Doi mau ${input.bookingId.slice(0, 8)}`,
         items: [{ name: "Phần chênh đổi mẫu/bỏ món", quantity: 1, price: amount }],
         cancelUrl: `${returnUrl}&cancelled=1`,
         returnUrl,

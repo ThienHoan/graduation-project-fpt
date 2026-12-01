@@ -1695,7 +1695,7 @@ async function handleComplete(finalAssetStatus: string) {
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-ink">
-                          #{b.id.slice(0, 8).toUpperCase()}
+                          {b.id.slice(0, 8).toUpperCase()}
                         </span>
                         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold uppercase ${s.color}`}>
                           {s.label}
@@ -1717,7 +1717,7 @@ async function handleComplete(finalAssetStatus: string) {
                   <div className="mt-4 border-t border-sand pt-4 text-sm space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-stone-500">Mã đơn</span>
-                      <span className="font-semibold text-ink">#{booking.id.slice(0, 8).toUpperCase()}</span>
+                      <span className="font-semibold text-ink">{booking.id.slice(0, 8).toUpperCase()}</span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-stone-500">Khách hàng</span>
@@ -1961,7 +1961,7 @@ async function handleComplete(finalAssetStatus: string) {
                   <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
                   <div>
                     <p className="font-bold text-sm text-red-900">
-                      Đơn hàng #{booking.id.slice(0, 8).toUpperCase()} đang ở trạng thái Quá hạn trả ({booking.overdueDays ?? 0} ngày)
+                      Đơn hàng {booking.id.slice(0, 8).toUpperCase()} đang ở trạng thái Quá hạn trả ({booking.overdueDays ?? 0} ngày)
                     </p>
                     <p className="mt-0.5 text-red-800">
                       Khách hàng đã mang đồ tới hoàn trả? Vui lòng bấm &ldquo;Ghi nhận đã nhận lại đồ&rdquo; để hệ thống chốt phụ phí quá hạn và chuyển đơn sang trạng thái sẵn sàng kiểm định.
@@ -2013,7 +2013,7 @@ async function handleComplete(finalAssetStatus: string) {
                       )}
                     </div>
                     <p className="text-xs text-stone-500">
-                      Đơn #{booking.id.slice(0, 8).toUpperCase()} · Khách hàng: {booking.customerName ?? "—"}
+                      Đơn {booking.id.slice(0, 8).toUpperCase()} · Khách hàng: {booking.customerName ?? "—"}
                     </p>
                   </div>
                 </div>

@@ -436,7 +436,7 @@ export default function StaffBookingManagementPage() {
       );
       const bookingCode = id.slice(0, 8).toUpperCase();
       const statusLabel = STATUS_LABELS[res.data.status]?.label ?? res.data.status;
-      showSuccess(id, `Đơn #${bookingCode} đã chuyển sang trạng thái ${statusLabel}.`);
+      showSuccess(id, `Đơn ${bookingCode} đã chuyển sang trạng thái ${statusLabel}.`);
       if (tab === "pending" && status !== "pending_confirmation") {
         setTimeout(() => setBookings((prev) => prev.filter((b) => b.id !== id)), 4500);
       }
@@ -477,7 +477,7 @@ export default function StaffBookingManagementPage() {
         prev.map((b) => (b.id === id ? { ...b, status: res.data!.status, paidPaymentMethod: res.data!.paidPaymentMethod ?? b.paidPaymentMethod } : b)),
       );
       const bookingCode = id.slice(0, 8).toUpperCase();
-      showSuccess(id, `Đơn #${bookingCode} đã thanh toán thành công.`);
+      showSuccess(id, `Đơn ${bookingCode} đã thanh toán thành công.`);
     } else {
       setErrorMsg(res.message ?? "Không thể ghi nhận thanh toán.");
     }
@@ -493,7 +493,7 @@ export default function StaffBookingManagementPage() {
         prev.map((b) => (b.id === bookingId ? { ...b, status: res.data!.status, paidPaymentMethod: res.data!.paidPaymentMethod ?? b.paidPaymentMethod } : b)),
       );
       const bookingCode = bookingId.slice(0, 8).toUpperCase();
-      showSuccess(bookingId, `Đơn #${bookingCode} đã thanh toán thành công.`);
+      showSuccess(bookingId, `Đơn ${bookingCode} đã thanh toán thành công.`);
     } else {
       setErrorMsg(res.message ?? "Không thể xác nhận thanh toán online.");
     }
@@ -831,7 +831,7 @@ export default function StaffBookingManagementPage() {
                   isNew ? "border-emerald-200/70 bg-emerald-50/40" : "border-sand bg-parchment"
                 }`}>
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="font-sans font-bold tracking-tight text-ink">#{booking.id.slice(0, 8).toUpperCase()}</span>
+                    <span className="font-sans font-bold tracking-tight text-ink">{booking.id.slice(0, 8).toUpperCase()}</span>
                     {isNew ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-100/90 px-2.5 py-0.5 text-xs font-bold text-emerald-800 shadow-2xs">
                         <span className="relative flex h-2 w-2">

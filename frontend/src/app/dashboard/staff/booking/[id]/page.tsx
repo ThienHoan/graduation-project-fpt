@@ -213,7 +213,7 @@ export default function StaffBookingDetailPage() {
       setBooking((prev) => (prev ? { ...prev, status: res.data!.status } : prev));
       const bookingCode = booking.id.slice(0, 8).toUpperCase();
       const statusLabel = STATUS_LABELS[res.data.status]?.label ?? res.data.status;
-      showToast("success", `Đơn #${bookingCode} đã chuyển sang trạng thái ${statusLabel}.`);
+      showToast("success", `Đơn ${bookingCode} đã chuyển sang trạng thái ${statusLabel}.`);
     } else {
       setActionError(res.message ?? "Thao tác thất bại.");
     }
@@ -229,7 +229,7 @@ export default function StaffBookingDetailPage() {
     if (res.success && res.data) {
       setBooking((prev) => (prev ? { ...prev, status: res.data!.status } : prev));
       const bookingCode = booking.id.slice(0, 8).toUpperCase();
-      showToast("success", `Đơn #${bookingCode} đã thanh toán thành công.`);
+      showToast("success", `Đơn ${bookingCode} đã thanh toán thành công.`);
     } else {
       setActionError(res.message ?? "Không thể ghi nhận thanh toán.");
     }
@@ -244,7 +244,7 @@ export default function StaffBookingDetailPage() {
     if (res.success && res.data) {
       setBooking((prev) => (prev ? { ...prev, status: res.data!.status } : prev));
       const bookingCode = booking.id.slice(0, 8).toUpperCase();
-      showToast("success", `Đơn #${bookingCode} đã thanh toán thành công.`);
+      showToast("success", `Đơn ${bookingCode} đã thanh toán thành công.`);
     } else {
       setActionError(res.message ?? "Không thể xác nhận thanh toán QR.");
     }
@@ -350,7 +350,7 @@ export default function StaffBookingDetailPage() {
     <StaffPortalShell
       active="overview"
       title="Chi tiết đơn thuê"
-      subtitle={`#${booking.id.slice(0, 8).toUpperCase()}`}
+      subtitle={`${booking.id.slice(0, 8).toUpperCase()}`}
     >
       {/* Back link */}
       <Link
@@ -420,7 +420,7 @@ export default function StaffBookingDetailPage() {
       <div className="mb-6 overflow-hidden rounded-xl border border-sand bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-sand bg-mist px-6 py-4">
           <div className="flex items-center gap-3">
-            <span className="text-lg font-bold text-ink">#{booking.id.slice(0, 8).toUpperCase()}</span>
+            <span className="text-lg font-bold text-ink">{booking.id.slice(0, 8).toUpperCase()}</span>
             <span className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] ${s.color}`}>
               {s.label}
             </span>

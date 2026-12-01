@@ -150,7 +150,7 @@ describe("ManagerIncidentsPage", () => {
     );
 
     render(<ManagerIncidentsPage />);
-    await screen.findByText("#WAIT0001");
+    await screen.findByText("WAIT0001");
 
     // Cả 2 sự cố còn mở đều có liên kết "Xử lý" trỏ về trang sự cố của đơn.
     const links = screen.getAllByRole("link", { name: /Xử lý sự cố/ });
@@ -169,7 +169,7 @@ describe("ManagerIncidentsPage", () => {
   it("shows booking code, customer, rental dates, remaining days and item", async () => {
     render(<ManagerIncidentsPage />);
 
-    expect(await screen.findByText("#BOOK1234")).toBeInTheDocument();
+    expect(await screen.findByText("BOOK1234")).toBeInTheDocument();
     expect(screen.getByText("Nguyễn Văn A")).toBeInTheDocument();
     expect(screen.getByText("10/11/2026 – 12/11/2026")).toBeInTheDocument();
     expect(screen.getByText("Còn 2 ngày")).toBeInTheDocument();
@@ -186,7 +186,7 @@ describe("ManagerIncidentsPage", () => {
 
   it("passes status filter and search term to the API", async () => {
     render(<ManagerIncidentsPage />);
-    await screen.findByText("#BOOK1234");
+    await screen.findByText("BOOK1234");
 
     fireEvent.change(screen.getByLabelText("Lọc theo trạng thái"), { target: { value: "needs_manager" } });
     await waitFor(() =>
@@ -212,7 +212,7 @@ describe("ManagerIncidentsPage", () => {
 
   it("runs a scan and reports the result", async () => {
     render(<ManagerIncidentsPage />);
-    await screen.findByText("#BOOK1234");
+    await screen.findByText("BOOK1234");
 
     fireEvent.click(screen.getByRole("button", { name: /Quét ngay/ }));
 
@@ -222,7 +222,7 @@ describe("ManagerIncidentsPage", () => {
 
   it("has a 'Đã xử lý' filter that queries only resolved incidents", async () => {
     render(<ManagerIncidentsPage />);
-    await screen.findByText("#BOOK1234");
+    await screen.findByText("BOOK1234");
 
     fireEvent.change(screen.getByLabelText("Lọc theo trạng thái"), { target: { value: "resolved" } });
     await waitFor(() =>
@@ -248,7 +248,7 @@ describe("ManagerIncidentsPage", () => {
     );
 
     render(<ManagerIncidentsPage />);
-    await screen.findByText("#BOOK1234");
+    await screen.findByText("BOOK1234");
     expect(screen.getByText(/Trang 1\/2/)).toBeInTheDocument();
     expect(screen.getByText(/1–20 trong 25 sự cố/)).toBeInTheDocument();
 
@@ -262,7 +262,7 @@ describe("ManagerIncidentsPage", () => {
         limit: 20,
       }),
     );
-    expect(await screen.findByText("#PAGE0002")).toBeInTheDocument();
+    expect(await screen.findByText("PAGE0002")).toBeInTheDocument();
   });
 
   it("mở drawer chi tiết (chỉ đọc) và hiện lỗi phát hiện bằng tiếng Việt", async () => {
@@ -275,7 +275,7 @@ describe("ManagerIncidentsPage", () => {
     expect((await screen.findAllByText("Trang phục bị hư hỏng")).length).toBeGreaterThan(0);
     // Header: tiêu đề + mã đơn + mốc phát hiện.
     expect(screen.getByText("Chi tiết sự cố")).toBeInTheDocument();
-    expect(screen.getAllByText("#BOOK1234").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("BOOK1234").length).toBeGreaterThan(0);
     expect(screen.getByText(/Phát hiện lúc/)).toBeInTheDocument();
     // Khối thông tin món + tài sản + đơn thuê + timeline.
     expect(screen.getByText(/Mã tài sản:/)).toBeInTheDocument();
@@ -368,7 +368,7 @@ describe("ManagerIncidentsPage", () => {
     currentUser.role = "staff";
 
     render(<ManagerIncidentsPage />);
-    await screen.findByText("#BOOK1234");
+    await screen.findByText("BOOK1234");
 
     expect(screen.queryByRole("button", { name: /Quét ngay/ })).not.toBeInTheDocument();
     // Staff vẫn xem được chi tiết (chỉ đọc) và có liên kết sang trang sự cố cho sự cố còn mở.
@@ -381,7 +381,7 @@ describe("ManagerIncidentsPage", () => {
     currentUser.role = "admin";
 
     render(<ManagerIncidentsPage />);
-    await screen.findByText("#BOOK1234");
+    await screen.findByText("BOOK1234");
 
     expect(screen.getByRole("button", { name: /Quét ngay/ })).toBeInTheDocument();
   });

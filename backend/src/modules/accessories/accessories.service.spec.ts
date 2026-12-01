@@ -27,6 +27,10 @@ function createMockPrisma() {
     },
     bookingAccessoryItem: {
       findFirst: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    userAccount: {
+      findMany: vi.fn().mockResolvedValue([]),
     },
   };
 }
@@ -316,5 +320,86 @@ describe("AccessoriesService", () => {
 
     await service.updateAssetStatus("asset-1", { status: "rented" });
     expect(prisma.accessory_asset_history.create).not.toHaveBeenCalled();
+  });
+
+  it("enriches processing accessory assets with image, category, booking customer, inspector, conditionImages and nextBooking", async () => {
+    const now = new Date("2026-12-01T08:00:00.000Z");
+    const nextStart = new Date(Date.now() + 3 * 86400000);
+    const nextEnd = new Date(Date.now() + 5 * 86400000);
+
+    prisma.accessory_assets.findMany.mockResolvedValue([
+      {
+        id: "aa-1",
+        accessory_id: ACCESSORY_ID,
+        asset_code: "MAN-01",
+        status: "damaged",
+        condition_note: "Bong hạt ngọc",
+        purchase_cost: 450000,
+        updated_at: now,
+        accessories: {
+          id: ACCESSORY_ID,
+          name: "Mấn vàng",
+          category: "Mấn",
+          material: "Nhung thêu",
+          image_url: "https://img.test/man.jpg",
+        },
+        booking_accessory_items: [
+          {
+            conditionNote: "Bong hạt ngọc",
+            conditionStatus: "damaged",
+            conditionImages: ["https://img.test/man-dmg.jpg"],
+            penaltyAmount: 120000,
+            inspectedAt: now,
+            inspectedBy: "staff-1",
+            booking: {
+              id: "book-12345678",
+              status: "completed",
+              rentalStartDate: new Date("2026-11-26T00:00:00.000Z"),
+              rentalEndDate: new Date("2026-11-28T00:00:00.000Z"),
+              customer: {
+                email: "c@example.com",
+                profile: { fullName: "Khách A", phone: "0901112222" },
+              },
+            },
+          },
+        ],
+      },
+    ]);
+    prisma.userAccount.findMany.mockResolvedValue([
+      { id: "staff-1", email: "s@example.com", profile: { fullName: "Nhân Viên S" } },
+    ]);
+    prisma.bookingAccessoryItem.findMany.mockResolvedValue([
+      {
+        accessoryAssetId: "aa-1",
+        booking: {
+          id: "next-99998888",
+          status: "paid",
+          rentalStartDate: nextStart,
+          rentalEndDate: nextEnd,
+          customer: { email: "n@example.com", profile: { fullName: "Khách Kế" } },
+        },
+      },
+    ]);
+
+    const res = await service.findProcessingAssets();
+    expect(res.data).toHaveLength(1);
+    expect(res.data![0]).toMatchObject({
+      id: "aa-1",
+      assetCode: "MAN-01",
+      category: "Mấn",
+      material: "Nhung thêu",
+      imageUrl: "https://img.test/man.jpg",
+      bookingCode: "BOOK-123",
+      customerName: "Khách A",
+      customerPhone: "0901112222",
+      penaltyAmount: 120000,
+      inspectorName: "Nhân Viên S",
+      conditionImages: ["https://img.test/man-dmg.jpg"],
+    });
+    expect(res.data![0].nextBooking).toMatchObject({
+      bookingId: "next-99998888",
+      bookingCode: "NEXT-999",
+      customerName: "Khách Kế",
+    });
   });
 });

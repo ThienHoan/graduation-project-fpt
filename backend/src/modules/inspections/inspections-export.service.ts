@@ -130,8 +130,8 @@ export class InspectionsExportService {
       doc
         .fillColor("#2B2625")
         .fontSize(9)
-        .text(`${txt("Mã biên bản:")} #${data.id.slice(0, 8).toUpperCase()}`, 45, 106)
-        .text(`${txt("Mã đơn thuê:")} #${data.bookingId.slice(0, 8).toUpperCase()}`, 300, 106)
+        .text(`${txt("Mã biên bản:")} ${data.id.slice(0, 8).toUpperCase()}`, 45, 106)
+        .text(`${txt("Mã đơn thuê:")} ${data.bookingId.slice(0, 8).toUpperCase()}`, 300, 106)
         .text(`${txt("Thời gian kiểm tra:")} ${fmtDate(data.inspectedAt)}`, 45, 120)
         .text(`${txt("Nhân viên kiểm tra:")} ${txt(data.inspectorName ?? "Staff")}`, 300, 120);
 

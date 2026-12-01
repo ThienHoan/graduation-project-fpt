@@ -59,21 +59,21 @@ export class BookingReturnReminderBuilder {
     if (data.scheduleType === "before_close") {
       if (data.returnDeadlineFormatted && data.returnDeadlineFormatted.trim()) {
         sections.push(
-          `[Nhắc lần 2 - 17h00] Kỳ thuê đơn #${bookingCode} (${garmentName}) kết thúc vào ngày ${formattedDate}. Hạn trả trang phục: ${this.sanitizeText(data.returnDeadlineFormatted.trim())}.`,
+          `[Nhắc lần 2 - 17h00] Kỳ thuê đơn ${bookingCode} (${garmentName}) kết thúc vào ngày ${formattedDate}. Hạn trả trang phục: ${this.sanitizeText(data.returnDeadlineFormatted.trim())}.`,
         );
       } else {
         sections.push(
-          `[Nhắc lần 2 - 17h00] Hôm nay (${formattedDate}) là ngày kết thúc kỳ thuê đơn #${bookingCode} (${garmentName}).`,
+          `[Nhắc lần 2 - 17h00] Hôm nay (${formattedDate}) là ngày kết thúc kỳ thuê đơn ${bookingCode} (${garmentName}).`,
         );
       }
     } else {
       if (data.returnDeadlineFormatted && data.returnDeadlineFormatted.trim()) {
         sections.push(
-          `Kỳ thuê đơn #${bookingCode} (${garmentName}) kết thúc vào ngày ${formattedDate}. Hạn trả trang phục: ${this.sanitizeText(data.returnDeadlineFormatted.trim())}.`,
+          `Kỳ thuê đơn ${bookingCode} (${garmentName}) kết thúc vào ngày ${formattedDate}. Hạn trả trang phục: ${this.sanitizeText(data.returnDeadlineFormatted.trim())}.`,
         );
       } else {
         sections.push(
-          `Hôm nay (${formattedDate}) là ngày kết thúc kỳ thuê đơn #${bookingCode} (${garmentName}).`,
+          `Hôm nay (${formattedDate}) là ngày kết thúc kỳ thuê đơn ${bookingCode} (${garmentName}).`,
         );
       }
     }
@@ -177,7 +177,7 @@ export class BookingReturnReminderBuilder {
 
     if (data.scheduleType === "before_close") {
       if (isDelivery) {
-        return `[Nhắc lần 2 - 17h00] Hạn trả đơn #${bookingCode} (${garmentName}) kết thúc hôm nay. Vui lòng đóng gói đồ để shipper lấy lại. Hotline: ${storePhone}.`;
+        return `[Nhắc lần 2 - 17h00] Hạn trả đơn ${bookingCode} (${garmentName}) kết thúc hôm nay. Vui lòng đóng gói đồ để shipper lấy lại. Hotline: ${storePhone}.`;
       }
       const closing = this.parseClosingTime(businessHours);
       if (closing) {
@@ -186,17 +186,17 @@ export class BookingReturnReminderBuilder {
           Math.floor((closing.closeHour * 60 + closing.closeMin - 17 * 60) / 60),
         );
         if (hoursRemaining > 0) {
-          return `[Nhắc lần 2 - 17h00] Còn khoảng ${hoursRemaining} giờ (trước ${closing.closeTime}) để trả đơn #${bookingCode} tại showroom. Hotline: ${storePhone}.`;
+          return `[Nhắc lần 2 - 17h00] Còn khoảng ${hoursRemaining} giờ (trước ${closing.closeTime}) để trả đơn ${bookingCode} tại showroom. Hotline: ${storePhone}.`;
         }
         return `[Nhắc lần 2 - 17h00] Showroom đã đóng cửa (${businessHours}). Vui lòng liên hệ Hotline ${storePhone} hoặc gia hạn online.`;
       }
-      return `[Nhắc lần 2 - 17h00] Vui lòng trả đơn #${bookingCode} tại showroom trước giờ đóng cửa (${businessHours}). Hotline: ${storePhone}.`;
+      return `[Nhắc lần 2 - 17h00] Vui lòng trả đơn ${bookingCode} tại showroom trước giờ đóng cửa (${businessHours}). Hotline: ${storePhone}.`;
     }
 
     if (isDelivery) {
-      return `Hôm nay là hạn trả đơn #${bookingCode} (${garmentName}). Vui lòng chuẩn bị đồ để shipper nhận lại. Hotline: ${storePhone}.`;
+      return `Hôm nay là hạn trả đơn ${bookingCode} (${garmentName}). Vui lòng chuẩn bị đồ để shipper nhận lại. Hotline: ${storePhone}.`;
     }
-    return `Hôm nay là hạn trả đơn #${bookingCode} (${garmentName}). Vui lòng trả tại showroom trước giờ đóng cửa (${businessHours}). Hotline: ${storePhone}.`;
+    return `Hôm nay là hạn trả đơn ${bookingCode} (${garmentName}). Vui lòng trả tại showroom trước giờ đóng cửa (${businessHours}). Hotline: ${storePhone}.`;
   }
 
   /**

@@ -41,7 +41,7 @@ describe("BookingPaymentPage", () => {
     render(<BookingPaymentPage />);
 
     expect(screen.getByText("Đang chờ thanh toán")).toBeInTheDocument();
-    expect(screen.getByText("#BOOK-123")).toBeInTheDocument();
+    expect(screen.getByText("BOOK-123")).toBeInTheDocument();
     expect(screen.getByText(/Đang chờ xác nhận thanh toán/i)).toBeInTheDocument();
   });
 

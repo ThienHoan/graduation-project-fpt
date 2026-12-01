@@ -517,7 +517,7 @@ export function StaffChatWorkspace({
                               Hỗ trợ đơn hàng
                             </span>
                             <span className="truncate text-[11px] text-lotus max-w-[140px]">
-                              #{conversation.bookingId.substring(0, 8).toUpperCase()}
+                              {conversation.bookingId.substring(0, 8).toUpperCase()}
                             </span>
                           </>
                         ) : conversation.topic === "complaint" && conversation.bookingId ? (
@@ -526,7 +526,7 @@ export function StaffChatWorkspace({
                               Khiếu nại
                             </span>
                             <span className="truncate text-[11px] text-rose-600 max-w-[140px]">
-                              #{conversation.bookingId.substring(0, 8).toUpperCase()}
+                              {conversation.bookingId.substring(0, 8).toUpperCase()}
                             </span>
                           </>
                         ) : (
@@ -544,7 +544,7 @@ export function StaffChatWorkspace({
                 {conversation.lastMessage && (
                   <p className="mt-3 text-sm text-stone-600 line-clamp-2">
                     {conversation.lastMessage.message_type === "booking_card"
-                      ? `📋 Đơn #${getBookingCardData(conversation.lastMessage)?.booking?.code ?? ""}`
+                      ? `📋 Đơn ${getBookingCardData(conversation.lastMessage)?.booking?.code ?? ""}`
                       : conversation.lastMessage.message_type === "product_card"
                         ? getProductCardData(conversation.lastMessage)?.name ?? "Sản phẩm"
                         : conversation.lastMessage.message_type === "image"
@@ -586,14 +586,14 @@ export function StaffChatWorkspace({
                     <span className="inline-flex items-center gap-1 rounded-full bg-lotus/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-lotus">
                       Hỗ trợ đơn hàng
                     </span>
-                    <span className="text-sm text-lotus">Mã đơn: #{selectedConversation.bookingId.substring(0, 8).toUpperCase()}</span>
+                    <span className="text-sm text-lotus">Mã đơn: {selectedConversation.bookingId.substring(0, 8).toUpperCase()}</span>
                   </>
                 ) : selectedConversation.topic === "complaint" && selectedConversation.bookingId ? (
                   <>
                     <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-red-700">
                       Khiếu nại
                     </span>
-                    <span className="text-sm text-rose-600">Mã đơn: #{selectedConversation.bookingId.substring(0, 8).toUpperCase()}</span>
+                    <span className="text-sm text-rose-600">Mã đơn: {selectedConversation.bookingId.substring(0, 8).toUpperCase()}</span>
                   </>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-stone-500">
