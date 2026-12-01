@@ -17,3 +17,9 @@ export class CompleteMaintenanceDto {
   @IsString()
   note?: string;
 }
+
+export class SendToMaintenanceDto {
+  @IsOptional()
+  @IsString()
+  note?: string;
+}

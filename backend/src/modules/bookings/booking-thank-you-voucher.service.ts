@@ -79,7 +79,7 @@ export class BookingThankYouVoucherService {
     });
 
     if (!booking) {
-      throw new NotFoundException(`Đơn hàng #${bookingId} không tồn tại.`);
+      throw new NotFoundException(`Đơn hàng ${bookingId} không tồn tại.`);
     }
 
     // 2. Kiểm tra xem đã từng cấp voucher tri ân cho booking này chưa (Durable AuditLog check)
@@ -90,7 +90,7 @@ export class BookingThankYouVoucherService {
         status: "already_issued",
         voucherCode: existingCode,
         alreadyIssued: true,
-        description: `Voucher tri ân ${existingCode} đã được cấp trước đó cho đơn hàng #${bookingId.slice(0, 8).toUpperCase()}.`,
+        description: `Voucher tri ân ${existingCode} đã được cấp trước đó cho đơn hàng ${bookingId.slice(0, 8).toUpperCase()}.`,
       };
     }
 
@@ -284,7 +284,7 @@ export class BookingThankYouVoucherService {
         success: false,
         status: "error",
         reason: "booking_not_found",
-        description: `Không tìm thấy booking #${bookingId}`,
+        description: `Không tìm thấy booking ${bookingId}`,
         notificationSent: false,
       };
     }
@@ -301,7 +301,7 @@ export class BookingThankYouVoucherService {
       : "30 ngày";
 
     const note = [
-      `Cảm ơn Quý khách đã hoàn tất kỳ thuê đơn #${(booking as any).bookingCode ?? booking.id.slice(0, 8).toUpperCase()} (${garmentName}) tại Cổ Phục Hoàng Thành AI!`,
+      `Cảm ơn Quý khách đã hoàn tất kỳ thuê đơn ${(booking as any).bookingCode ?? booking.id.slice(0, 8).toUpperCase()} (${garmentName}) tại Cổ Phục Hoàng Thành AI!`,
       `Để tri ân Quý khách, chúng tôi xin gửi tặng mã ưu đãi đặc biệt:`,
       `🎁 Mã Voucher: ${voucherCode}`,
       `✨ Ưu đãi: Giảm ${discountText} cho đơn thuê tiếp theo.`,

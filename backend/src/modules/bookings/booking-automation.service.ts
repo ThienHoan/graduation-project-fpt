@@ -221,7 +221,7 @@ export class BookingAutomationService {
     try {
       const voucher: CreateVoucherDto = {
         code,
-        name: `Xin lỗi vì sự cố trang phục đơn #${bookingId.slice(0, 8).toUpperCase()}`,
+        name: `Xin lỗi vì sự cố trang phục đơn ${bookingId.slice(0, 8).toUpperCase()}`,
         description: "Voucher tự động tặng khi trang phục đã đặt gặp sự cố và không còn chiếc thay thế.",
         discountType: "percentage",
         discountValue: Math.min(100, percent),

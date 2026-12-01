@@ -30,7 +30,7 @@ describe("BookingPickupReminderBuilder", () => {
     expect(note).toContain("Vui lòng đến cửa hàng để nhận trang phục.");
     expect(note).toContain("Địa chỉ nhận: 123 Đường Trần Phú, Quận Hải Châu, Đà Nẵng.");
     expect(note).toContain("Giờ mở cửa: 08:30 - 21:00 | Hotline hỗ trợ: 0905 123 456.");
-    expect(note).toContain("cung cấp mã đơn #00000000 cho nhân viên tại quầy.");
+    expect(note).toContain("cung cấp mã đơn 00000000 cho nhân viên tại quầy.");
     expect(note).toContain("Đơn chưa thanh toán — vui lòng thanh toán khi nhận đồ.");
     expect(note).toContain("Hướng dẫn bảo quản cổ phục:");
     expect(note).toContain("Không tự ý giặt máy");

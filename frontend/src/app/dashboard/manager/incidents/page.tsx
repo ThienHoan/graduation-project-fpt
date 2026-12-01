@@ -363,7 +363,7 @@ export default function ManagerIncidentsPage() {
                     const st = incidentStatusOf(item.status);
                     return (
                       <tr key={item.id} className="border-t border-sand/70 hover:bg-mist/40">
-                        <td className="px-4 py-3 font-semibold text-ink">#{item.bookingCode}</td>
+                        <td className="px-4 py-3 font-semibold text-ink">{item.bookingCode}</td>
                         <td className="px-4 py-3 text-stone-700">
                           <p>{customerLabel(item.customer)}</p>
                           <p className="text-xs text-stone-400">{item.customer.phone ?? item.customer.email ?? ""}</p>
@@ -509,7 +509,7 @@ export default function ManagerIncidentsPage() {
                   ) : null}
                 </div>
                 <h2 className="mt-1 text-2xl text-ink">
-                  {drawer.detail ? `#${drawer.detail.bookingCode}` : "Đang tải..."}
+                  {drawer.detail ? `${drawer.detail.bookingCode}` : "Đang tải..."}
                 </h2>
                 {drawer.detail ? (
                   <p className="mt-1 text-xs text-stone-500">
@@ -670,7 +670,7 @@ function IncidentDetailBody({ detail }: { detail: StaffIncidentDetail }) {
               <th scope="row" className="w-2/5 px-3 py-2 text-left text-xs font-semibold text-stone-500">
                 Mã đơn
               </th>
-              <td className="px-3 py-2 font-semibold text-ink">#{detail.bookingCode}</td>
+              <td className="px-3 py-2 font-semibold text-ink">{detail.bookingCode}</td>
             </tr>
             <tr className="border-b border-sand">
               <th scope="row" className="px-3 py-2 text-left text-xs font-semibold text-stone-500">

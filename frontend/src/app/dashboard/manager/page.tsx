@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { uploadFile, deleteUploadedFile } from "@/lib/upload";
 import { useRouter } from "next/navigation";
-import { ManagerPortalShell, ConfirmModal } from "@/components/heritage/ui";
+import { ManagerPortalShell } from "@/components/heritage/ui";
 import { Pagination } from "@/components/common/pagination";
 import {
   CheckCircle2,
@@ -50,6 +50,8 @@ import {
 
 import { InspectionDetailModal } from "@/components/bookings/inspection-detail-modal";
 import { DamageFeeTableEditor } from "@/components/inspection/damage-fee-table-editor";
+import { LaundryTab } from "@/components/dashboard/manager/laundry-tab";
+import { DamagedTab } from "@/components/dashboard/manager/damaged-tab";
 import { useAuth } from "@/components/auth/auth-provider";
 import { STATUS_LABELS, statusBadgeClass } from "@/lib/status-labels";
 import { useRealtimeInvalidation } from "@/lib/use-realtime-invalidation";
@@ -74,8 +76,12 @@ import {
   getInspectionLog,
   getLaundryTickets,
   completeLaundryTicket,
+  reportLaundryDamage,
+  markAssetReady,
   getMaintenanceJobs,
+  getDamagedGarmentAssets,
   completeMaintenanceJob,
+  sendDamagedAssetToMaintenance,
   createGarment,
   updateGarment,
   deleteGarment,
@@ -116,6 +122,7 @@ import {
   type InspectionLogEntry,
   type LaundryTicketResponse,
   type MaintenanceJobResponse,
+  type DamagedGarmentAssetItem,
   type CompleteMaintenanceStatus,
   getFinancialSummary,
   getRevenueByDay,
@@ -477,9 +484,12 @@ export default function ManagerDashboardPage() {
   );
   const [laundryLoading, setLaundryLoading] = useState(false);
 
-  // Maintenance state
+  // Maintenance & damaged state
   const [maintenanceJobs, setMaintenanceJobs] = useState<
     MaintenanceJobResponse[]
+  >([]);
+  const [damagedGarmentAssets, setDamagedGarmentAssets] = useState<
+    DamagedGarmentAssetItem[]
   >([]);
   const [maintenanceLoading, setMaintenanceLoading] = useState(false);
 
@@ -966,7 +976,7 @@ export default function ManagerDashboardPage() {
       await refreshAllAssets();
       showSuccessAssign(
         bookingId,
-        `Đơn #${bookingCode} đã gắn sản phẩm thành công.`,
+        `Đơn ${bookingCode} đã gắn sản phẩm thành công.`,
       );
     } else {
       setErrorMsg(res.message ?? "Không thể gán tài sản.");
@@ -997,7 +1007,7 @@ export default function ManagerDashboardPage() {
     const res = await autoAssignBookingAssets(bookingId);
     if (!res.success || !res.data) {
       setAutoAssigningId(null);
-      showToast("error", res.message ?? `Không thể tự gán cho đơn #${bookingCode}.`);
+      showToast("error", res.message ?? `Không thể tự gán cho đơn ${bookingCode}.`);
       return;
     }
     await refreshAfterAutoAssign();
@@ -1005,11 +1015,11 @@ export default function ManagerDashboardPage() {
     const { assigned, missingItems, missingAccessories } = res.data;
     const missing = missingItems + missingAccessories;
     if (assigned.length === 0) {
-      showToast("error", `Đơn #${bookingCode}: không còn tài sản phù hợp để tự gán, vui lòng chọn tay.`);
+      showToast("error", `Đơn ${bookingCode}: không còn tài sản phù hợp để tự gán, vui lòng chọn tay.`);
     } else if (missing > 0) {
-      showToast("success", `Đơn #${bookingCode}: đã tự gán ${assigned.join(", ")}. Còn ${missing} món cần chọn tay.`);
+      showToast("success", `Đơn ${bookingCode}: đã tự gán ${assigned.join(", ")}. Còn ${missing} món cần chọn tay.`);
     } else {
-      showToast("success", `Đơn #${bookingCode}: đã tự gán ${assigned.join(", ")}.`);
+      showToast("success", `Đơn ${bookingCode}: đã tự gán ${assigned.join(", ")}.`);
     }
   }
 
@@ -1105,7 +1115,7 @@ export default function ManagerDashboardPage() {
       await refreshAllAssets();
       showSuccessAssign(
         bookingId,
-        `Đơn #${bookingCode} đã gắn tài sản phụ kiện thành công.`,
+        `Đơn ${bookingCode} đã gắn tài sản phụ kiện thành công.`,
       );
     } else {
       setErrorMsg(res.message ?? "Không thể gán tài sản phụ kiện.");
@@ -1122,9 +1132,13 @@ export default function ManagerDashboardPage() {
     assetId: string,
     status: string,
     successMsg: string,
+    note?: string,
   ) {
     setActioningId(`acc-${assetId}`);
-    const res = await updateAccessoryAssetStatus(assetId, { status });
+    const res = await updateAccessoryAssetStatus(assetId, {
+      status,
+      ...(note ? { note } : {}),
+    });
     setActioningId(null);
     if (res.success) {
       const refresh = await getAccessoriesProcessing();
@@ -1208,10 +1222,17 @@ export default function ManagerDashboardPage() {
   useEffect(() => {
     if (tab !== "damaged") return;
     setMaintenanceLoading(true);
-    Promise.all([getMaintenanceJobs(), getAllAssets(), getAccessoriesProcessing()])
-      .then(([maintenanceRes, assetsRes, accRes]) => {
+    Promise.all([
+      getMaintenanceJobs(),
+      getDamagedGarmentAssets(),
+      getAllAssets(),
+      getAccessoriesProcessing(),
+    ])
+      .then(([maintenanceRes, damagedRes, assetsRes, accRes]) => {
         if (maintenanceRes.success && maintenanceRes.data)
           setMaintenanceJobs(maintenanceRes.data);
+        if (damagedRes.success && damagedRes.data)
+          setDamagedGarmentAssets(damagedRes.data);
         if (assetsRes.success && assetsRes.data) setAllAssets(assetsRes.data);
         if (accRes.success && accRes.data) setAccProcessing(accRes.data);
       })
@@ -1272,14 +1293,19 @@ export default function ManagerDashboardPage() {
   }, [tab]);
   const refreshMaintenanceAndAssets = useCallback(() => {
     if (tab !== "damaged") return Promise.resolve();
-    return Promise.all([getMaintenanceJobs(), getAllAssets(), getAccessoriesProcessing()]).then(
-      ([maintenanceRes, assetsRes, accRes]) => {
-        if (maintenanceRes.success && maintenanceRes.data)
-          setMaintenanceJobs(maintenanceRes.data);
-        if (assetsRes.success && assetsRes.data) setAllAssets(assetsRes.data);
-        if (accRes.success && accRes.data) setAccProcessing(accRes.data);
-      },
-    );
+    return Promise.all([
+      getMaintenanceJobs(),
+      getDamagedGarmentAssets(),
+      getAllAssets(),
+      getAccessoriesProcessing(),
+    ]).then(([maintenanceRes, damagedRes, assetsRes, accRes]) => {
+      if (maintenanceRes.success && maintenanceRes.data)
+        setMaintenanceJobs(maintenanceRes.data);
+      if (damagedRes.success && damagedRes.data)
+        setDamagedGarmentAssets(damagedRes.data);
+      if (assetsRes.success && assetsRes.data) setAllAssets(assetsRes.data);
+      if (accRes.success && accRes.data) setAccProcessing(accRes.data);
+    });
   }, [tab]);
 
   useRealtimeInvalidation({
@@ -1562,16 +1588,27 @@ export default function ManagerDashboardPage() {
           loading={laundryLoading}
           actioningId={actioningId}
           accLaundry={accProcessing.filter((a) => a.status === "laundry")}
-          onCompleteAccessory={(id) =>
+          onCompleteAccessory={(id, note) =>
             handleAccessoryProcessingAction(
               id,
               "available",
               "Phụ kiện đã giặt xong, sẵn sàng cho thuê.",
+              note,
             )
           }
-          onComplete={async (id) => {
+          onAccessoryReportDamage={(id, targetStatus, note) =>
+            handleAccessoryProcessingAction(
+              id,
+              targetStatus,
+              targetStatus === "maintenance"
+                ? "Đã chuyển phụ kiện sang hàng chờ bảo trì."
+                : "Đã ghi nhận phụ kiện hư hỏng nặng.",
+              note,
+            )
+          }
+          onComplete={async (id, note) => {
             setActioningId(id);
-            const res = await completeLaundryTicket(id);
+            const res = await completeLaundryTicket(id, note);
             setActioningId(null);
             if (res.success) {
               const refresh = await getLaundryTickets();
@@ -1588,50 +1625,97 @@ export default function ManagerDashboardPage() {
               );
             }
           }}
+          onCompleteDirectAsset={async (assetId) => {
+            setActioningId(assetId);
+            const res = await markAssetReady(assetId);
+            setActioningId(null);
+            if (res.success) {
+              const refresh = await getLaundryTickets();
+              if (refresh.success && refresh.data)
+                setLaundryTickets(refresh.data);
+              showToast(
+                "success",
+                "Đã hoàn tất giặt sấy. Trang phục đã sẵn sàng cho khách hàng thuê.",
+              );
+            } else {
+              showToast(
+                "error",
+                res.message ?? "Không thể hoàn tất giặt sấy. Vui lòng thử lại.",
+              );
+            }
+          }}
+          onReportGarmentDamage={async (assetId, targetStatus, note) => {
+            setActioningId(assetId);
+            const res = await reportLaundryDamage(assetId, targetStatus, note);
+            setActioningId(null);
+            if (res.success) {
+              const refresh = await getLaundryTickets();
+              if (refresh.success && refresh.data)
+                setLaundryTickets(refresh.data);
+              showToast(
+                "success",
+                targetStatus === "maintenance"
+                  ? "Đã chuyển trang phục sang hàng chờ bảo trì."
+                  : "Đã ghi nhận trang phục hư hỏng nặng.",
+              );
+            } else {
+              showToast(
+                "error",
+                res.message ?? "Không thể báo lỗi trang phục. Vui lòng thử lại.",
+              );
+            }
+          }}
+          onViewInspection={(bId, sId) => {
+            setInspectingBookingId(bId);
+            setInspectingSessionId(sId ?? null);
+          }}
         />
       ) : tab === "damaged" ? (
         <DamagedTab
           jobs={maintenanceJobs}
-          damagedAssets={allAssets.filter(
-            (asset) => asset.status === "damaged",
-          )}
+          damagedAssets={damagedGarmentAssets}
           loading={maintenanceLoading}
           actioningId={actioningId}
           accDamaged={accProcessing.filter((a) =>
             ["maintenance", "damaged", "lost"].includes(a.status),
           )}
-          onAccCompleteMaintenance={(id) =>
+          onAccCompleteMaintenance={(id, note) =>
             handleAccessoryProcessingAction(
               id,
               "available",
               "Phụ kiện đã bảo trì xong, sẵn sàng cho thuê.",
+              note,
             )
           }
-          onAccToMaintenance={(id) =>
+          onAccToMaintenance={(id, note) =>
             handleAccessoryProcessingAction(
               id,
               "maintenance",
               "Đã chuyển phụ kiện sang bảo trì.",
+              note,
             )
           }
-          onComplete={async (id, status) => {
+          onAccRetire={(id, note) =>
+            handleAccessoryProcessingAction(
+              id,
+              "retired",
+              "Đã đánh dấu phụ kiện ngừng sử dụng.",
+              note,
+            )
+          }
+          onComplete={async (id, status, note) => {
             setActioningId(id);
-            const res = await completeMaintenanceJob(id, status);
+            const res = await completeMaintenanceJob(id, status, note);
             setActioningId(null);
             if (res.success) {
-              const [refreshJobs, refreshAssets] = await Promise.all([
-                getMaintenanceJobs(),
-                getAllAssets(),
-              ]);
-              if (refreshJobs.success && refreshJobs.data)
-                setMaintenanceJobs(refreshJobs.data);
-              if (refreshAssets.success && refreshAssets.data)
-                setAllAssets(refreshAssets.data);
+              await refreshMaintenanceAndAssets();
               showToast(
                 "success",
-                status === "completed"
-                  ? "Đã hoàn tất bảo trì. Trang phục đã sẵn sàng cho khách hàng thuê."
-                  : "Đã ghi nhận trang phục không thể sửa chữa.",
+                status === "in_progress"
+                  ? "Đã chuyển phiếu bảo trì sang trạng thái Đang sửa."
+                  : status === "completed"
+                    ? "Đã hoàn tất bảo trì. Trang phục đã sẵn sàng cho khách hàng thuê."
+                    : "Đã ghi nhận trang phục không thể sửa chữa.",
               );
             } else {
               showToast(
@@ -1639,6 +1723,54 @@ export default function ManagerDashboardPage() {
                 res.message ?? "Không thể cập nhật bảo trì. Vui lòng thử lại.",
               );
             }
+          }}
+          onCompleteDirectMaintenanceAsset={async (assetId) => {
+            setActioningId(assetId);
+            const res = await markAssetReady(assetId);
+            setActioningId(null);
+            if (res.success) {
+              await refreshMaintenanceAndAssets();
+              showToast("success", "Đã hoàn tất bảo trì. Trang phục đã sẵn sàng cho khách hàng thuê.");
+            } else {
+              showToast("error", res.message ?? "Không thể hoàn tất bảo trì.");
+            }
+          }}
+          onDirectMaintenanceCannotRepair={async (assetId, note) => {
+            setActioningId(assetId);
+            const res = await updateAssetStatus(assetId, "damaged", note);
+            setActioningId(null);
+            if (res.success) {
+              await refreshMaintenanceAndAssets();
+              showToast("success", "Đã chuyển tài sản sang trạng thái hư hỏng.");
+            } else {
+              showToast("error", res.message ?? "Không thể cập nhật trạng thái tài sản.");
+            }
+          }}
+          onSendToMaintenance={async (assetId, note) => {
+            setActioningId(assetId);
+            const res = await sendDamagedAssetToMaintenance(assetId, note);
+            setActioningId(null);
+            if (res.success) {
+              await refreshMaintenanceAndAssets();
+              showToast("success", "Đã mở phiếu bảo trì cho tài sản.");
+            } else {
+              showToast("error", res.message ?? "Không thể chuyển sang bảo trì.");
+            }
+          }}
+          onRetireGarmentAsset={async (assetId, note) => {
+            setActioningId(assetId);
+            const res = await updateAssetStatus(assetId, "retired", note);
+            setActioningId(null);
+            if (res.success) {
+              await refreshMaintenanceAndAssets();
+              showToast("success", "Đã đánh dấu tài sản ngừng sử dụng.");
+            } else {
+              showToast("error", res.message ?? "Không thể cập nhật trạng thái tài sản.");
+            }
+          }}
+          onViewInspection={(bId, sId) => {
+            setInspectingBookingId(bId);
+            setInspectingSessionId(sId ?? null);
           }}
         />
       ) : tab === "refunds" ? (
@@ -1733,6 +1865,8 @@ export default function ManagerDashboardPage() {
           void refreshInspectionLog();
           void refreshPendingRefunds();
           void refreshBookings();
+          void refreshLaundry();
+          void refreshMaintenanceAndAssets();
         }}
         showToast={showToast}
       />
@@ -2113,7 +2247,7 @@ function AssetsAssignTab({
                       >
                         <div className="flex flex-wrap items-center gap-2.5">
                           <span className="font-sans font-bold tracking-tight text-ink">
-                            #{booking.id.slice(0, 8).toUpperCase()}
+                            {booking.id.slice(0, 8).toUpperCase()}
                           </span>
                           {isNew ? (
                             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-100/90 px-2.5 py-0.5 text-xs font-bold text-emerald-800 shadow-2xs">
@@ -5055,7 +5189,7 @@ function InspectionLogTab({
                             )}
                           </td>
                           <td className="px-6 py-4 font-mono text-xs text-stone-500">
-                            #{entry.bookingId.slice(0, 8).toUpperCase()}
+                            {entry.bookingId.slice(0, 8).toUpperCase()}
                           </td>
                           <td className="px-6 py-4 text-stone-500">
                             {entry.inspectedAt ? entry.inspectedAt.slice(0, 10) : "—"}
@@ -5128,349 +5262,7 @@ function InspectionLogTab({
   );
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// TAB: Laundry Queue
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function LaundryTab({
-  tickets,
-  loading,
-  actioningId,
-  onComplete,
-  accLaundry,
-  onCompleteAccessory,
-}: {
-  tickets: LaundryTicketResponse[];
-  loading: boolean;
-  actioningId: string | null;
-  onComplete: (id: string) => Promise<void>;
-  accLaundry: AccessoryProcessingItem[];
-  onCompleteAccessory: (assetId: string) => Promise<void>;
-}) {
-  return (
-    <div className="space-y-4">
-      {loading ? (
-        <div className="py-20 text-center text-stone-400">Đang tải...</div>
-      ) : tickets.length === 0 && accLaundry.length === 0 ? (
-        <div className="py-20 text-center text-stone-400">
-          Không có đồ cần giặt sấy.
-        </div>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {tickets.map((t) => (
-            <div
-              key={t.id}
-              className="rounded-xl border border-sand bg-white p-5 shadow-sm"
-            >
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="font-semibold text-ink">{t.assetCode}</p>
-                  <p className="text-sm text-stone-500">{t.garmentName}</p>
-                </div>
-                <span className="rounded-full bg-state-laundry/10 text-state-laundry px-2 py-0.5 text-xs font-semibold">
-                  {t.status === "open" ? "Chờ giặt" : "Đang giặt"}
-                </span>
-              </div>
-              {t.note && (
-                <p className="mt-2 text-xs text-stone-500">
-                  {t.note.startsWith("Tạo từ inspection")
-                    ? "Giặt sấy sau khi trả đồ"
-                    : t.note}
-                </p>
-              )}
-              {t.bookingId && (
-                <p className="mt-1 text-xs text-stone-400">
-                  Đơn #{t.bookingId.slice(0, 8).toUpperCase()}
-                </p>
-              )}
-              <div className="mt-4 flex justify-end">
-                <button
-                  type="button"
-                  disabled={actioningId === t.id}
-                  onClick={() => onComplete(t.id)}
-                  className="rounded-lg bg-jade px-4 py-2 text-xs font-semibold text-white transition hover:bg-forest disabled:opacity-50"
-                >
-                  {actioningId === t.id ? "..." : "Hoàn tất giặt"}
-                </button>
-              </div>
-            </div>
-          ))}
-          {accLaundry.map((a) => (
-            <div
-              key={`acc-${a.id}`}
-              className="rounded-xl border border-antique/40 bg-parchment/40 p-5 shadow-sm"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="flex items-center gap-1.5 font-semibold text-ink">
-                    <Sparkles className="h-4 w-4 text-antique" />
-                    {a.assetCode}
-                  </p>
-                  <p className="mt-0.5 text-sm text-stone-500">
-                    Phụ kiện: {a.accessoryName}
-                  </p>
-                </div>
-                <span className="rounded-full bg-state-laundry/10 text-state-laundry px-2 py-0.5 text-xs font-semibold">
-                  Chờ giặt
-                </span>
-              </div>
-              {a.conditionNote && (
-                <p className="mt-2 text-xs text-stone-500">{a.conditionNote}</p>
-              )}
-              {a.bookingId && (
-                <p className="mt-1 text-xs text-stone-400">
-                  Đơn #{a.bookingId.slice(0, 8).toUpperCase()}
-                </p>
-              )}
-              <div className="mt-4 flex justify-end">
-                <button
-                  type="button"
-                  disabled={actioningId === `acc-${a.id}`}
-                  onClick={() => onCompleteAccessory(a.id)}
-                  className="rounded-lg bg-jade px-4 py-2 text-xs font-semibold text-white transition hover:bg-forest disabled:opacity-50"
-                >
-                  {actioningId === `acc-${a.id}` ? "..." : "Hoàn tất giặt"}
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// TAB: Damaged / Maintenance
-// ═══════════════════════════════════════════════════════════════════════════════
-
-function DamagedTab({
-  jobs,
-  damagedAssets,
-  loading,
-  actioningId,
-  onComplete,
-  accDamaged,
-  onAccCompleteMaintenance,
-  onAccToMaintenance,
-}: {
-  jobs: MaintenanceJobResponse[];
-  damagedAssets: AssetDetail[];
-  loading: boolean;
-  actioningId: string | null;
-  onComplete: (id: string, status: CompleteMaintenanceStatus) => Promise<void>;
-  accDamaged: AccessoryProcessingItem[];
-  onAccCompleteMaintenance: (assetId: string) => Promise<void>;
-  onAccToMaintenance: (assetId: string) => Promise<void>;
-}) {
-  const [confirmDialog, setConfirmDialog] = useState<{
-    title: string;
-    message: string;
-    danger?: boolean;
-    onConfirm: () => void;
-  } | null>(null);
-  const maintenanceAssetIds = new Set(jobs.map((job) => job.garmentAssetId));
-  const directDamagedAssets = damagedAssets.filter(
-    (asset) => !maintenanceAssetIds.has(asset.id),
-  );
-  const accStatusMeta: Record<string, { label: string; color: string }> = {
-    maintenance: { label: "Cần bảo trì", color: "bg-orange-100 text-orange-700" },
-    damaged: { label: "Hư hỏng", color: "bg-red-100 text-red-700" },
-    lost: { label: "Mất — đã tính đền", color: "bg-red-200 text-red-800" },
-  };
-  return (
-    <div className="space-y-4">
-      {loading ? (
-        <div className="py-20 text-center text-stone-400">Đang tải...</div>
-      ) : jobs.length === 0 && directDamagedAssets.length === 0 && accDamaged.length === 0 ? (
-        <div className="py-20 text-center text-stone-400">
-          Không có tài sản hư hỏng hoặc bảo trì.
-        </div>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {jobs.map((j) => (
-            <div
-              key={`job-${j.id}`}
-              className="rounded-xl border border-sand bg-white p-5 shadow-sm"
-            >
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="font-semibold text-ink">{j.assetCode}</p>
-                  <p className="text-sm text-stone-500">{j.garmentName}</p>
-                </div>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                    j.status === "open"
-                      ? "bg-red-100 text-red-700"
-                      : j.status === "in_progress"
-                        ? "bg-amber-100 text-amber-700"
-                        : "bg-jade/10 text-jade"
-                  }`}
-                >
-                  {j.status === "open"
-                    ? "Cần xử lý"
-                    : j.status === "in_progress"
-                      ? "Đang sửa"
-                      : "Hoàn tất"}
-                </span>
-              </div>
-              {j.note && (
-                <p className="mt-2 text-xs text-stone-500">
-                  {j.note.startsWith("Tạo từ inspection")
-                    ? "Cần bảo trì sau khi trả đồ"
-                    : j.note}
-                </p>
-              )}
-              <div className="mt-4 flex gap-2 justify-end">
-                {j.status !== "completed" && j.status !== "cannot_repair" && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={actioningId === j.id}
-                      onClick={() =>
-                        setConfirmDialog({
-                          title: "Hoàn tất bảo trì",
-                          message: "Xác nhận hoàn tất bảo trì?",
-                          danger: false,
-                          onConfirm: () => onComplete(j.id, "completed"),
-                        })
-                      }
-                      className="rounded-lg bg-jade px-3 py-2 text-xs font-semibold text-white transition hover:bg-forest disabled:opacity-50"
-                    >
-                      {actioningId === j.id ? "..." : "Hoàn tất"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actioningId === j.id}
-                      onClick={() =>
-                        setConfirmDialog({
-                          title: "Không thể sửa",
-                          message:
-                            "Xác nhận không thể sửa được? Hành động này không thể hoàn tác.",
-                          danger: true,
-                          onConfirm: () => onComplete(j.id, "cannot_repair"),
-                        })
-                      }
-                      className="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
-                    >
-                      Không sửa được
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          ))}
-          {directDamagedAssets.map((asset) => (
-            <div
-              key={`damaged-${asset.id}`}
-              className="rounded-xl border border-red-200 bg-white p-5 shadow-sm"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-ink">{asset.assetCode}</p>
-                  <p className="text-sm text-stone-500">
-                    {asset.garmentName}
-                    {asset.sizeLabel ? ` · Size ${asset.sizeLabel}` : ""}
-                  </p>
-                </div>
-                <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
-                  Hư hỏng
-                </span>
-              </div>
-              {asset.conditionNote && (
-                <p className="mt-3 text-xs text-stone-600">
-                  {asset.conditionNote}
-                </p>
-              )}
-              <p className="mt-3 text-xs text-stone-400">
-                Cập nhật {new Date(asset.updatedAt).toLocaleString("vi-VN")}
-              </p>
-              <p className="mt-4 text-xs text-stone-500">
-                Tài sản đã được ghi nhận hư hỏng, không nằm trong hàng chờ bảo
-                trì.
-              </p>
-            </div>
-          ))}
-          {accDamaged.map((a) => {
-            const meta = accStatusMeta[a.status] ?? {
-              label: a.status,
-              color: "bg-stone-100 text-stone-600",
-            };
-            return (
-              <div
-                key={`acc-${a.id}`}
-                className="rounded-xl border border-antique/40 bg-parchment/40 p-5 shadow-sm"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="flex items-center gap-1.5 font-semibold text-ink">
-                      <Sparkles className="h-4 w-4 text-antique" />
-                      {a.assetCode}
-                    </p>
-                    <p className="mt-0.5 text-sm text-stone-500">
-                      Phụ kiện: {a.accessoryName}
-                    </p>
-                  </div>
-                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${meta.color}`}>
-                    {meta.label}
-                  </span>
-                </div>
-                {a.conditionNote && (
-                  <p className="mt-2 text-xs text-stone-500">{a.conditionNote}</p>
-                )}
-                {a.status === "lost" && (
-                  <p className="mt-2 text-xs font-semibold text-red-700 tabular-nums">
-                    Đền {formatVND(a.purchaseCost)} — Sẽ trừ vào cọc
-                  </p>
-                )}
-                {a.bookingId && (
-                  <p className="mt-1 text-xs text-stone-400">
-                    Đơn #{a.bookingId.slice(0, 8).toUpperCase()}
-                  </p>
-                )}
-                {a.status !== "lost" && (
-                  <div className="mt-4 flex gap-2 justify-end">
-                    {a.status === "maintenance" ? (
-                      <button
-                        type="button"
-                        disabled={actioningId === `acc-${a.id}`}
-                        onClick={() => onAccCompleteMaintenance(a.id)}
-                        className="rounded-lg bg-jade px-3 py-2 text-xs font-semibold text-white transition hover:bg-forest disabled:opacity-50"
-                      >
-                        {actioningId === `acc-${a.id}` ? "..." : "Hoàn tất"}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={actioningId === `acc-${a.id}`}
-                        onClick={() => onAccToMaintenance(a.id)}
-                        className="rounded-lg border border-orange-300 px-3 py-2 text-xs font-semibold text-orange-700 transition hover:bg-orange-50 disabled:opacity-50"
-                      >
-                        {actioningId === `acc-${a.id}` ? "..." : "Chuyển bảo trì"}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <ConfirmModal
-        open={!!confirmDialog}
-        title={confirmDialog?.title ?? ""}
-        message={confirmDialog?.message ?? ""}
-        danger={confirmDialog?.danger}
-        onConfirm={() => {
-          confirmDialog?.onConfirm();
-          setConfirmDialog(null);
-        }}
-        onCancel={() => setConfirmDialog(null)}
-      />
-    </div>
-  );
-}
+// LaundryTab & DamagedTab đã được tách sang @/components/dashboard/manager/{laundry-tab,damaged-tab}.tsx
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TAB: Finance
@@ -6056,11 +5848,11 @@ function FinanceTab({
                     return (
                       <tr key={tx.id} className="transition hover:bg-mist">
                         <td className="px-6 py-3 font-mono text-xs text-stone-500">
-                          #{tx.id.slice(0, 8)}
+                          {tx.id.slice(0, 8)}
                         </td>
                         <td className="px-6 py-3 font-semibold text-ink">
                           {tx.bookingId
-                            ? `#${tx.bookingId.slice(0, 8).toUpperCase()}`
+                            ? `${tx.bookingId.slice(0, 8).toUpperCase()}`
                             : "—"}
                         </td>
                         <td className="px-6 py-3 text-stone-600">
@@ -6797,7 +6589,7 @@ function RefundCard({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-sand bg-mist px-6 py-3">
         <div className="flex items-center gap-3">
           <span className="font-semibold text-ink">
-            #{refund.bookingId.slice(0, 8).toUpperCase()}
+            {refund.bookingId.slice(0, 8).toUpperCase()}
           </span>
           <span className="rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] bg-yellow-100 text-yellow-700">
             Chờ duyệt
@@ -7544,7 +7336,7 @@ function PenaltyReviewTab({
                 <div className="border-b border-amber-100 bg-amber-50/50 px-6 py-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="font-mono text-xs font-bold uppercase tracking-wider text-stone-700 bg-white border border-sand px-2.5 py-1 rounded-lg">
-                      Đơn #{item.bookingId.slice(0, 8)}
+                      Đơn {item.bookingId.slice(0, 8)}
                     </span>
                     <span className="text-sm font-semibold text-stone-900">
                       Khách hàng: {item.customerName || "Khách hàng"}
@@ -7799,7 +7591,7 @@ function PenaltyReviewTab({
                   Phê Duyệt Biên Bản Phạt Hư Hại
                 </h3>
                 <p className="text-xs text-stone-500 mt-1">
-                  Đơn #{selectedForApprove.bookingId.slice(0, 8)} •{" "}
+                  Đơn {selectedForApprove.bookingId.slice(0, 8)} •{" "}
                   {selectedForApprove.asset?.garment?.name} ({selectedForApprove.asset?.assetCode})
                 </p>
               </div>
@@ -8004,7 +7796,7 @@ function PenaltyReviewTab({
                 <div>
                   <h3 className="text-base font-bold text-stone-900">Từ Chối Phạt Hư Hại</h3>
                   <p className="text-xs text-stone-500 mt-0.5">
-                    Đơn #{selectedForReject.bookingId.slice(0, 8)}
+                    Đơn {selectedForReject.bookingId.slice(0, 8)}
                   </p>
                 </div>
               </div>

@@ -1452,7 +1452,7 @@ export class BookingsService {
         alerts.push({
           id: `alert-unassigned-${ub.id}`,
           severity: "warning",
-          message: `Đơn #${code} bắt đầu vào ${ub.rentalStartDate.toISOString().slice(0, 10)} chưa được gán ${details}.`,
+          message: `Đơn ${code} bắt đầu vào ${ub.rentalStartDate.toISOString().slice(0, 10)} chưa được gán ${details}.`,
           bookingCode: code,
         });
       }

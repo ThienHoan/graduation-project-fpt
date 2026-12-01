@@ -378,37 +378,139 @@ export class AccessoriesService {
 
   /**
    * Tài sản phụ kiện cần xử lý sau kiểm tra trả đồ (giặt / sửa / hỏng / mất),
-   * kèm đơn gần nhất để manager đối chiếu. Dùng cho tab Giặt sấy + Hư hỏng.
+   * kèm đơn gần nhất, người kiểm tra, ảnh lỗi và lịch thuê tiếp theo.
    */
   async findProcessingAssets() {
+    const todayStart = new Date();
+    todayStart.setUTCHours(0, 0, 0, 0);
+
     const assets = await this.prisma.accessory_assets.findMany({
       where: { status: { in: ["laundry", "maintenance", "damaged", "lost"] } },
       include: {
-        accessories: { select: { id: true, name: true } },
+        accessories: {
+          select: { id: true, name: true, category: true, material: true, image_url: true },
+        },
         booking_accessory_items: {
           orderBy: { createdAt: "desc" },
           take: 1,
           select: {
             conditionNote: true,
-            booking: { select: { id: true, status: true } },
+            conditionStatus: true,
+            conditionImages: true,
+            penaltyAmount: true,
+            inspectedAt: true,
+            inspectedBy: true,
+            booking: {
+              select: {
+                id: true,
+                status: true,
+                rentalStartDate: true,
+                rentalEndDate: true,
+                customer: {
+                  select: {
+                    email: true,
+                    profile: { select: { fullName: true, phone: true } },
+                  },
+                },
+              },
+            },
           },
         },
       },
       orderBy: { updated_at: "asc" },
     });
+
+    const assetIds = assets.map((a) => a.id);
+    const inspectorIds = [
+      ...new Set(
+        assets
+          .map((a) => a.booking_accessory_items[0]?.inspectedBy)
+          .filter((v): v is string => Boolean(v)),
+      ),
+    ];
+
+    const [inspectors, upcomingRows] = await Promise.all([
+      inspectorIds.length > 0
+        ? this.prisma.userAccount.findMany({
+            where: { id: { in: inspectorIds } },
+            select: { id: true, email: true, profile: { select: { fullName: true } } },
+          })
+        : Promise.resolve([]),
+      assetIds.length > 0
+        ? this.prisma.bookingAccessoryItem.findMany({
+            where: {
+              accessoryAssetId: { in: assetIds },
+              booking: {
+                status: {
+                  in: ["confirmed", "awaiting_payment", "paid", "preparing", "ready_for_pickup"],
+                },
+                rentalEndDate: { gte: todayStart },
+              },
+            },
+            orderBy: { booking: { rentalStartDate: "asc" } },
+            select: {
+              accessoryAssetId: true,
+              booking: {
+                select: {
+                  id: true,
+                  status: true,
+                  rentalStartDate: true,
+                  rentalEndDate: true,
+                  customer: {
+                    select: { email: true, profile: { select: { fullName: true } } },
+                  },
+                },
+              },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const inspectorMap = new Map(inspectors.map((u) => [u.id, u]));
+    const nextBookingMap = new Map<string, any>();
+    for (const row of upcomingRows) {
+      if (!row.accessoryAssetId || nextBookingMap.has(row.accessoryAssetId)) continue;
+      const b = row.booking;
+      const daysUntilStart = Math.ceil((b.rentalStartDate.getTime() - todayStart.getTime()) / 86400000);
+      nextBookingMap.set(row.accessoryAssetId, {
+        bookingId: b.id,
+        bookingCode: b.id.slice(0, 8).toUpperCase(),
+        rentalStartDate: b.rentalStartDate.toISOString().slice(0, 10),
+        rentalEndDate: b.rentalEndDate.toISOString().slice(0, 10),
+        status: b.status,
+        customerName: b.customer?.profile?.fullName ?? b.customer?.email ?? null,
+        daysUntilStart,
+      });
+    }
+
     return ok(
       assets.map((a) => {
         const latest = a.booking_accessory_items[0] ?? null;
+        const inspector = latest?.inspectedBy ? inspectorMap.get(latest.inspectedBy) ?? null : null;
+        const booking = latest?.booking ?? null;
         return {
           id: a.id,
           accessoryId: a.accessory_id,
           accessoryName: a.accessories.name,
+          category: a.accessories.category ?? null,
+          material: a.accessories.material ?? null,
+          imageUrl: a.accessories.image_url ?? null,
           assetCode: a.asset_code,
           status: a.status,
           conditionNote: a.condition_note ?? latest?.conditionNote ?? null,
+          conditionImages: latest?.conditionImages ?? [],
+          penaltyAmount: Number(latest?.penaltyAmount ?? 0),
+          inspectedAt: latest?.inspectedAt?.toISOString() ?? null,
+          inspectorName: inspector?.profile?.fullName ?? inspector?.email ?? null,
           purchaseCost: Number(a.purchase_cost ?? 0),
-          bookingId: latest?.booking.id ?? null,
-          bookingStatus: latest?.booking.status ?? null,
+          bookingId: booking?.id ?? null,
+          bookingCode: booking?.id ? booking.id.slice(0, 8).toUpperCase() : null,
+          bookingStatus: booking?.status ?? null,
+          customerName: booking?.customer?.profile?.fullName ?? booking?.customer?.email ?? null,
+          customerPhone: booking?.customer?.profile?.phone ?? null,
+          rentalStartDate: booking?.rentalStartDate ? booking.rentalStartDate.toISOString().slice(0, 10) : null,
+          rentalEndDate: booking?.rentalEndDate ? booking.rentalEndDate.toISOString().slice(0, 10) : null,
+          nextBooking: nextBookingMap.get(a.id) ?? null,
           updatedAt: a.updated_at.toISOString(),
         };
       }),

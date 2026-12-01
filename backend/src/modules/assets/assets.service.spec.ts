@@ -12,6 +12,8 @@ function createMockPrisma() {
     garment_sizes: { findFirst: vi.fn(), findMany: vi.fn() },
     garmentAsset: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
     bookingItem: { findFirst: vi.fn() },
+    laundryTicket: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    maintenanceJob: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     runSerializable: vi.fn(),
   };
   prisma.runSerializable.mockImplementation(async (operation: (tx: any) => Promise<unknown>) => operation(prisma as any));
@@ -153,5 +155,20 @@ describe("AssetsService.updateStatus", () => {
     await expect(service.updateStatus("asset-1", { status: "retired", note: "note" })).resolves.toMatchObject({ data: { status: "retired" } });
     expect(prisma.runSerializable).toHaveBeenCalledTimes(1);
     expect(prisma.garmentAsset.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "asset-1", status: "available" } }));
+  });
+
+  it("closes active maintenance jobs when transitioning an asset out of maintenance", async () => {
+    prisma.garmentAsset.findUnique
+      .mockResolvedValueOnce({ id: "asset-1", status: "maintenance" })
+      .mockResolvedValueOnce({ id: "asset-1", assetCode: "A-1", status: "cleaned", conditionNote: null, garment: { name: "Ao dai" }, garment_sizes: { size_label: "M" }, updatedAt: new Date("2026-01-01") });
+    prisma.bookingItem.findFirst.mockResolvedValue(null);
+    prisma.garmentAsset.updateMany.mockResolvedValue({ count: 1 });
+
+    await service.updateStatus("asset-1", { status: "cleaned" });
+
+    expect(prisma.maintenanceJob.updateMany).toHaveBeenCalledWith({
+      where: { garmentAssetId: "asset-1", status: { in: ["open", "in_progress"] } },
+      data: expect.objectContaining({ status: "completed" }),
+    });
   });
 });

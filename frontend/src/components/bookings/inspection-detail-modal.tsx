@@ -215,7 +215,7 @@ export function InspectionDetailModal({
                 </h3>
                 {bookingId && (
                   <span className="rounded-md bg-stone-200/80 px-2 py-0.5 font-mono text-xs font-medium text-stone-700">
-                    #{bookingId.slice(0, 8).toUpperCase()}
+                    {bookingId.slice(0, 8).toUpperCase()}
                   </span>
                 )}
                 {activeSession?.status === "pending_manager_approval" && (

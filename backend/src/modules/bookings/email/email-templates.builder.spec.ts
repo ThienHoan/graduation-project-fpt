@@ -184,7 +184,7 @@ describe("EmailTemplateBuilder (Professional Email System)", () => {
       discountValue: 10,
     });
 
-    expect(email.subject).toBe(`[Tri ân] Cảm ơn Quý khách đã hoàn tất kỳ thuê đơn #${BOOKING_CODE}`);
+    expect(email.subject).toBe(`[Tri ân] Cảm ơn Quý khách đã hoàn tất kỳ thuê đơn ${BOOKING_CODE}`);
     expect(email.title).toBe("Lời Tri Ân Từ Cổ Phục Hoàng Thành");
     expect(email.html).not.toContain("TRIAN-LEAKED-CODE");
     expect(email.html).not.toContain("Giảm 10%");

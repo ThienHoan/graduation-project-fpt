@@ -644,7 +644,7 @@ export function CustomerCareClient() {
                       return (
                         <tr key={item.id} className="hover:bg-stone-50/80 transition-colors">
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-stone-900 font-mono">#{item.bookingCode}</div>
+                            <div className="font-bold text-stone-900 font-mono">{item.bookingCode}</div>
                             <div className="text-stone-600 text-[11px] truncate max-w-[220px]" title={item.garmentName}>
                               {item.garmentName}
                             </div>
@@ -793,7 +793,7 @@ export function CustomerCareClient() {
                       )}
                       <div>
                         <div className="font-semibold text-stone-900">
-                          {log.action} {log.bookingCode ? `• Đơn #${log.bookingCode}` : ""}
+                          {log.action} {log.bookingCode ? `• Đơn ${log.bookingCode}` : ""}
                         </div>
                         <div className="text-[11px] text-stone-500">
                           {log.scheduleType ? `Khung: ${log.scheduleType} | ` : ""}
@@ -1232,7 +1232,7 @@ export function CustomerCareClient() {
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           {item.bookingCode ? (
                             <span className="font-mono font-bold text-[#881337] bg-[#881337]/5 px-2 py-0.5 rounded border border-[#881337]/10">
-                              #{item.bookingCode}
+                              {item.bookingCode}
                             </span>
                           ) : (
                             <span className="text-stone-400 italic">Hệ thống</span>
@@ -1410,7 +1410,7 @@ export function CustomerCareClient() {
                     <div>
                       <span className="text-stone-500 font-medium">Mã đơn liên kết:</span>
                       <div className="font-mono font-bold text-[#881337]">
-                        {selectedHistoryItem.bookingCode ? `#${selectedHistoryItem.bookingCode}` : "Không có"}
+                        {selectedHistoryItem.bookingCode ? `${selectedHistoryItem.bookingCode}` : "Không có"}
                       </div>
                     </div>
                     <div>
@@ -1662,7 +1662,7 @@ export function CustomerCareClient() {
 
                         {/* Đơn hàng & Cổ phục */}
                         <td className="py-3.5 px-4">
-                          <div className="font-mono font-bold text-[#881337]">#{item.bookingCode}</div>
+                          <div className="font-mono font-bold text-[#881337]">{item.bookingCode}</div>
                           <div className="text-stone-600 text-[11px] truncate max-w-[200px]" title={item.garmentName}>
                             {item.garmentName}
                           </div>

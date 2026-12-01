@@ -65,7 +65,7 @@ export class BookingPickupReminderBuilder {
       if (timeAndPhone.length > 0) {
         sections.push(`${timeAndPhone.join(" | ")}.`);
       }
-      sections.push(`Khi đến nhận, quý khách vui lòng cung cấp mã đơn #${bookingCode} cho nhân viên tại quầy.`);
+      sections.push(`Khi đến nhận, quý khách vui lòng cung cấp mã đơn ${bookingCode} cho nhân viên tại quầy.`);
     }
 
     if (data.isUnpaid) {

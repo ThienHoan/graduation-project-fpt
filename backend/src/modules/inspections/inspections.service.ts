@@ -12,8 +12,8 @@ import type { CompleteInspectionDto } from "./dto/complete-inspection.dto";
 import type { CreateFindingDto } from "./dto/create-finding.dto";
 import type { CreateInspectionDto } from "./dto/create-inspection.dto";
 import type { CreatePhotoDto } from "./dto/create-photo.dto";
-import type { CompleteLaundryDto } from "./dto/laundry.dto";
-import type { CompleteMaintenanceDto } from "./dto/maintenance.dto";
+import type { CompleteLaundryDto, ReportLaundryDamageDto } from "./dto/laundry.dto";
+import type { CompleteMaintenanceDto, SendToMaintenanceDto } from "./dto/maintenance.dto";
 import type { OverridePenaltyDto } from "./dto/override-penalty.dto";
 import type { ManagerApproveDto, ManagerRejectDto } from "./dto/manager-review.dto";
 
@@ -703,7 +703,7 @@ export class InspectionsService {
               garmentAssetId: session.garmentAssetId,
               bookingId: session.bookingId,
               status: MaintenanceStatus.open,
-              note: dto.note ?? `Giặt sấy sau khi trả đơn #${session.bookingId.slice(0, 8).toUpperCase()}`,
+              note: dto.note ?? `Giặt sấy sau khi trả đơn ${session.bookingId.slice(0, 8).toUpperCase()}`,
             },
           });
         }
@@ -712,7 +712,7 @@ export class InspectionsService {
             data: {
               garmentAssetId: session.garmentAssetId,
               status: MaintenanceStatus.open,
-              note: dto.note ?? `Bảo trì sau khi trả đơn #${session.bookingId.slice(0, 8).toUpperCase()}`,
+              note: dto.note ?? `Bảo trì sau khi trả đơn ${session.bookingId.slice(0, 8).toUpperCase()}`,
             },
           });
         }
@@ -1400,18 +1400,23 @@ export class InspectionsService {
     void staffId;
     const asset = await this.prisma.garmentAsset.findUnique({
       where: { id: assetId },
-      include: { laundryTickets: { where: { status: "open" }, take: 1 }, maintenanceJobs: { where: { status: "open" }, take: 1 } },
     });
     if (!asset) throw new NotFoundException("Garment asset not found.");
     if (asset.status !== AssetStatus.laundry && asset.status !== AssetStatus.maintenance)
       throw new BadRequestException(`Asset is not in laundry/maintenance status (current: ${asset.status}).`);
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      if (asset.status === AssetStatus.laundry && asset.laundryTickets[0]) {
-        await tx.laundryTicket.update({ where: { id: asset.laundryTickets[0].id }, data: { status: "completed", completedAt: new Date() } });
+      if (asset.status === AssetStatus.laundry) {
+        await tx.laundryTicket.updateMany({
+          where: { garmentAssetId: assetId, status: { in: ACTIVE_MAINTENANCE_STATUSES } },
+          data: { status: MaintenanceStatus.completed, completedAt: new Date() },
+        });
       }
-      if (asset.status === AssetStatus.maintenance && asset.maintenanceJobs[0]) {
-        await tx.maintenanceJob.update({ where: { id: asset.maintenanceJobs[0].id }, data: { status: "completed", completedAt: new Date() } });
+      if (asset.status === AssetStatus.maintenance) {
+        await tx.maintenanceJob.updateMany({
+          where: { garmentAssetId: assetId, status: { in: ACTIVE_MAINTENANCE_STATUSES } },
+          data: { status: MaintenanceStatus.completed, completedAt: new Date() },
+        });
       }
       // Giặt/sửa xong là sẵn sàng cho thuê lại ngay: về available thẳng thay vì
       // dừng ở cleaned (cleaned không được tính vào tồn kho khả dụng).
@@ -1441,8 +1446,8 @@ export class InspectionsService {
       where: { status: { in: [AssetStatus.laundry, AssetStatus.maintenance] } },
       include: {
         garment_sizes: { include: { garments: { select: { id: true, name: true } } } },
-        laundryTickets: { where: { status: "open" }, take: 1 },
-        maintenanceJobs: { where: { status: "open" }, take: 1 },
+        laundryTickets: { where: { status: { in: ACTIVE_MAINTENANCE_STATUSES } }, take: 1 },
+        maintenanceJobs: { where: { status: { in: ACTIVE_MAINTENANCE_STATUSES } }, take: 1 },
       },
       orderBy: { updatedAt: "asc" },
     });
@@ -1537,33 +1542,295 @@ export class InspectionsService {
     );
   }
 
+  // ── Shared processing enrichment (Laundry / Maintenance / Damaged) ─────────
+
+  private garmentAssetProcessingInclude() {
+    return {
+      id: true,
+      assetCode: true,
+      status: true,
+      conditionNote: true,
+      purchaseCost: true,
+      garment_sizes: { select: { size_label: true } },
+      garment: {
+        select: {
+          id: true,
+          name: true,
+          category: { select: { name: true } },
+          images: { orderBy: { sortOrder: "asc" as const }, take: 1, select: { imageUrl: true } },
+        },
+      },
+    };
+  }
+
+  private async loadAssetProcessingContext(assetIds: string[]) {
+    if (assetIds.length === 0) {
+      return {
+        latestSessionByAsset: new Map<string, any>(),
+        sessionByBookingAsset: new Map<string, any>(),
+        nextBookingByAsset: new Map<string, any>(),
+      };
+    }
+
+    const todayStart = new Date();
+    todayStart.setUTCHours(0, 0, 0, 0);
+
+    const [sessions, upcomingItems] = await Promise.all([
+      this.prisma.inspectionSession.findMany({
+        where: {
+          garmentAssetId: { in: assetIds },
+          status: { in: [InspectionStatus.completed, InspectionStatus.pending_manager_approval] },
+        },
+        orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
+        include: {
+          booking: {
+            select: {
+              id: true,
+              status: true,
+              rentalStartDate: true,
+              rentalEndDate: true,
+              customer: {
+                select: {
+                  email: true,
+                  profile: { select: { fullName: true, phone: true } },
+                },
+              },
+            },
+          },
+          inspector: {
+            select: { email: true, profile: { select: { fullName: true } } },
+          },
+          findings: {
+            orderBy: { createdAt: "asc" },
+            select: {
+              id: true,
+              findingType: true,
+              severity: true,
+              description: true,
+              penaltyAmount: true,
+            },
+          },
+          photos: {
+            orderBy: { createdAt: "asc" },
+            select: { id: true, imageUrl: true, photoType: true, note: true },
+          },
+        },
+      }),
+      this.prisma.bookingItem.findMany({
+        where: {
+          garmentAssetId: { in: assetIds },
+          booking: {
+            status: {
+              in: [
+                BookingStatus.confirmed,
+                BookingStatus.awaiting_payment,
+                BookingStatus.paid,
+                BookingStatus.preparing,
+                BookingStatus.ready_for_pickup,
+              ],
+            },
+            rentalEndDate: { gte: todayStart },
+          },
+        },
+        orderBy: { booking: { rentalStartDate: "asc" } },
+        select: {
+          garmentAssetId: true,
+          booking: {
+            select: {
+              id: true,
+              status: true,
+              rentalStartDate: true,
+              rentalEndDate: true,
+              customer: {
+                select: {
+                  email: true,
+                  profile: { select: { fullName: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+
+    const latestSessionByAsset = new Map<string, any>();
+    const sessionByBookingAsset = new Map<string, any>();
+    for (const s of sessions) {
+      if (!latestSessionByAsset.has(s.garmentAssetId)) {
+        latestSessionByAsset.set(s.garmentAssetId, s);
+      }
+      const key = `${s.bookingId}:${s.garmentAssetId}`;
+      if (!sessionByBookingAsset.has(key)) {
+        sessionByBookingAsset.set(key, s);
+      }
+    }
+
+    const nextBookingByAsset = new Map<string, any>();
+    for (const item of upcomingItems) {
+      if (!item.garmentAssetId || nextBookingByAsset.has(item.garmentAssetId)) continue;
+      const b = item.booking;
+      const startIso = b.rentalStartDate.toISOString().slice(0, 10);
+      const daysUntilStart = Math.ceil((b.rentalStartDate.getTime() - todayStart.getTime()) / 86400000);
+      nextBookingByAsset.set(item.garmentAssetId, {
+        bookingId: b.id,
+        bookingCode: b.id.slice(0, 8).toUpperCase(),
+        rentalStartDate: startIso,
+        rentalEndDate: b.rentalEndDate.toISOString().slice(0, 10),
+        status: b.status,
+        customerName: b.customer?.profile?.fullName ?? b.customer?.email ?? null,
+        daysUntilStart,
+      });
+    }
+
+    return { latestSessionByAsset, sessionByBookingAsset, nextBookingByAsset };
+  }
+
+  private formatSessionContext(session: any, fallbackBooking: any = null) {
+    const booking = session?.booking ?? fallbackBooking;
+    const bookingId = booking?.id ?? null;
+    const rawFindings = Array.isArray(session?.findings) ? session.findings : [];
+    const managerFindings = rawFindings.filter((f: any) => String(f.findingType).startsWith("[Quản lý"));
+    const nonStaffProposals = rawFindings.filter((f: any) => !String(f.findingType).startsWith("[Staff"));
+    const effectiveFindings =
+      managerFindings.length > 0
+        ? managerFindings
+        : nonStaffProposals.length > 0
+          ? nonStaffProposals
+          : rawFindings;
+
+    return {
+      bookingId,
+      bookingCode: bookingId ? bookingId.slice(0, 8).toUpperCase() : null,
+      customerName: booking?.customer?.profile?.fullName ?? booking?.customer?.email ?? null,
+      customerPhone: booking?.customer?.profile?.phone ?? null,
+      rentalStartDate: booking?.rentalStartDate ? booking.rentalStartDate.toISOString().slice(0, 10) : null,
+      rentalEndDate: booking?.rentalEndDate ? booking.rentalEndDate.toISOString().slice(0, 10) : null,
+      inspectionSessionId: session?.id ?? null,
+      inspectorName: session?.inspector?.profile?.fullName ?? session?.inspector?.email ?? null,
+      inspectedAt: session?.completedAt?.toISOString() ?? session?.createdAt?.toISOString() ?? null,
+      inspectionNote: session?.note ?? null,
+      findingsCount: effectiveFindings.length,
+      totalPenalty: this.computeEffectiveSessionPenalty(rawFindings),
+      findings: effectiveFindings.map((f: any) => ({
+        id: f.id,
+        findingType: this.cleanFindingTypeName(String(f.findingType)),
+        severity: f.severity,
+        description: f.description ?? null,
+        penaltyAmount: Number(f.penaltyAmount ?? 0),
+      })),
+      photos: Array.isArray(session?.photos)
+        ? session.photos.map((p: any) => ({
+            id: p.id,
+            imageUrl: p.imageUrl,
+            photoType: p.photoType,
+            note: p.note ?? null,
+          }))
+        : [],
+    };
+  }
+
   // ── Laundry queue ──────────────────────────────────────────────────────────
 
   async findAllLaundry() {
     const tickets = await this.prisma.laundryTicket.findMany({
-      where: { status: { notIn: ["completed", "cannot_repair"] } },
+      where: {
+        status: { notIn: ["completed", "cannot_repair"] },
+        // Chỉ hiển thị phiếu khi tài sản thực sự còn ở trạng thái giặt sấy;
+        // tránh hiện phiếu tồn đọng nếu tài sản đã được đưa về available/rented ở luồng khác.
+        garmentAsset: { status: AssetStatus.laundry },
+      },
       orderBy: { createdAt: "asc" },
       include: {
-        garmentAsset: {
-          select: { assetCode: true, garment: { select: { name: true } } },
+        garmentAsset: { select: this.garmentAssetProcessingInclude() },
+        booking: {
+          select: {
+            id: true,
+            status: true,
+            rentalStartDate: true,
+            rentalEndDate: true,
+            customer: {
+              select: { email: true, profile: { select: { fullName: true, phone: true } } },
+            },
+          },
         },
       },
     });
 
-    return ok(
-      tickets.map((t) => ({
+    const ticketAssetIds = tickets.map((t) => t.garmentAssetId);
+    const directAssets = await this.prisma.garmentAsset.findMany({
+      where: {
+        status: AssetStatus.laundry,
+        ...(ticketAssetIds.length > 0 ? { id: { notIn: ticketAssetIds } } : {}),
+      },
+      orderBy: { updatedAt: "asc" },
+      select: {
+        ...this.garmentAssetProcessingInclude(),
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    const allAssetIds = [...new Set([...ticketAssetIds, ...directAssets.map((a) => a.id)])];
+    const { latestSessionByAsset, sessionByBookingAsset, nextBookingByAsset } =
+      await this.loadAssetProcessingContext(allAssetIds);
+
+    const ticketRows = tickets.map((t) => {
+      const asset = t.garmentAsset as any;
+      const session =
+        (t.bookingId ? sessionByBookingAsset.get(`${t.bookingId}:${t.garmentAssetId}`) : null) ??
+        latestSessionByAsset.get(t.garmentAssetId) ??
+        null;
+      const ctx = this.formatSessionContext(session, t.booking);
+      return {
         id: t.id,
+        ticketId: t.id,
+        hasOpenTicket: true,
         garmentAssetId: t.garmentAssetId,
-        assetCode: t.garmentAsset.assetCode,
-        garmentName: t.garmentAsset.garment.name,
-        bookingId: t.bookingId,
-        bookingCode: null,
+        assetCode: asset.assetCode,
+        garmentName: asset.garment.name,
+        sizeLabel: asset.garment_sizes?.size_label ?? null,
+        categoryName: asset.garment.category?.name ?? null,
+        imageUrl: asset.garment.images?.[0]?.imageUrl ?? null,
+        assetStatus: asset.status ?? AssetStatus.laundry,
+        conditionNote: asset.conditionNote ?? null,
+        purchaseCost: asset.purchaseCost != null ? Number(asset.purchaseCost) : null,
         status: t.status,
         note: t.note,
         createdAt: t.createdAt.toISOString(),
         completedAt: t.completedAt?.toISOString() ?? null,
-      })),
-    );
+        nextBooking: nextBookingByAsset.get(t.garmentAssetId) ?? null,
+        ...ctx,
+        bookingId: t.bookingId ?? ctx.bookingId,
+        bookingCode: (t.bookingId ?? ctx.bookingId)?.slice(0, 8).toUpperCase() ?? null,
+      };
+    });
+
+    const directRows = directAssets.map((asset: any) => {
+      const session = latestSessionByAsset.get(asset.id) ?? null;
+      const ctx = this.formatSessionContext(session, null);
+      return {
+        id: asset.id,
+        ticketId: null,
+        hasOpenTicket: false,
+        garmentAssetId: asset.id,
+        assetCode: asset.assetCode,
+        garmentName: asset.garment.name,
+        sizeLabel: asset.garment_sizes?.size_label ?? null,
+        categoryName: asset.garment.category?.name ?? null,
+        imageUrl: asset.garment.images?.[0]?.imageUrl ?? null,
+        assetStatus: asset.status,
+        conditionNote: asset.conditionNote ?? null,
+        purchaseCost: asset.purchaseCost != null ? Number(asset.purchaseCost) : null,
+        status: "open",
+        note: asset.conditionNote ?? "Chuyển giặt sấy từ kho tài sản",
+        createdAt: (asset.updatedAt ?? asset.createdAt).toISOString(),
+        completedAt: null,
+        nextBooking: nextBookingByAsset.get(asset.id) ?? null,
+        ...ctx,
+      };
+    });
+
+    return ok([...ticketRows, ...directRows]);
   }
 
   async completeLaundry(ticketId: string, dto: CompleteLaundryDto) {
@@ -1629,37 +1896,269 @@ export class InspectionsService {
     });
   }
 
-  // ── Maintenance queue ──────────────────────────────────────────────────────
+  async reportLaundryDamage(assetId: string, dto: ReportLaundryDamageDto) {
+    const targetAssetStatus =
+      dto.targetStatus === "maintenance" ? AssetStatus.maintenance : AssetStatus.damaged;
+    const fallbackNote =
+      dto.targetStatus === "maintenance"
+        ? "Phát hiện cần bảo trì trong quá trình giặt sấy"
+        : "Phát hiện hư hỏng trong quá trình giặt sấy";
+    const resolvedNote = dto.note?.trim() || fallbackNote;
+
+    const result = await this.prisma.runSerializable(async (tx) => {
+      const asset = await tx.garmentAsset.findUnique({ where: { id: assetId } });
+      if (!asset) throw new NotFoundException("Garment asset not found.");
+      if (asset.status !== AssetStatus.laundry) {
+        throw new BadRequestException(
+          `Trang phục không ở trạng thái giặt sấy (hiện tại: ${asset.status}).`,
+        );
+      }
+
+      await tx.laundryTicket.updateMany({
+        where: { garmentAssetId: assetId, status: { in: ACTIVE_MAINTENANCE_STATUSES } },
+        data: {
+          status: MaintenanceStatus.cannot_repair,
+          completedAt: new Date(),
+          note: resolvedNote,
+        },
+      });
+
+      const claimed = await tx.garmentAsset.updateMany({
+        where: { id: assetId, status: AssetStatus.laundry },
+        data: { status: targetAssetStatus, conditionNote: resolvedNote },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException("Trạng thái trang phục đã thay đổi, vui lòng thử lại.");
+      }
+
+      let maintenanceJobId: string | null = null;
+      if (targetAssetStatus === AssetStatus.maintenance) {
+        const job = await tx.maintenanceJob.create({
+          data: {
+            garmentAssetId: assetId,
+            status: MaintenanceStatus.open,
+            note: resolvedNote,
+          },
+        });
+        maintenanceJobId = job.id;
+      }
+
+      return { assetId, status: targetAssetStatus, note: resolvedNote, maintenanceJobId };
+    });
+
+    this.realtime.laundryChanged({ assetId });
+    this.realtime.assetChanged({ id: assetId, assetId, status: targetAssetStatus });
+    if (targetAssetStatus === AssetStatus.maintenance) {
+      this.realtime.maintenanceChanged({ assetId, id: result.maintenanceJobId ?? undefined });
+    }
+
+    return ok(result);
+  }
+
+  // ── Maintenance & Damaged queue ────────────────────────────────────────────
 
   async findAllMaintenance() {
     const jobs = await this.prisma.maintenanceJob.findMany({
-      where: { status: { in: ACTIVE_MAINTENANCE_STATUSES } },
+      where: {
+        status: { in: ACTIVE_MAINTENANCE_STATUSES },
+        // Chỉ hiển thị phiếu bảo trì khi tài sản thực sự còn ở trạng thái maintenance;
+        // tránh hiện phiếu cũ (open/in_progress) của tài sản đã về available/rented.
+        garmentAsset: { status: AssetStatus.maintenance },
+      },
       orderBy: { createdAt: "asc" },
       include: {
-        garmentAsset: {
-          select: { assetCode: true, garment: { select: { name: true } } },
+        garmentAsset: { select: this.garmentAssetProcessingInclude() },
+        inspectionFinding: {
+          select: {
+            id: true,
+            findingType: true,
+            severity: true,
+            description: true,
+            penaltyAmount: true,
+          },
         },
       },
     });
 
-    return ok(
-      jobs.map((j) => ({
+    const jobAssetIds = jobs.map((j) => j.garmentAssetId);
+    const directAssets = await this.prisma.garmentAsset.findMany({
+      where: {
+        status: AssetStatus.maintenance,
+        ...(jobAssetIds.length > 0 ? { id: { notIn: jobAssetIds } } : {}),
+      },
+      orderBy: { updatedAt: "asc" },
+      select: {
+        ...this.garmentAssetProcessingInclude(),
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    const allAssetIds = [...new Set([...jobAssetIds, ...directAssets.map((a) => a.id)])];
+    const { latestSessionByAsset, nextBookingByAsset } =
+      await this.loadAssetProcessingContext(allAssetIds);
+
+    const jobRows = jobs.map((j) => {
+      const asset = j.garmentAsset as any;
+      const session = latestSessionByAsset.get(j.garmentAssetId) ?? null;
+      const ctx = this.formatSessionContext(session, null);
+      const findings =
+        ctx.findings.length > 0
+          ? ctx.findings
+          : j.inspectionFinding
+            ? [
+                {
+                  id: j.inspectionFinding.id,
+                  findingType: this.cleanFindingTypeName(j.inspectionFinding.findingType),
+                  severity: j.inspectionFinding.severity,
+                  description: j.inspectionFinding.description ?? null,
+                  penaltyAmount: Number(j.inspectionFinding.penaltyAmount ?? 0),
+                },
+              ]
+            : [];
+
+      return {
         id: j.id,
+        jobId: j.id,
+        hasOpenJob: true,
         garmentAssetId: j.garmentAssetId,
-        assetCode: j.garmentAsset.assetCode,
-        garmentName: j.garmentAsset.garment.name,
+        assetCode: asset.assetCode,
+        garmentName: asset.garment.name,
+        sizeLabel: asset.garment_sizes?.size_label ?? null,
+        categoryName: asset.garment.category?.name ?? null,
+        imageUrl: asset.garment.images?.[0]?.imageUrl ?? null,
+        assetStatus: asset.status ?? AssetStatus.maintenance,
+        conditionNote: asset.conditionNote ?? null,
+        purchaseCost: asset.purchaseCost != null ? Number(asset.purchaseCost) : null,
         status: j.status,
         note: j.note,
         createdAt: j.createdAt.toISOString(),
         completedAt: j.completedAt?.toISOString() ?? null,
-      })),
+        nextBooking: nextBookingByAsset.get(j.garmentAssetId) ?? null,
+        ...ctx,
+        findings,
+      };
+    });
+
+    const directRows = directAssets.map((asset: any) => {
+      const session = latestSessionByAsset.get(asset.id) ?? null;
+      const ctx = this.formatSessionContext(session, null);
+      return {
+        id: asset.id,
+        jobId: null,
+        hasOpenJob: false,
+        garmentAssetId: asset.id,
+        assetCode: asset.assetCode,
+        garmentName: asset.garment.name,
+        sizeLabel: asset.garment_sizes?.size_label ?? null,
+        categoryName: asset.garment.category?.name ?? null,
+        imageUrl: asset.garment.images?.[0]?.imageUrl ?? null,
+        assetStatus: asset.status,
+        conditionNote: asset.conditionNote ?? null,
+        purchaseCost: asset.purchaseCost != null ? Number(asset.purchaseCost) : null,
+        status: MaintenanceStatus.open,
+        note: asset.conditionNote ?? "Chuyển bảo trì từ kho tài sản",
+        createdAt: (asset.updatedAt ?? asset.createdAt).toISOString(),
+        completedAt: null,
+        nextBooking: nextBookingByAsset.get(asset.id) ?? null,
+        ...ctx,
+      };
+    });
+
+    return ok([...jobRows, ...directRows]);
+  }
+
+  async findDamagedAssets() {
+    const assets = await this.prisma.garmentAsset.findMany({
+      where: {
+        status: { in: [AssetStatus.damaged, AssetStatus.lost] },
+      },
+      orderBy: { updatedAt: "asc" },
+      select: {
+        ...this.garmentAssetProcessingInclude(),
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+
+    const assetIds = assets.map((a) => a.id);
+    const { latestSessionByAsset, nextBookingByAsset } =
+      await this.loadAssetProcessingContext(assetIds);
+
+    return ok(
+      assets.map((asset: any) => {
+        const session = latestSessionByAsset.get(asset.id) ?? null;
+        const ctx = this.formatSessionContext(session, null);
+        return {
+          id: asset.id,
+          garmentAssetId: asset.id,
+          assetCode: asset.assetCode,
+          garmentName: asset.garment.name,
+          sizeLabel: asset.garment_sizes?.size_label ?? null,
+          categoryName: asset.garment.category?.name ?? null,
+          imageUrl: asset.garment.images?.[0]?.imageUrl ?? null,
+          status: asset.status,
+          conditionNote: asset.conditionNote ?? null,
+          purchaseCost: asset.purchaseCost != null ? Number(asset.purchaseCost) : null,
+          createdAt: asset.createdAt.toISOString(),
+          updatedAt: asset.updatedAt.toISOString(),
+          nextBooking: nextBookingByAsset.get(asset.id) ?? null,
+          ...ctx,
+        };
+      }),
     );
+  }
+
+  async sendAssetToMaintenance(assetId: string, dto: SendToMaintenanceDto) {
+    const result = await this.prisma.runSerializable(async (tx) => {
+      const asset = await tx.garmentAsset.findUnique({ where: { id: assetId } });
+      if (!asset) throw new NotFoundException("Garment asset not found.");
+      if (asset.status !== AssetStatus.damaged) {
+        throw new BadRequestException(
+          `Chỉ chuyển bảo trì từ trạng thái hư hỏng (hiện tại: ${asset.status}).`,
+        );
+      }
+
+      const note = dto.note?.trim() || asset.conditionNote || "Chuyển bảo trì từ danh sách hư hỏng";
+      const claimed = await tx.garmentAsset.updateMany({
+        where: { id: assetId, status: AssetStatus.damaged },
+        data: { status: AssetStatus.maintenance, conditionNote: note },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException("Trạng thái tài sản đã thay đổi, vui lòng tải lại.");
+      }
+
+      // Đóng các phiếu bảo trì tồn đọng cũ (nếu có) trước khi mở phiếu mới
+      await tx.maintenanceJob.updateMany({
+        where: { garmentAssetId: assetId, status: { in: ACTIVE_MAINTENANCE_STATUSES } },
+        data: { status: MaintenanceStatus.cannot_repair, completedAt: new Date() },
+      });
+
+      const job = await tx.maintenanceJob.create({
+        data: {
+          garmentAssetId: assetId,
+          status: MaintenanceStatus.open,
+          note,
+        },
+      });
+
+      return { jobId: job.id, assetId, status: AssetStatus.maintenance, note };
+    });
+
+    this.realtime.maintenanceChanged({ id: result.jobId, assetId });
+    this.realtime.assetChanged({ id: assetId, assetId, status: AssetStatus.maintenance });
+
+    return ok(result);
   }
 
   async completeMaintenance(jobId: string, dto: CompleteMaintenanceDto) {
     const targetStatus = dto.status as MaintenanceStatus;
-    if (targetStatus !== MaintenanceStatus.completed && targetStatus !== MaintenanceStatus.cannot_repair) {
-      throw new BadRequestException("Maintenance can only be completed or marked cannot_repair.");
+    if (
+      targetStatus !== MaintenanceStatus.in_progress &&
+      targetStatus !== MaintenanceStatus.completed &&
+      targetStatus !== MaintenanceStatus.cannot_repair
+    ) {
+      throw new BadRequestException("Maintenance can only transition to in_progress, completed, or cannot_repair.");
     }
 
     const updated = await this.prisma.runSerializable(async (tx) => {
@@ -1667,6 +2166,21 @@ export class InspectionsService {
       if (!job) throw new NotFoundException("Maintenance job not found.");
       if (!ACTIVE_MAINTENANCE_STATUSES.includes(job.status)) {
         throw new BadRequestException("Maintenance job already completed.");
+      }
+
+      if (targetStatus === MaintenanceStatus.in_progress) {
+        if (job.status !== MaintenanceStatus.open) {
+          throw new BadRequestException("Chỉ có thể bắt đầu sửa các phiếu đang chờ xử lý.");
+        }
+        const claimed = await tx.maintenanceJob.updateMany({
+          where: { id: jobId, status: MaintenanceStatus.open },
+          data: {
+            status: MaintenanceStatus.in_progress,
+            ...(dto.note ? { note: dto.note } : {}),
+          },
+        });
+        if (claimed.count !== 1) throw new ConflictException("Maintenance job was already processed.");
+        return tx.maintenanceJob.findUniqueOrThrow({ where: { id: jobId } });
       }
 
       const claimedJob = await tx.maintenanceJob.updateMany({
@@ -1686,7 +2200,11 @@ export class InspectionsService {
         where: { id: job.garmentAssetId, status: AssetStatus.maintenance },
         data: {
           status: nextAssetStatus,
-          ...(nextAssetStatus === AssetStatus.available ? { conditionNote: null } : {}),
+          ...(nextAssetStatus === AssetStatus.available
+            ? { conditionNote: null }
+            : dto.note
+              ? { conditionNote: dto.note }
+              : {}),
         },
       });
       if (claimedAsset.count !== 1) {
@@ -1701,11 +2219,13 @@ export class InspectionsService {
       assetId: updated.garmentAssetId,
       status: updated.status,
     });
-    this.realtime.assetChanged({
-      id: updated.garmentAssetId,
-      assetId: updated.garmentAssetId,
-      status: targetStatus === MaintenanceStatus.completed ? AssetStatus.available : AssetStatus.damaged,
-    });
+    if (targetStatus !== MaintenanceStatus.in_progress) {
+      this.realtime.assetChanged({
+        id: updated.garmentAssetId,
+        assetId: updated.garmentAssetId,
+        status: targetStatus === MaintenanceStatus.completed ? AssetStatus.available : AssetStatus.damaged,
+      });
+    }
 
     return ok({
       id: updated.id,

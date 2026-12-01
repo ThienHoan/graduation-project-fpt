@@ -537,7 +537,7 @@ export function DeliveryTracker({ data }: { data: DeliveryTrackData }) {
           </span>
         </div>
         <div className="flex items-center gap-2 text-stone-400">
-          <span>Mã đơn: #{data.bookingId.slice(0, 8).toUpperCase()}</span>
+          <span>Mã đơn: {data.bookingId.slice(0, 8).toUpperCase()}</span>
         </div>
       </div>
     </div>

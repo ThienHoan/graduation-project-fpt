@@ -1125,7 +1125,7 @@ export default function BookingIncidentsPage() {
     );
   }
 
-  const bookingCode = `#${data.booking.id.slice(0, 8).toUpperCase()}`;
+  const bookingCode = `${data.booking.id.slice(0, 8).toUpperCase()}`;
   const noIncidents = data.incidents.length === 0;
   const bookingStatus = STATUS_LABELS[data.booking.status];
   const refundEstimate = Math.max(0, data.booking.refundEstimate ?? 0);
