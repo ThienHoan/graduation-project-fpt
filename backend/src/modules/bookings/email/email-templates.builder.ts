@@ -58,7 +58,7 @@ export class EmailTemplateBuilder {
     const pickupDate = formatDateDisplay(data.pickupDate);
     const ctaUrl = sanitizeUrl(data.ctaUrl, DEFAULT_CUSTOMER_DASHBOARD_URL);
 
-    const subject = `[Nhắc lịch] Ngày mai là ngày nhận cổ phục đơn #${bookingCode}`;
+    const subject = `[Nhắc lịch] Ngày mai là ngày nhận cổ phục đơn ${bookingCode}`;
     const title = `Nhắc Lịch Nhận Cổ Phục Ngày Mai`;
 
     const instructions = data.careInstructions && data.careInstructions.length > 0
@@ -94,11 +94,11 @@ export class EmailTemplateBuilder {
     const bodyHtml = `
       <p style="margin: 0 0 16px;">Kính gửi <strong>${escapeHtml(customer)}</strong>,</p>
       <p style="margin: 0 0 16px;">
-        Hệ thống <strong>${BRAND_NAME}</strong> xin trân trọng thông báo: Kỳ thuê trang phục cổ phục theo đơn hàng <strong>#${escapeHtml(bookingCode)}</strong> của Quý khách sẽ bắt đầu vào ngày mai (<strong>${escapeHtml(pickupDate)}</strong>).
+        Hệ thống <strong>${BRAND_NAME}</strong> xin trân trọng thông báo: Kỳ thuê trang phục cổ phục theo đơn hàng <strong>${escapeHtml(bookingCode)}</strong> của Quý khách sẽ bắt đầu vào ngày mai (<strong>${escapeHtml(pickupDate)}</strong>).
       </p>
 
       ${renderInfoCard("THÔNG TIN ĐƠN THUÊ", [
-        { label: "Mã đơn hàng", value: `#${bookingCode}`, highlight: true },
+        { label: "Mã đơn hàng", value: `${bookingCode}`, highlight: true },
         { label: "Trang phục", value: garment },
         { label: "Ngày bắt đầu thuê", value: pickupDate },
         { label: "Hình thức nhận", value: isDelivery ? "Giao tận nơi (Shipper)" : "Nhận tại Showroom" },
@@ -121,13 +121,13 @@ export class EmailTemplateBuilder {
 
     const text = wrapPlainText({
       title,
-      bodyText: `Kính gửi ${customer},\n\nĐơn thuê #${bookingCode} (${garment}) của Quý khách bắt đầu vào ngày mai (${pickupDate}).\n\nHình thức nhận: ${isDelivery ? "Giao tận nơi" : "Nhận tại Showroom"}.\n\nLƯU Ý BẢO QUẢN:\n${instructions.map((i) => `- ${i}`).join("\n")}\n\nXem đơn hàng tại: ${ctaUrl}`,
+      bodyText: `Kính gửi ${customer},\n\nĐơn thuê ${bookingCode} (${garment}) của Quý khách bắt đầu vào ngày mai (${pickupDate}).\n\nHình thức nhận: ${isDelivery ? "Giao tận nơi" : "Nhận tại Showroom"}.\n\nLƯU Ý BẢO QUẢN:\n${instructions.map((i) => `- ${i}`).join("\n")}\n\nXem đơn hàng tại: ${ctaUrl}`,
       storeInfo: data.storeInfo,
     });
 
     const html = wrapBaseEmailHtml({
       title,
-      preheader: `Nhắc lịch: Ngày mai (${pickupDate}) bắt đầu nhận đơn thuê cổ phục #${bookingCode}`,
+      preheader: `Nhắc lịch: Ngày mai (${pickupDate}) bắt đầu nhận đơn thuê cổ phục ${bookingCode}`,
       bodyHtml,
       storeInfo: data.storeInfo,
     });
@@ -157,8 +157,8 @@ export class EmailTemplateBuilder {
     const businessHours = data.storeInfo?.businessHours || "08:00 - 20:00";
 
     const subject = isBeforeClose
-      ? `[Cảnh báo 17h00] Sắp đến giờ đóng cửa - Hạn trả cổ phục đơn #${bookingCode}`
-      : `[Nhắc hẹn] Hôm nay là hạn trả cổ phục đơn #${bookingCode}`;
+      ? `[Cảnh báo 17h00] Sắp đến giờ đóng cửa - Hạn trả cổ phục đơn ${bookingCode}`
+      : `[Nhắc hẹn] Hôm nay là hạn trả cổ phục đơn ${bookingCode}`;
 
     const title = isBeforeClose
       ? `Cảnh Báo Giờ Đóng Cửa - Hoàn Trả Cổ Phục`
@@ -171,7 +171,7 @@ export class EmailTemplateBuilder {
         timingWarningHtml = renderNoticeBox(
           "warning",
           "NHẮC NHỞ CHIỀU - ĐƠN GIAO NHẬN TẬN NƠI",
-          `Kỳ thuê đơn <strong>#${escapeHtml(bookingCode)}</strong> kết thúc hôm nay. Quý khách vui lòng kiểm tra và đóng gói toàn bộ trang phục, phụ kiện sẵn sàng để đơn vị vận chuyển đến nhận lại.`,
+          `Kỳ thuê đơn <strong>${escapeHtml(bookingCode)}</strong> kết thúc hôm nay. Quý khách vui lòng kiểm tra và đóng gói toàn bộ trang phục, phụ kiện sẵn sàng để đơn vị vận chuyển đến nhận lại.`,
         );
       } else {
         const closing = this.parseClosingTime(businessHours);
@@ -235,13 +235,13 @@ export class EmailTemplateBuilder {
     const bodyHtml = `
       <p style="margin: 0 0 16px;">Kính gửi <strong>${escapeHtml(customer)}</strong>,</p>
       <p style="margin: 0 0 16px;">
-        Hôm nay (<strong>${escapeHtml(rentalEndDate)}</strong>) là ngày kết thúc kỳ thuê cổ phục theo đơn hàng <strong>#${escapeHtml(bookingCode)}</strong> (${escapeHtml(garment)}).
+        Hôm nay (<strong>${escapeHtml(rentalEndDate)}</strong>) là ngày kết thúc kỳ thuê cổ phục theo đơn hàng <strong>${escapeHtml(bookingCode)}</strong> (${escapeHtml(garment)}).
       </p>
 
       ${timingWarningHtml}
 
       ${renderInfoCard("THÔNG TIN HOÀN TRẢ ĐỒ", [
-        { label: "Mã đơn hàng", value: `#${bookingCode}`, highlight: true },
+        { label: "Mã đơn hàng", value: `${bookingCode}`, highlight: true },
         { label: "Trang phục", value: garment },
         { label: "Hạn trả đồ", value: `Hôm nay, ${rentalEndDate}` },
         { label: "Hình thức trả", value: isDelivery ? "Shipper lấy tận nơi" : "Trả tại Showroom" },
@@ -267,15 +267,15 @@ export class EmailTemplateBuilder {
 
     const text = wrapPlainText({
       title,
-      bodyText: `Kính gửi ${customer},\n\nHôm nay (${rentalEndDate}) là hạn hoàn trả cổ phục đơn #${bookingCode} (${garment}).\n\nQuy định trễ hạn: Sau 00h00 hệ thống tự động tính phí quá hạn ${overdueFeeStr}/ngày.\n\nQuý khách có thể gia hạn thuê trực tuyến tại: ${ctaUrl}`,
+      bodyText: `Kính gửi ${customer},\n\nHôm nay (${rentalEndDate}) là hạn hoàn trả cổ phục đơn ${bookingCode} (${garment}).\n\nQuy định trễ hạn: Sau 00h00 hệ thống tự động tính phí quá hạn ${overdueFeeStr}/ngày.\n\nQuý khách có thể gia hạn thuê trực tuyến tại: ${ctaUrl}`,
       storeInfo: data.storeInfo,
     });
 
     const html = wrapBaseEmailHtml({
       title,
       preheader: isBeforeClose
-        ? `Cảnh báo 17h00: Hạn hoàn trả đơn thuê #${bookingCode} hôm nay (${rentalEndDate})`
-        : `Hôm nay (${rentalEndDate}) là hạn trả đơn thuê cổ phục #${bookingCode}`,
+        ? `Cảnh báo 17h00: Hạn hoàn trả đơn thuê ${bookingCode} hôm nay (${rentalEndDate})`
+        : `Hôm nay (${rentalEndDate}) là hạn trả đơn thuê cổ phục ${bookingCode}`,
       bodyHtml,
       storeInfo: data.storeInfo,
     });
@@ -309,17 +309,17 @@ export class EmailTemplateBuilder {
     const feeStr = formatVndCurrency(data.extensionFee);
     const ctaUrl = sanitizeUrl(data.ctaUrl, DEFAULT_CUSTOMER_DASHBOARD_URL);
 
-    const subject = `[Xác nhận] Gia hạn thuê cổ phục thành công đơn #${bookingCode}`;
+    const subject = `[Xác nhận] Gia hạn thuê cổ phục thành công đơn ${bookingCode}`;
     const title = `Xác Nhận Gia Hạn Thuê Cổ Phục Thành Công`;
 
     const bodyHtml = `
       <p style="margin: 0 0 16px;">Kính gửi <strong>${escapeHtml(customer)}</strong>,</p>
       <p style="margin: 0 0 16px;">
-        Hệ thống <strong>${BRAND_NAME}</strong> xin trân trọng xác nhận: Yêu cầu gia hạn kỳ thuê cho đơn hàng <strong>#${escapeHtml(bookingCode)}</strong> đã được thanh toán và cập nhật thành công!
+        Hệ thống <strong>${BRAND_NAME}</strong> xin trân trọng xác nhận: Yêu cầu gia hạn kỳ thuê cho đơn hàng <strong>${escapeHtml(bookingCode)}</strong> đã được thanh toán và cập nhật thành công!
       </p>
 
       ${renderInfoCard("CHI TIẾT GIA HẠN KỲ THUÊ", [
-        { label: "Mã đơn hàng", value: `#${bookingCode}` },
+        { label: "Mã đơn hàng", value: `${bookingCode}` },
         { label: "Trang phục", value: garment },
         { label: "Ngày trả ban đầu", value: originalEnd },
         { label: "Hạn trả mới chính thức", value: newEnd, highlight: true },
@@ -343,13 +343,13 @@ export class EmailTemplateBuilder {
 
     const text = wrapPlainText({
       title,
-      bodyText: `Kính gửi ${customer},\n\nGia hạn thuê đơn #${bookingCode} (${garment}) đã thanh toán thành công!\n\n- Ngày trả ban đầu: ${originalEnd}\n- Hạn trả mới chính thức: ${newEnd} (+${data.extensionDays} ngày)\n- Phí gia hạn: ${feeStr} (Đã thanh toán)\n\nXem thông tin tại: ${ctaUrl}`,
+      bodyText: `Kính gửi ${customer},\n\nGia hạn thuê đơn ${bookingCode} (${garment}) đã thanh toán thành công!\n\n- Ngày trả ban đầu: ${originalEnd}\n- Hạn trả mới chính thức: ${newEnd} (+${data.extensionDays} ngày)\n- Phí gia hạn: ${feeStr} (Đã thanh toán)\n\nXem thông tin tại: ${ctaUrl}`,
       storeInfo: data.storeInfo,
     });
 
     const html = wrapBaseEmailHtml({
       title,
-      preheader: `Xác nhận: Đơn #${bookingCode} đã được gia hạn thành công đến ngày ${newEnd}`,
+      preheader: `Xác nhận: Đơn ${bookingCode} đã được gia hạn thành công đến ngày ${newEnd}`,
       bodyHtml,
       storeInfo: data.storeInfo,
     });
@@ -378,8 +378,8 @@ export class EmailTemplateBuilder {
     const isProgramActive = Boolean(data.programEnabled) && Boolean(data.voucherCode?.trim());
 
     const subject = isProgramActive
-      ? `[Tặng Voucher Tri Ân] Cảm ơn Quý khách đã hoàn tất đơn #${bookingCode}`
-      : `[Tri ân] Cảm ơn Quý khách đã hoàn tất kỳ thuê đơn #${bookingCode}`;
+      ? `[Tặng Voucher Tri Ân] Cảm ơn Quý khách đã hoàn tất đơn ${bookingCode}`
+      : `[Tri ân] Cảm ơn Quý khách đã hoàn tất kỳ thuê đơn ${bookingCode}`;
 
     const title = isProgramActive
       ? `Món Quà Tri Ân Dành Riêng Cho Quý Khách`
@@ -425,7 +425,7 @@ export class EmailTemplateBuilder {
     const bodyHtml = `
       <p style="margin: 0 0 16px;">Kính gửi <strong>${escapeHtml(customer)}</strong>,</p>
       <p style="margin: 0 0 16px;">
-        Đơn thuê cổ phục <strong>#${escapeHtml(bookingCode)}</strong> (${escapeHtml(garment)}) của Quý khách đã được hoàn tất thủ tục bàn giao và nghiệm thu thành công.
+        Đơn thuê cổ phục <strong>${escapeHtml(bookingCode)}</strong> (${escapeHtml(garment)}) của Quý khách đã được hoàn tất thủ tục bàn giao và nghiệm thu thành công.
       </p>
       <p style="margin: 0 0 16px;">
         Đội ngũ <strong>${BRAND_NAME}</strong> xin chân thành cảm ơn Quý khách đã tin tưởng lựa chọn chúng tôi để đồng hành trong những khoảnh khắc văn hoá ý nghĩa. Niềm vinh hạnh của chúng tôi là được cùng Quý khách tôn vinh nét đẹp y phục truyền thống Việt Nam.
@@ -434,7 +434,7 @@ export class EmailTemplateBuilder {
       ${voucherSectionHtml}
 
       ${renderInfoCard("THÔNG TIN ĐƠN HOÀN TẤT", [
-        { label: "Mã đơn hàng", value: `#${bookingCode}` },
+        { label: "Mã đơn hàng", value: `${bookingCode}` },
         { label: "Trang phục đã thuê", value: garment },
         { label: "Trạng thái", value: "Đã hoàn tất nghiệm thu & nhận đồ" },
       ])}
@@ -452,14 +452,14 @@ export class EmailTemplateBuilder {
     const text = wrapPlainText({
       title,
       bodyText: isProgramActive
-        ? `Kính gửi ${customer},\n\nCảm ơn Quý khách đã hoàn tất đơn thuê #${bookingCode} (${garment})!\n\nMÓN QUÀ TRI ÂN:\nMã voucher: ${data.voucherCode}\nƯu đãi: ${data.discountValue}${data.discountType === "percentage" ? "%" : "đ"}\n\nĐặt thuê lần tiếp theo tại: ${ctaUrl}`
-        : `Kính gửi ${customer},\n\nCảm ơn Quý khách đã hoàn tất đơn thuê #${bookingCode} (${garment}) tại ${BRAND_NAME}!\n\nKhám phá bộ sưu tập mới tại: ${ctaUrl}`,
+        ? `Kính gửi ${customer},\n\nCảm ơn Quý khách đã hoàn tất đơn thuê ${bookingCode} (${garment})!\n\nMÓN QUÀ TRI ÂN:\nMã voucher: ${data.voucherCode}\nƯu đãi: ${data.discountValue}${data.discountType === "percentage" ? "%" : "đ"}\n\nĐặt thuê lần tiếp theo tại: ${ctaUrl}`
+        : `Kính gửi ${customer},\n\nCảm ơn Quý khách đã hoàn tất đơn thuê ${bookingCode} (${garment}) tại ${BRAND_NAME}!\n\nKhám phá bộ sưu tập mới tại: ${ctaUrl}`,
       storeInfo: data.storeInfo,
     });
 
     const html = wrapBaseEmailHtml({
       title,
-      preheader: `Lời tri ân chân thành từ ${BRAND_NAME} cho đơn hàng #${bookingCode}`,
+      preheader: `Lời tri ân chân thành từ ${BRAND_NAME} cho đơn hàng ${bookingCode}`,
       bodyHtml,
       storeInfo: data.storeInfo,
     });
@@ -482,13 +482,13 @@ export class EmailTemplateBuilder {
     const bookingCode = data.bookingCode?.trim() || "N/A";
     const ctaUrl = sanitizeUrl(data.ctaUrl, DEFAULT_CUSTOMER_DASHBOARD_URL);
 
-    const subject = `[Mời đánh giá] Cảm nhận của Quý khách về bộ cổ phục đơn #${bookingCode}?`;
+    const subject = `[Mời đánh giá] Cảm nhận của Quý khách về bộ cổ phục đơn ${bookingCode}?`;
     const title = `Mời Đánh Giá Trải Nghiệm Cổ Phục Hoàng Thành`;
 
     const bodyHtml = `
       <p style="margin: 0 0 16px;">Kính gửi <strong>${escapeHtml(customer)}</strong>,</p>
       <p style="margin: 0 0 16px;">
-        Vừa qua, Quý khách đã hoàn tất kỳ thuê bộ trang phục <strong>${escapeHtml(garment)}</strong> (đơn hàng <strong>#${escapeHtml(bookingCode)}</strong>).
+        Vừa qua, Quý khách đã hoàn tất kỳ thuê bộ trang phục <strong>${escapeHtml(garment)}</strong> (đơn hàng <strong>${escapeHtml(bookingCode)}</strong>).
       </p>
       <p style="margin: 0 0 16px;">
         Chúng tôi rất mong muốn được lắng nghe cảm nhận thực tế của Quý khách về chất lượng vải, độ vừa vặn của size áo cũng như thái độ phục vụ của nhân viên tại showroom.
@@ -512,7 +512,7 @@ export class EmailTemplateBuilder {
       </table>
 
       ${renderInfoCard("THÔNG TIN ĐƠN ĐÁNH GIÁ", [
-        { label: "Mã đơn hàng", value: `#${bookingCode}` },
+        { label: "Mã đơn hàng", value: `${bookingCode}` },
         { label: "Trang phục", value: garment },
       ])}
 
@@ -525,13 +525,13 @@ export class EmailTemplateBuilder {
 
     const text = wrapPlainText({
       title,
-      bodyText: `Kính gửi ${customer},\n\nCảm ơn Quý khách đã trải nghiệm ${garment} (đơn #${bookingCode}).\n\nQuý khách vui lòng dành 1 phút để gửi phản hồi đánh giá giúp chúng tôi hoàn thiện hơn tại:\n${ctaUrl}`,
+      bodyText: `Kính gửi ${customer},\n\nCảm ơn Quý khách đã trải nghiệm ${garment} (đơn ${bookingCode}).\n\nQuý khách vui lòng dành 1 phút để gửi phản hồi đánh giá giúp chúng tôi hoàn thiện hơn tại:\n${ctaUrl}`,
       storeInfo: data.storeInfo,
     });
 
     const html = wrapBaseEmailHtml({
       title,
-      preheader: `Mời đánh giá trải nghiệm đơn thuê cổ phục #${bookingCode} (${garment})`,
+      preheader: `Mời đánh giá trải nghiệm đơn thuê cổ phục ${bookingCode} (${garment})`,
       bodyHtml,
       storeInfo: data.storeInfo,
     });

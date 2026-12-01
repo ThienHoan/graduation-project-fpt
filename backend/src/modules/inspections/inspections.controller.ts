@@ -8,8 +8,8 @@ import { CreateInspectionDto } from "./dto/create-inspection.dto";
 import { CreateFindingDto } from "./dto/create-finding.dto";
 import { CreatePhotoDto } from "./dto/create-photo.dto";
 import { CompleteInspectionDto } from "./dto/complete-inspection.dto";
-import { CompleteLaundryDto } from "./dto/laundry.dto";
-import { CompleteMaintenanceDto } from "./dto/maintenance.dto";
+import { CompleteLaundryDto, ReportLaundryDamageDto } from "./dto/laundry.dto";
+import { CompleteMaintenanceDto, SendToMaintenanceDto } from "./dto/maintenance.dto";
 import { OverridePenaltyDto } from "./dto/override-penalty.dto";
 import { UpdateDamageFeeTableDto } from "./dto/update-damage-fee-table.dto";
 import { InspectionsService } from "./inspections.service";
@@ -91,12 +91,34 @@ export class InspectionsController {
     return this.inspectionsService.findAllMaintenance();
   }
 
+  @Get("damaged-assets")
+  findDamagedAssets() {
+    return this.inspectionsService.findDamagedAssets();
+  }
+
   @Patch("maintenance/:jobId/complete")
   completeMaintenance(
     @Param("jobId", ParseUUIDPipe) jobId: string,
     @Body() body: CompleteMaintenanceDto,
   ) {
     return this.inspectionsService.completeMaintenance(jobId, body);
+  }
+
+  @Patch("assets/:assetId/report-damage")
+  reportLaundryDamage(
+    @Param("assetId", ParseUUIDPipe) assetId: string,
+    @Body() body: ReportLaundryDamageDto,
+  ) {
+    return this.inspectionsService.reportLaundryDamage(assetId, body);
+  }
+
+  @Post("assets/:assetId/send-to-maintenance")
+  @Roles("manager_owner", "admin")
+  sendAssetToMaintenance(
+    @Param("assetId", ParseUUIDPipe) assetId: string,
+    @Body() body: SendToMaintenanceDto,
+  ) {
+    return this.inspectionsService.sendAssetToMaintenance(assetId, body);
   }
 
   // ── Manager: Duyệt / Từ chối phạt (phạt > 30% cọc) ─────────────────────

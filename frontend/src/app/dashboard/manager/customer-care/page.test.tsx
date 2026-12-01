@@ -161,7 +161,7 @@ describe("CustomerCarePage & Client", () => {
       success: true,
       data: {
         templateKey: "booking.pickup_reminder",
-        subject: "[Nhắc lịch] Ngày mai là ngày nhận cổ phục đơn #CP-9901",
+        subject: "[Nhắc lịch] Ngày mai là ngày nhận cổ phục đơn CP-9901",
         title: "Nhắc Lịch Nhận Cổ Phục",
         html: "<html><body><p>Preview HTML Content</p></body></html>",
         text: "Preview Plain Text Content",
@@ -358,7 +358,7 @@ describe("CustomerCarePage & Client", () => {
     render(<CustomerCarePage />);
 
     await waitFor(() => {
-      expect(screen.getByText("#CP-9901")).toBeDefined();
+      expect(screen.getByText("CP-9901")).toBeDefined();
       expect(screen.getByText("Nguyễn Thị Hoa")).toBeDefined();
       expect(screen.getByText("Nhật Bình Hoàng Gia")).toBeDefined();
       expect(screen.getByText("Lịch nhận đồ vào ngày mai (09h)")).toBeDefined();
@@ -402,7 +402,7 @@ describe("CustomerCarePage & Client", () => {
     fireEvent.click(previewTabBtn);
 
     await waitFor(() => {
-      expect(screen.getByText("[Nhắc lịch] Ngày mai là ngày nhận cổ phục đơn #CP-9901")).toBeDefined();
+      expect(screen.getByText("[Nhắc lịch] Ngày mai là ngày nhận cổ phục đơn CP-9901")).toBeDefined();
       expect(screen.getByTitle("Email Preview Sandboxed Frame")).toBeDefined();
     });
 
@@ -424,8 +424,8 @@ describe("CustomerCarePage & Client", () => {
     await waitFor(() => {
       expect(screen.getByText("Bảo vệ tính trung thực:")).toBeDefined();
       expect(screen.getByText("Đã tiếp nhận (Accepted)")).toBeDefined();
-      expect(screen.getByText("#CP-9901")).toBeDefined();
-      expect(screen.getByText("#CP-9902")).toBeDefined();
+      expect(screen.getByText("CP-9901")).toBeDefined();
+      expect(screen.getByText("CP-9902")).toBeDefined();
       expect(screen.getByText("Connection timeout")).toBeDefined();
       expect(screen.getByRole("button", { name: /Gửi lại/i })).toBeDefined();
     });
@@ -442,7 +442,7 @@ describe("CustomerCarePage & Client", () => {
       expect(screen.getByText("Gia hạn thành công")).toBeDefined();
       expect(screen.getByText("62.5%")).toBeDefined();
       expect(screen.getByText("1.500.000 ₫")).toBeDefined();
-      expect(screen.getByText("#CP-8801")).toBeDefined();
+      expect(screen.getByText("CP-8801")).toBeDefined();
       expect(screen.getByText("Áo Tấc Thêu Hoa Mai")).toBeDefined();
       expect(screen.getByText("+2 ngày")).toBeDefined();
       expect(screen.getByText("400.000 ₫")).toBeDefined();

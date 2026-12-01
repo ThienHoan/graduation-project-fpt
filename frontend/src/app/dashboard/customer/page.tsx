@@ -784,7 +784,7 @@ export default function CustomerDashboardPage() {
                   href={`/booking/incidents/${bookingId}`}
                   className="inline-flex items-center justify-center gap-2 rounded-full bg-amber-600 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-amber-700"
                 >
-                  Xử lý đơn #{bookingId.slice(0, 8).toUpperCase()}
+                  Xử lý đơn {bookingId.slice(0, 8).toUpperCase()}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               ))}
@@ -968,7 +968,7 @@ export default function CustomerDashboardPage() {
                         >
                           {idx + 1}
                         </span>
-                        <span className="font-mono text-[11px] text-stone-700">#{b.id.slice(0, 8).toUpperCase()}</span>
+                        <span className="font-mono text-[11px] text-stone-700">{b.id.slice(0, 8).toUpperCase()}</span>
                         <span className="max-w-[140px] sm:max-w-[180px] truncate text-stone-900">{name}</span>
                         <span className={statusBadgeClass(st.color)}>{st.label}</span>
                       </button>
@@ -1316,7 +1316,7 @@ export default function CustomerDashboardPage() {
                       <AlertTriangle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
                       <div>
                         <p className="font-bold">
-                          Đơn #{b.id.slice(0, 8).toUpperCase()} đã quá hạn trả {b.overdueDays} ngày
+                          Đơn {b.id.slice(0, 8).toUpperCase()} đã quá hạn trả {b.overdueDays} ngày
                         </p>
                         <p className="mt-0.5 text-red-800">
                           Hạn trả gốc: {formatDate(b.rentalEndDate)} · Phí quá hạn hiện tại: <strong className="font-sans tabular-nums">{formatVND(b.overdueAmount ?? 0)}</strong> ({(b.overdueFeePerDay ?? 0).toLocaleString("vi-VN")}đ/ngày).
@@ -1453,7 +1453,7 @@ export default function CustomerDashboardPage() {
                                     </div>
                                     <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-stone-400">
                                       <span className="font-mono text-[10px] font-semibold text-stone-500 bg-sand/35 px-1.5 py-0.2 rounded border border-sand/60">
-                                        #{b.id.slice(0, 8).toUpperCase()}
+                                        {b.id.slice(0, 8).toUpperCase()}
                                       </span>
                                       {b.items.length > 1 && (
                                         <span className="rounded-full bg-sand/60 px-1.5 text-[9px] font-medium text-stone-600">
@@ -1556,7 +1556,7 @@ export default function CustomerDashboardPage() {
                               </div>
                               <p className="text-[11px] text-stone-400 font-sans tabular-nums mt-0.5">
                                 <span className="font-mono text-[10px] text-stone-500 bg-sand/35 px-1 py-0.2 rounded border border-sand/60 mr-1.5">
-                                  #{b.id.slice(0, 8).toUpperCase()}
+                                  {b.id.slice(0, 8).toUpperCase()}
                                 </span>
                                 {formatDate(b.rentalStartDate)} – {formatDate(b.rentalEndDate)}
                               </p>
@@ -1803,7 +1803,7 @@ export default function CustomerDashboardPage() {
                     Hướng dẫn hoàn trả đơn quá hạn
                   </h3>
                   <p className="text-xs text-stone-500">
-                    Đơn #{returnGuideBooking.id.slice(0, 8).toUpperCase()} · Quá hạn trả {returnGuideBooking.overdueDays} ngày
+                    Đơn {returnGuideBooking.id.slice(0, 8).toUpperCase()} · Quá hạn trả {returnGuideBooking.overdueDays} ngày
                   </p>
                 </div>
               </div>
@@ -1867,7 +1867,7 @@ export default function CustomerDashboardPage() {
                 <div className="rounded-xl border border-sand bg-mist/30 p-3.5 space-y-1.5">
                   <p className="font-semibold text-ink">Cách 2: Gửi chuyển phát hoặc gọi shipper</p>
                   <p className="text-stone-600">
-                    Đóng gói trang phục kèm đầy đủ phụ kiện (nếu có). Ghi rõ ngoài gói hàng: <strong className="text-ink">#{returnGuideBooking.id.slice(0, 8).toUpperCase()} - SĐT của bạn</strong>.
+                    Đóng gói trang phục kèm đầy đủ phụ kiện (nếu có). Ghi rõ ngoài gói hàng: <strong className="text-ink">{returnGuideBooking.id.slice(0, 8).toUpperCase()} - SĐT của bạn</strong>.
                   </p>
                   <p className="text-stone-500 font-medium text-[11px]">
                     Người nhận: Xưởng Cổ Phục Rental · SĐT nhận đồ: 0988 776 655
@@ -1942,7 +1942,7 @@ export default function CustomerDashboardPage() {
                     Biên bản kiểm định & Đối soát cọc
                   </h3>
                   <p className="text-xs text-stone-500">
-                    Đơn thuê: #{inspectingBooking.id.slice(0, 8).toUpperCase()} • {inspectingBooking.items[0]?.garmentName ?? "Trang phục"}
+                    Đơn thuê: {inspectingBooking.id.slice(0, 8).toUpperCase()} • {inspectingBooking.items[0]?.garmentName ?? "Trang phục"}
                   </p>
                 </div>
               </div>

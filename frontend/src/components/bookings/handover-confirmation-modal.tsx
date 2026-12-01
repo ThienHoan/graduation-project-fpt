@@ -176,7 +176,7 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
           <div>
             <h2 id="handover-title" className="text-3xl text-ink">Biên bản bàn giao</h2>
             <p className="mt-1 text-sm text-stone-500">
-              Đơn #{booking.id.slice(0, 8).toUpperCase()} · {booking.customerName ?? "Khách hàng"}
+              Đơn {booking.id.slice(0, 8).toUpperCase()} · {booking.customerName ?? "Khách hàng"}
             </p>
           </div>
           <button

@@ -70,7 +70,7 @@ describe("CustomerIncidentsPage", () => {
 
     expect(await screen.findByText("Sự cố cần xử lý")).toBeInTheDocument();
     expect(screen.getByText("1 đơn đang có sự cố (2 món)")).toBeInTheDocument();
-    expect(screen.getByText("Đơn #BOOK1234")).toBeInTheDocument();
+    expect(screen.getByText("Đơn BOOK1234")).toBeInTheDocument();
     expect(screen.getByText("Áo Nhật Bình · size M")).toBeInTheDocument();
     expect(screen.getByText("Lý do: trang phục bị hư hỏng")).toBeInTheDocument();
     expect(screen.getByText("Lý do: không còn phụ kiện thay thế")).toBeInTheDocument();

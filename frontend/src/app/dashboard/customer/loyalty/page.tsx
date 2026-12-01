@@ -604,7 +604,7 @@ export default function CustomerLoyaltyPage() {
                       title="Xem chi tiết đơn hàng"
                     >
                       <Receipt className="h-3.5 w-3.5 text-stone-400" />
-                      <span>#{b.bookingId.slice(0, 8).toUpperCase()}</span>
+                      <span>{b.bookingId.slice(0, 8).toUpperCase()}</span>
                     </Link>
                     <span
                       className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${["renting", "overdue"].includes(b.status)

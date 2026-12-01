@@ -148,8 +148,8 @@ export function calculateVoucherBenefit(
     valid: true,
     benefit: {
       code,
-      name: `Tri ân khách hàng - Đơn #${code.replace("TRIAN-", "")}`,
-      description: `Voucher giảm ${discountText} cảm ơn quý khách đã hoàn tất đơn thuê cổ phục #${code.replace("TRIAN-", "")}.`,
+      name: `Tri ân khách hàng - Đơn ${code.replace("TRIAN-", "")}`,
+      description: `Voucher giảm ${discountText} cảm ơn quý khách đã hoàn tất đơn thuê cổ phục ${code.replace("TRIAN-", "")}.`,
       discountType: config.discountType,
       discountValue: config.discountValue,
       maxDiscountAmount: config.maxDiscountAmount && config.maxDiscountAmount > 0 ? config.maxDiscountAmount : null,
@@ -176,7 +176,7 @@ export function evaluateThankYouVoucherPolicy(
     return {
       status: "ALREADY_ISSUED",
       reason: "already_issued",
-      description: `Đơn hàng #${bookingId} đã được cấp voucher tri ân trước đó. Không cấp trùng.`,
+      description: `Đơn hàng ${bookingId} đã được cấp voucher tri ân trước đó. Không cấp trùng.`,
       bookingId,
     };
   }

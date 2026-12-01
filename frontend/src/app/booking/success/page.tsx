@@ -161,7 +161,7 @@ function GarmentThumbnail({
 function BookingSuccessInner() {
   const searchParams = useSearchParams();
   const bookingId = searchParams.get("bookingId");
-  const displayCode = bookingId ? `#${bookingId.slice(0, 8).toUpperCase()}` : "#—";
+  const displayCode = bookingId ? `${bookingId.slice(0, 8).toUpperCase()}` : "—";
 
   const [booking, setBooking] = useState<BookingResponse | null>(null);
   const [loading, setLoading] = useState(true);

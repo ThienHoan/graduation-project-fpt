@@ -174,7 +174,7 @@ function PaymentInner() {
     router.push(`/booking/success?bookingId=${bookingId}`);
   }, [paid, bookingAutoCancelled, countdown, bookingId, router]);
 
-  const displayCode = bookingId ? `#${bookingId.slice(0, 8).toUpperCase()}` : "";
+  const displayCode = bookingId ? `${bookingId.slice(0, 8).toUpperCase()}` : "";
 
   // Đơn đã bị huỷ (hoặc khách huỷ thanh toán khi đã hết giờ giữ chỗ): không cho thanh toán lại.
   if (bookingAutoCancelled || ((cancelled || failed) && holdExpired)) {

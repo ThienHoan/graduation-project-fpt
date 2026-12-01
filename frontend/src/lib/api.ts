@@ -1144,16 +1144,54 @@ export async function inspectBookingAccessory(
   });
 }
 
+export type ProcessingNextBooking = {
+  bookingId: string;
+  bookingCode: string;
+  rentalStartDate: string;
+  rentalEndDate: string;
+  status: string;
+  customerName: string | null;
+  daysUntilStart: number;
+};
+
+export type ProcessingFindingSummary = {
+  id: string;
+  findingType: string;
+  severity: string;
+  description: string | null;
+  penaltyAmount: number;
+};
+
+export type ProcessingPhotoSummary = {
+  id: string;
+  imageUrl: string;
+  photoType: string;
+  note: string | null;
+};
+
 export type AccessoryProcessingItem = {
   id: string;
   accessoryId: string;
   accessoryName: string;
+  category?: string | null;
+  material?: string | null;
+  imageUrl?: string | null;
   assetCode: string;
   status: string;
   conditionNote: string | null;
+  conditionImages?: string[];
+  penaltyAmount?: number;
+  inspectedAt?: string | null;
+  inspectorName?: string | null;
   purchaseCost: number;
   bookingId: string | null;
+  bookingCode?: string | null;
   bookingStatus: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  rentalStartDate?: string | null;
+  rentalEndDate?: string | null;
+  nextBooking?: ProcessingNextBooking | null;
   updatedAt: string;
 };
 
@@ -1826,11 +1864,32 @@ export async function updateAssetStatus(
 
 export type LaundryTicketResponse = {
   id: string;
+  ticketId?: string | null;
+  hasOpenTicket?: boolean;
   garmentAssetId: string;
   assetCode: string;
   garmentName: string;
+  sizeLabel?: string | null;
+  categoryName?: string | null;
+  imageUrl?: string | null;
+  assetStatus?: string;
+  conditionNote?: string | null;
+  purchaseCost?: number | null;
   bookingId: string | null;
   bookingCode: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  rentalStartDate?: string | null;
+  rentalEndDate?: string | null;
+  inspectionSessionId?: string | null;
+  inspectorName?: string | null;
+  inspectedAt?: string | null;
+  inspectionNote?: string | null;
+  findingsCount?: number;
+  totalPenalty?: number;
+  findings?: ProcessingFindingSummary[];
+  photos?: ProcessingPhotoSummary[];
+  nextBooking?: ProcessingNextBooking | null;
   status: string;
   note: string | null;
   createdAt: string;
@@ -1851,24 +1910,95 @@ export async function completeLaundryTicket(
   });
 }
 
-// ---------- Maintenance types ----------
+export async function reportLaundryDamage(
+  assetId: string,
+  targetStatus: "maintenance" | "damaged",
+  note?: string,
+) {
+  return apiRequest<{ assetId: string; status: string; note: string; maintenanceJobId: string | null }>(
+    `/inspections/assets/${assetId}/report-damage`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ targetStatus, ...(note ? { note } : {}) }),
+    },
+  );
+}
+
+// ---------- Maintenance & Damaged types ----------
 
 export type MaintenanceJobStatus = "open" | "in_progress" | "completed" | "cannot_repair";
-export type CompleteMaintenanceStatus = "completed" | "cannot_repair";
+export type CompleteMaintenanceStatus = "in_progress" | "completed" | "cannot_repair";
 
 export type MaintenanceJobResponse = {
   id: string;
+  jobId?: string | null;
+  hasOpenJob?: boolean;
   garmentAssetId: string;
   assetCode: string;
   garmentName: string;
+  sizeLabel?: string | null;
+  categoryName?: string | null;
+  imageUrl?: string | null;
+  assetStatus?: string;
+  conditionNote?: string | null;
+  purchaseCost?: number | null;
   status: MaintenanceJobStatus;
   note: string | null;
   createdAt: string;
   completedAt: string | null;
+  bookingId?: string | null;
+  bookingCode?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  rentalStartDate?: string | null;
+  rentalEndDate?: string | null;
+  inspectionSessionId?: string | null;
+  inspectorName?: string | null;
+  inspectedAt?: string | null;
+  inspectionNote?: string | null;
+  findingsCount?: number;
+  totalPenalty?: number;
+  findings?: ProcessingFindingSummary[];
+  photos?: ProcessingPhotoSummary[];
+  nextBooking?: ProcessingNextBooking | null;
+};
+
+export type DamagedGarmentAssetItem = {
+  id: string;
+  garmentAssetId: string;
+  assetCode: string;
+  garmentName: string;
+  sizeLabel?: string | null;
+  categoryName?: string | null;
+  imageUrl?: string | null;
+  status: "damaged" | "lost" | string;
+  conditionNote: string | null;
+  purchaseCost: number | null;
+  createdAt: string;
+  updatedAt: string;
+  bookingId?: string | null;
+  bookingCode?: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  rentalStartDate?: string | null;
+  rentalEndDate?: string | null;
+  inspectionSessionId?: string | null;
+  inspectorName?: string | null;
+  inspectedAt?: string | null;
+  inspectionNote?: string | null;
+  findingsCount?: number;
+  totalPenalty?: number;
+  findings?: ProcessingFindingSummary[];
+  photos?: ProcessingPhotoSummary[];
+  nextBooking?: ProcessingNextBooking | null;
 };
 
 export async function getMaintenanceJobs() {
   return apiRequest<MaintenanceJobResponse[]>("/inspections/maintenance");
+}
+
+export async function getDamagedGarmentAssets() {
+  return apiRequest<DamagedGarmentAssetItem[]>("/inspections/damaged-assets");
 }
 
 export async function completeMaintenanceJob(
@@ -1880,6 +2010,16 @@ export async function completeMaintenanceJob(
     method: "PATCH",
     body: JSON.stringify({ status, ...(note ? { note } : {}) }),
   });
+}
+
+export async function sendDamagedAssetToMaintenance(assetId: string, note?: string) {
+  return apiRequest<{ jobId: string; assetId: string; status: string; note: string }>(
+    `/inspections/assets/${assetId}/send-to-maintenance`,
+    {
+      method: "POST",
+      body: JSON.stringify({ ...(note ? { note } : {}) }),
+    },
+  );
 }
 
 // ---------- Inspection log types ----------

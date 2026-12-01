@@ -119,7 +119,7 @@ export function ExtendRentalModal({ bookingId, rentalEndDate, onClose, onChanged
           <div>
             <h2 id="extend-rental-title" className="font-display text-3xl text-ink">Gia hạn thuê</h2>
             <p className="mt-1 text-sm text-stone-500">
-              Đơn #{bookingId.slice(0, 8).toUpperCase()} · hạn trả hiện tại {formatDate(pending?.previousEndDate ?? rentalEndDate)}
+              Đơn {bookingId.slice(0, 8).toUpperCase()} · hạn trả hiện tại {formatDate(pending?.previousEndDate ?? rentalEndDate)}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Đóng" className="rounded-full p-1.5 text-stone-400 transition hover:bg-stone-100 hover:text-ink">
