@@ -108,11 +108,11 @@ function formatVND(amount: number) {
 const NEXT_ACTIONS: Partial<Record<string, { status: string; label: string; style: string }[]>> = {
   pending_confirmation: [
     { status: "confirmed", label: "Xác nhận", style: "bg-lotus text-white hover:bg-oxblood" },
-    { status: "rejected",  label: "Từ chối",  style: "border border-red-300 text-red-700 hover:bg-red-50" },
+    { status: "rejected", label: "Từ chối", style: "border border-red-300 text-red-700 hover:bg-red-50" },
   ],
   confirmed: [
     { status: "awaiting_payment", label: "Chờ thanh toán", style: "bg-lotus text-white hover:bg-oxblood" },
-    { status: "cancelled",        label: "Hủy",            style: "border border-red-300 text-red-700 hover:bg-red-50" },
+    { status: "cancelled", label: "Hủy", style: "border border-red-300 text-red-700 hover:bg-red-50" },
   ],
   awaiting_payment: [
     // "paid" không dùng advanceBookingStatus nữa — staff phải qua dialog mark-paid
@@ -126,7 +126,7 @@ const NEXT_ACTIONS: Partial<Record<string, { status: string; label: string; styl
   ready_for_pickup: [],
   delivering: [],
   renting: [
-    { status: "overdue",  label: "Đánh dấu quá hạn", style: "border border-red-300 text-red-700 hover:bg-red-50" },
+    { status: "overdue", label: "Đánh dấu quá hạn", style: "border border-red-300 text-red-700 hover:bg-red-50" },
   ],
   returned: [
     { status: "inspection_pending", label: "Bắt đầu kiểm tra", style: "bg-lotus text-white hover:bg-oxblood" },
@@ -223,7 +223,7 @@ export default function StaffBookingManagementPage() {
   useEffect(() => () => {
     if (successTimerRef.current) clearTimeout(successTimerRef.current);
   }, []);
-  const [confirmDialog, setConfirmDialog] = useState<{title:string; message:string; danger?:boolean; onConfirm:()=>void} | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; danger?: boolean; onConfirm: () => void } | null>(null);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [paymentDialog, setPaymentDialog] = useState<PaymentDialog>(null);
@@ -592,18 +592,18 @@ export default function StaffBookingManagementPage() {
     setRefundDialog(null);
     const res = refundDialog.refundId
       ? await updateRefundDetails(refundDialog.refundId, {
-          bankName: refundBankName,
-          bankAccountNumber: refundBankAccount,
-          bankAccountHolder: refundBankHolder,
-        })
+        bankName: refundBankName,
+        bankAccountNumber: refundBankAccount,
+        bankAccountHolder: refundBankHolder,
+      })
       : await createRefund({
-          bookingId: id,
-          refundMethod: "bank_transfer",
-          reason: "Yêu cầu hoàn cọc chuyển khoản",
-          bankName: refundBankName,
-          bankAccountNumber: refundBankAccount,
-          bankAccountHolder: refundBankHolder,
-        });
+        bookingId: id,
+        refundMethod: "bank_transfer",
+        reason: "Yêu cầu hoàn cọc chuyển khoản",
+        bankName: refundBankName,
+        bankAccountNumber: refundBankAccount,
+        bankAccountHolder: refundBankHolder,
+      });
     setActioningId(null);
     if (res.success) {
       await refreshRefundBookings();
@@ -624,8 +624,8 @@ export default function StaffBookingManagementPage() {
     tab === "refunds"
       ? bookings
       : [...bookings].sort(
-          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        );
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
 
   // Tìm kiếm theo mã đơn / tên khách / SĐT / tên trang phục và kiểm tra statusFilter
   const searchQuery = search.trim().toLowerCase().replace(/^#/, "");
@@ -669,11 +669,10 @@ export default function StaffBookingManagementPage() {
           <button
             type="button"
             onClick={() => switchTab("all")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-              tab === "all"
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${tab === "all"
                 ? "bg-lotus text-white shadow-xs"
                 : "border border-sand bg-white text-stone-600 hover:border-antique hover:text-lotus"
-            }`}
+              }`}
           >
             <FileText className="h-4 w-4" />
             Tất cả đơn
@@ -681,18 +680,16 @@ export default function StaffBookingManagementPage() {
           <button
             type="button"
             onClick={() => switchTab("pending")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-              tab === "pending"
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${tab === "pending"
                 ? "bg-lotus text-white shadow-xs"
                 : "border border-sand bg-white text-stone-600 hover:border-antique hover:text-lotus"
-            }`}
+              }`}
           >
             <Clock className="h-4 w-4" />
             Chờ xác nhận
             {pendingRefundCount > 0 && (
-              <span className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${
-                tab === "pending" ? "bg-white/20 text-white" : "bg-lotus/10 text-lotus"
-              }`}>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-bold tabular-nums ${tab === "pending" ? "bg-white/20 text-white" : "bg-lotus/10 text-lotus"
+                }`}>
                 {pendingRefundCount}
               </span>
             )}
@@ -700,11 +697,10 @@ export default function StaffBookingManagementPage() {
           <button
             type="button"
             onClick={() => switchTab("refunds")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-              tab === "refunds"
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${tab === "refunds"
                 ? "bg-lotus text-white shadow-xs"
                 : "border border-sand bg-white text-stone-600 hover:border-antique hover:text-lotus"
-            }`}
+              }`}
           >
             <RotateCcw className="h-4 w-4" />
             Yêu cầu hoàn cọc
@@ -712,11 +708,10 @@ export default function StaffBookingManagementPage() {
           <button
             type="button"
             onClick={() => switchTab("map")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-              tab === "map"
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${tab === "map"
                 ? "bg-lotus text-white shadow-xs"
                 : "border border-sand bg-white text-stone-600 hover:border-antique hover:text-lotus"
-            }`}
+              }`}
           >
             <Map className="h-4 w-4" />
             Bản đồ giao hàng
@@ -809,22 +804,22 @@ export default function StaffBookingManagementPage() {
             const canPrintSlip =
               booking.pickupMethod === "delivery"
                 ? [
-                    "ready_for_pickup",
-                    "delivering",
-                    "renting",
-                    "returned",
-                    "inspection_pending",
-                    "refund_pending",
-                    "completed",
-                  ].includes(booking.status)
+                  "ready_for_pickup",
+                  "delivering",
+                  "renting",
+                  "returned",
+                  "inspection_pending",
+                  "refund_pending",
+                  "completed",
+                ].includes(booking.status)
                 : [
-                    "renting",
-                    "returned",
-                    "inspection_pending",
-                    "refund_pending",
-                    "completed",
-                  ].includes(booking.status) ||
-                  booking.handover?.status === "CONFIRMED";
+                  "renting",
+                  "returned",
+                  "inspection_pending",
+                  "refund_pending",
+                  "completed",
+                ].includes(booking.status) ||
+                booking.handover?.status === "CONFIRMED";
 
             const canPrintInspection =
               ["inspection_pending", "refund_pending", "completed"].includes(booking.status) ||
@@ -838,310 +833,308 @@ export default function StaffBookingManagementPage() {
                     <span>{successMsg}</span>
                   </div>
                 )}
-                <div className={`overflow-hidden rounded-xl border bg-white shadow-xs transition ${
-                  isNew
+                <div className={`overflow-hidden rounded-xl border bg-white shadow-xs transition ${isNew
                     ? "border-l-4 border-l-emerald-500 border-emerald-300 ring-1 ring-emerald-200/50"
                     : "border-sand shadow-sm"
-                }`}>
-                <div className={`flex flex-wrap items-center justify-between gap-3 border-b px-6 py-3 ${
-                  isNew ? "border-emerald-200/70 bg-emerald-50/40" : "border-sand bg-parchment"
-                }`}>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="font-sans font-bold tracking-tight text-ink">{booking.id.slice(0, 8).toUpperCase()}</span>
-                    {isNew ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-100/90 px-2.5 py-0.5 text-xs font-bold text-emerald-800 shadow-2xs">
-                        <span className="relative flex h-2 w-2">
-                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                          <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-                        </span>
-                        ĐƠN MỚI · {recency.label}
-                      </span>
-                    ) : recency ? (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-sand bg-white/80 px-2.5 py-0.5 text-[11px] font-medium text-stone-600">
-                        <Clock className="h-3 w-3 text-stone-400" />
-                        {recency.label}
-                      </span>
-                    ) : null}
-                    <span className={statusBadgeClass(s.color)}>
-                      {s.label}
-                    </span>
-                    {tab === "refunds" && isRefunded && (
-                      <span className="rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] bg-jade/10 text-jade">
-                        Đã hoàn cọc
-                      </span>
-                    )}
-                    {tab === "refunds" && isPendingRefund && (
-                      <span className="rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] bg-amber-50 text-amber-700">
-                        Chờ duyệt hoàn cọc
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-xs text-stone-400" title={booking.createdAt}>
-                    Đặt lúc {formatDateTime(booking.createdAt)}
-                  </span>
-                </div>
-
-                <div className={`grid gap-6 p-6 sm:grid-cols-2 ${paidMethod ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Khách hàng</p>
-                    <p className="mt-1 font-medium text-ink">{booking.customerName ?? "—"}</p>
-                    {booking.customerPhone && (
-                      <p className="text-sm text-stone-500">{booking.customerPhone}</p>
-                    )}
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Trang phục</p>
-                    <div className="mt-1 flex items-center gap-3">
-                      {garmentImageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={garmentImageUrl}
-                          alt={garmentName}
-                          className="h-16 w-12 shrink-0 rounded-lg border border-sand object-cover shadow-xs"
-                        />
-                      ) : (
-                        <div className="flex h-16 w-12 shrink-0 items-center justify-center rounded-lg border border-sand bg-parchment text-stone-300">
-                          <Shirt className="h-5 w-5 text-stone-400" />
-                        </div>
-                      )}
-                      <div>
-                        <p className="font-medium text-ink">{garmentName}</p>
-                        <p className="text-sm text-stone-500">Size: {sizeLabel}</p>
-                      </div>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Thời gian thuê</p>
-                    <p className="mt-1 font-medium text-ink">
-                      {formatDate(booking.rentalStartDate)} – {formatDate(booking.rentalEndDate)}
-                    </p>
-                    <p className="text-sm text-stone-500">{booking.days} ngày</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Hoàn cọc</p>
-                    {booking.cancellationRefund ? (
-                      <>
-                        <p className="mt-1 font-medium text-ink">
-                          Đã thu: {formatVND(booking.cancellationRefund.paidTotal)}
-                        </p>
-                        <p className="text-sm text-stone-500">
-                          Đã tạo phiếu hoàn: {formatVND(booking.cancellationRefund.coveringRefundsTotal)} → Hoàn:{" "}
-                          <span className="font-semibold text-jade">{formatVND(refundDue)}</span>
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <p className="mt-1 font-medium text-ink">
-                          Cọc: {formatVND(booking.depositTotal)}
-                        </p>
-                        <p className="text-sm text-stone-500">
-                          Phạt: {formatVND(booking.penaltyTotal ?? 0)}
-                          {(booking.accruedCreditTotal ?? 0) > 0
-                            ? ` · Điều chỉnh: +${formatVND(booking.accruedCreditTotal ?? 0)}`
-                            : ""}{" "}
-                          → Hoàn:{" "}
-                          <span className="font-semibold text-jade">{formatVND(refundDue)}</span>
-                        </p>
-                      </>
-                    )}
-                    {refund && (
-                      <p className="mt-1 text-xs text-stone-400">
-                        {refund.refundMethod === "cash" ? "Tiền mặt" : "Chuyển khoản"} · {refund.status === "refunded" ? "Đã hoàn" : refund.status === "pending" ? "Chờ duyệt" : refund.status}
-                      </p>
-                    )}
-                  </div>
-                  {paidMethod && (
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Phương thức thanh toán</p>
-                      <p className="mt-1 flex items-center gap-1.5 font-medium text-ink">
-                        {booking.paidPaymentMethod === "cash" ? (
-                          <Banknote className="h-4 w-4 text-jade" />
-                        ) : booking.paidPaymentMethod === "pos_card" ? (
-                          <CreditCard className="h-4 w-4 text-jade" />
-                        ) : booking.paidPaymentMethod === "qr_code" ? (
-                          <QrCode className="h-4 w-4 text-jade" />
-                        ) : (
-                          <Building2 className="h-4 w-4 text-jade" />
-                        )}
-                        {paidMethod}
-                      </p>
-                      <p className="text-sm text-jade font-medium">Đã thanh toán</p>
-                    </div>
-                  )}
-                </div>
-
-                {/* Cảnh báo: item chưa có asset — staff không có quyền gán, phải báo manager */}
-                {tab !== "refunds" && ASSET_NEEDED_STATUSES.includes(booking.status) && (booking.items.some((item) => !item.garmentAssetId) || (booking.accessories ?? []).some((acc) => !acc.accessoryAssetId)) && (
-                  <div className="border-t border-amber-200 bg-amber-50/70 px-6 py-4">
-                    <div className="flex items-start gap-3">
-                      <AlertTriangle className="mt-0.5 h-5 w-5 text-amber-600 shrink-0" />
-                      <div>
-                        <p className="text-sm font-semibold text-amber-700">
-                          Cần gán tài sản — vui lòng báo Quản lý
-                        </p>
-                        <p className="mt-1 text-xs leading-relaxed text-amber-600">
-                          Các item dưới đây chưa được gán tài sản vật lý. Việc gán asset thuộc quyền của{" "}
-                          <strong>Quản lý / Chủ cửa hàng</strong> (manager_owner).
-                          Nhân viên không thể tự gán. Vui lòng thông báo cho quản lý để gán asset trước khi chuyển trạng thái tiếp theo.
-                        </p>
-                        <ul className="mt-2 space-y-1">
-                          {booking.items.filter((item) => !item.garmentAssetId).map((item) => (
-                            <li key={item.id} className="text-xs text-amber-700 flex items-center gap-1.5">
-                              <PackageOpen className="h-3.5 w-3.5 text-amber-600" />
-                              {item.garmentName ?? "Trang phục"}
-                              {item.sizeLabel ? ` (${item.sizeLabel})` : ""}
-                            </li>
-                          ))}
-                          {(booking.accessories ?? []).filter((acc) => !acc.accessoryAssetId).map((acc) => (
-                            <li key={acc.id} className="text-xs text-amber-700 flex items-center gap-1.5">
-                              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                              {acc.accessoryName ?? "Phụ kiện"} (phụ kiện
-                              {acc.quantity > 1 ? ` × ${acc.quantity}` : ""})
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Actions bar — luôn hiện "Xem chi tiết" cho mọi booking */}
-                <div className="flex flex-wrap justify-end gap-2 border-t border-sand px-6 py-4">
-                  {canPrintSlip && (
-                    <button
-                      type="button"
-                      disabled={printingBookingId === booking.id}
-                      onClick={() => handlePrintSlip(booking.id, booking.pickupMethod)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-sand bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-xs hover:bg-stone-50 hover:text-ink disabled:opacity-50 transition"
-                      title={
-                        booking.pickupMethod === "delivery"
-                          ? "In phiếu đóng gói & vận đơn giao hàng (PDF)"
-                          : "In biên bản bàn giao & thu hộ tiền cọc (PDF)"
-                      }
-                    >
-                      {printingBookingId === booking.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-lotus" />
-                      ) : (
-                        <Printer className="h-4 w-4 text-lotus" />
-                      )}
-                      <span>
-                        {printingBookingId === booking.id
-                          ? "Đang xuất..."
-                          : booking.pickupMethod === "delivery"
-                          ? "In Phiếu Vận Đơn"
-                          : "In Phiếu Bàn Giao"}
-                      </span>
-                    </button>
-                  )}
-                  {canPrintInspection && (
-                    <button
-                      type="button"
-                      disabled={printingInspectionId === booking.id}
-                      onClick={() => handlePrintInspection(booking.id)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-semibold text-amber-900 shadow-xs hover:bg-amber-100 disabled:opacity-50 transition"
-                      title="In biên bản kiểm định & khấu trừ bồi thường hư hại (PDF)"
-                    >
-                      {printingInspectionId === booking.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-amber-700" />
-                      ) : (
-                        <ClipboardCheck className="h-4 w-4 text-amber-700" />
-                      )}
-                      <span>
-                        {printingInspectionId === booking.id
-                          ? "Đang xuất..."
-                          : "In Biên Bản Kiểm Tra"}
-                      </span>
-                    </button>
-                  )}
-                  <Link
-                    href={`/dashboard/staff/booking/${booking.id}`}
-                    className="rounded-lg border border-sand px-4 py-2 text-sm font-semibold text-stone-600 transition hover:bg-stone-50"
-                  >
-                    Xem chi tiết
-                  </Link>
-                  {tab === "refunds" ? (
-                    !isRefunded && (
-                      isPendingRefund ? (
-                        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 px-4 py-2 text-sm text-yellow-700">
-                          <Clock className="h-4 w-4 mr-1 text-amber-700" />
-                          {needsBankDetails
-                            ? "Cần bổ sung tài khoản nhận hoàn trước khi Quản lý duyệt"
-                            : refund.refundMethod === "bank_transfer"
-                              ? "Đã gửi yêu cầu hoàn cọc — chờ Quản lý duyệt chuyển khoản"
-                              : "Đã gửi yêu cầu hoàn cọc tiền mặt — chờ Quản lý duyệt"}
-                          {needsBankDetails && (
-                            <button
-                              type="button"
-                              disabled={isActioning}
-                              onClick={() => openRefundDialog(booking, refund)}
-                              className="rounded-md bg-lotus px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-oxblood disabled:opacity-50"
-                            >
-                              Bổ sung tài khoản
-                            </button>
-                          )}
-                        </div>
-                      ) : refundDue <= 0 ? (
-                        booking.status === "refund_pending" ? (
-                          <button
-                            type="button"
-                            disabled={isActioning}
-                            onClick={() => handleCloseWithoutRefund(booking.id)}
-                            className="rounded-lg bg-stone-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-50"
-                          >
-                            {isActioning ? "Đang xử lý..." : "Hoàn tất — phạt ≥ cọc, không hoàn"}
-                          </button>
-                        ) : (
-                          <span className="rounded-lg bg-stone-100 px-4 py-2 text-sm text-stone-500">
-                            Không hoàn cọc (phạt ≥ cọc)
+                  }`}>
+                  <div className={`flex flex-wrap items-center justify-between gap-3 border-b px-6 py-3 ${isNew ? "border-emerald-200/70 bg-emerald-50/40" : "border-sand bg-parchment"
+                    }`}>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-sans font-bold tracking-tight text-ink">{booking.id.slice(0, 8).toUpperCase()}</span>
+                      {isNew ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-100/90 px-2.5 py-0.5 text-xs font-bold text-emerald-800 shadow-2xs">
+                          <span className="relative flex h-2 w-2">
+                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                           </span>
-                        )
+                          ĐƠN MỚI · {recency.label}
+                        </span>
+                      ) : recency ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-sand bg-white/80 px-2.5 py-0.5 text-[11px] font-medium text-stone-600">
+                          <Clock className="h-3 w-3 text-stone-400" />
+                          {recency.label}
+                        </span>
+                      ) : null}
+                      <span className={statusBadgeClass(s.color)}>
+                        {s.label}
+                      </span>
+                      {tab === "refunds" && isRefunded && (
+                        <span className="rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] bg-jade/10 text-jade">
+                          Đã hoàn cọc
+                        </span>
+                      )}
+                      {tab === "refunds" && isPendingRefund && (
+                        <span className="rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] bg-amber-50 text-amber-700">
+                          Chờ duyệt hoàn cọc
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-xs text-stone-400" title={booking.createdAt}>
+                      Đặt lúc {formatDateTime(booking.createdAt)}
+                    </span>
+                  </div>
+
+                  <div className={`grid gap-6 p-6 sm:grid-cols-2 ${paidMethod ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Khách hàng</p>
+                      <p className="mt-1 font-medium text-ink">{booking.customerName ?? "—"}</p>
+                      {booking.customerPhone && (
+                        <p className="text-sm text-stone-500">{booking.customerPhone}</p>
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Trang phục</p>
+                      <div className="mt-1 flex items-center gap-3">
+                        {garmentImageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={garmentImageUrl}
+                            alt={garmentName}
+                            className="h-16 w-12 shrink-0 rounded-lg border border-sand object-cover shadow-xs"
+                          />
+                        ) : (
+                          <div className="flex h-16 w-12 shrink-0 items-center justify-center rounded-lg border border-sand bg-parchment text-stone-300">
+                            <Shirt className="h-5 w-5 text-stone-400" />
+                          </div>
+                        )}
+                        <div>
+                          <p className="font-medium text-ink">{garmentName}</p>
+                          <p className="text-sm text-stone-500">Size: {sizeLabel}</p>
+                        </div>
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Thời gian thuê</p>
+                      <p className="mt-1 font-medium text-ink">
+                        {formatDate(booking.rentalStartDate)} – {formatDate(booking.rentalEndDate)}
+                      </p>
+                      <p className="text-sm text-stone-500">{booking.days} ngày</p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Hoàn cọc</p>
+                      {booking.cancellationRefund ? (
+                        <>
+                          <p className="mt-1 font-medium text-ink">
+                            Đã thu: {formatVND(booking.cancellationRefund.paidTotal)}
+                          </p>
+                          <p className="text-sm text-stone-500">
+                            Đã tạo phiếu hoàn: {formatVND(booking.cancellationRefund.coveringRefundsTotal)} → Hoàn:{" "}
+                            <span className="font-semibold text-jade">{formatVND(refundDue)}</span>
+                          </p>
+                        </>
                       ) : (
                         <>
-                          {expectedRefundMethod === "bank_transfer" ? (
+                          <p className="mt-1 font-medium text-ink">
+                            Cọc: {formatVND(booking.depositTotal)}
+                          </p>
+                          <p className="text-sm text-stone-500">
+                            Phạt: {formatVND(booking.penaltyTotal ?? 0)}
+                            {(booking.accruedCreditTotal ?? 0) > 0
+                              ? ` · Điều chỉnh: +${formatVND(booking.accruedCreditTotal ?? 0)}`
+                              : ""}{" "}
+                            → Hoàn:{" "}
+                            <span className="font-semibold text-jade">{formatVND(refundDue)}</span>
+                          </p>
+                        </>
+                      )}
+                      {refund && (
+                        <p className="mt-1 text-xs text-stone-400">
+                          {refund.refundMethod === "cash" ? "Tiền mặt" : "Chuyển khoản"} · {refund.status === "refunded" ? "Đã hoàn" : refund.status === "pending" ? "Chờ duyệt" : refund.status}
+                        </p>
+                      )}
+                    </div>
+                    {paidMethod && (
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-stone-500">Phương thức thanh toán</p>
+                        <p className="mt-1 flex items-center gap-1.5 font-medium text-ink">
+                          {booking.paidPaymentMethod === "cash" ? (
+                            <Banknote className="h-4 w-4 text-jade" />
+                          ) : booking.paidPaymentMethod === "pos_card" ? (
+                            <CreditCard className="h-4 w-4 text-jade" />
+                          ) : booking.paidPaymentMethod === "qr_code" ? (
+                            <QrCode className="h-4 w-4 text-jade" />
+                          ) : (
+                            <Building2 className="h-4 w-4 text-jade" />
+                          )}
+                          {paidMethod}
+                        </p>
+                        <p className="text-sm text-jade font-medium">Đã thanh toán</p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Cảnh báo: item chưa có asset — staff không có quyền gán, phải báo manager */}
+                  {tab !== "refunds" && ASSET_NEEDED_STATUSES.includes(booking.status) && (booking.items.some((item) => !item.garmentAssetId) || (booking.accessories ?? []).some((acc) => !acc.accessoryAssetId)) && (
+                    <div className="border-t border-amber-200 bg-amber-50/70 px-6 py-4">
+                      <div className="flex items-start gap-3">
+                        <AlertTriangle className="mt-0.5 h-5 w-5 text-amber-600 shrink-0" />
+                        <div>
+                          <p className="text-sm font-semibold text-amber-700">
+                            Cần gán tài sản — vui lòng báo Quản lý
+                          </p>
+                          <p className="mt-1 text-xs leading-relaxed text-amber-600">
+                            Các item dưới đây chưa được gán tài sản vật lý. Việc gán asset thuộc quyền của{" "}
+                            <strong>Quản lý / Chủ cửa hàng</strong> (manager_owner).
+                            Nhân viên không thể tự gán. Vui lòng thông báo cho quản lý để gán asset trước khi chuyển trạng thái tiếp theo.
+                          </p>
+                          <ul className="mt-2 space-y-1">
+                            {booking.items.filter((item) => !item.garmentAssetId).map((item) => (
+                              <li key={item.id} className="text-xs text-amber-700 flex items-center gap-1.5">
+                                <PackageOpen className="h-3.5 w-3.5 text-amber-600" />
+                                {item.garmentName ?? "Trang phục"}
+                                {item.sizeLabel ? ` (${item.sizeLabel})` : ""}
+                              </li>
+                            ))}
+                            {(booking.accessories ?? []).filter((acc) => !acc.accessoryAssetId).map((acc) => (
+                              <li key={acc.id} className="text-xs text-amber-700 flex items-center gap-1.5">
+                                <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                                {acc.accessoryName ?? "Phụ kiện"} (phụ kiện
+                                {acc.quantity > 1 ? ` × ${acc.quantity}` : ""})
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Actions bar — luôn hiện "Xem chi tiết" cho mọi booking */}
+                  <div className="flex flex-wrap justify-end gap-2 border-t border-sand px-6 py-4">
+                    {canPrintSlip && (
+                      <button
+                        type="button"
+                        disabled={printingBookingId === booking.id}
+                        onClick={() => handlePrintSlip(booking.id, booking.pickupMethod)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-sand bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-xs hover:bg-stone-50 hover:text-ink disabled:opacity-50 transition"
+                        title={
+                          booking.pickupMethod === "delivery"
+                            ? "In phiếu đóng gói & vận đơn giao hàng (PDF)"
+                            : "In biên bản bàn giao & thu hộ tiền cọc (PDF)"
+                        }
+                      >
+                        {printingBookingId === booking.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin text-lotus" />
+                        ) : (
+                          <Printer className="h-4 w-4 text-lotus" />
+                        )}
+                        <span>
+                          {printingBookingId === booking.id
+                            ? "Đang xuất..."
+                            : booking.pickupMethod === "delivery"
+                              ? "In Phiếu Vận Đơn"
+                              : "In Phiếu Bàn Giao"}
+                        </span>
+                      </button>
+                    )}
+                    {canPrintInspection && (
+                      <button
+                        type="button"
+                        disabled={printingInspectionId === booking.id}
+                        onClick={() => handlePrintInspection(booking.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-semibold text-amber-900 shadow-xs hover:bg-amber-100 disabled:opacity-50 transition"
+                        title="In biên bản kiểm định & khấu trừ bồi thường hư hại (PDF)"
+                      >
+                        {printingInspectionId === booking.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin text-amber-700" />
+                        ) : (
+                          <ClipboardCheck className="h-4 w-4 text-amber-700" />
+                        )}
+                        <span>
+                          {printingInspectionId === booking.id
+                            ? "Đang xuất..."
+                            : "In Biên Bản Kiểm Tra"}
+                        </span>
+                      </button>
+                    )}
+                    <Link
+                      href={`/dashboard/staff/booking/${booking.id}`}
+                      className="rounded-lg border border-sand px-4 py-2 text-sm font-semibold text-stone-600 transition hover:bg-stone-50"
+                    >
+                      Xem chi tiết
+                    </Link>
+                    {tab === "refunds" ? (
+                      !isRefunded && (
+                        isPendingRefund ? (
+                          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 px-4 py-2 text-sm text-yellow-700">
+                            <Clock className="h-4 w-4 mr-1 text-amber-700" />
+                            {needsBankDetails
+                              ? "Cần bổ sung tài khoản nhận hoàn trước khi Quản lý duyệt"
+                              : refund.refundMethod === "bank_transfer"
+                                ? "Đã gửi yêu cầu hoàn cọc — chờ Quản lý duyệt chuyển khoản"
+                                : "Đã gửi yêu cầu hoàn cọc tiền mặt — chờ Quản lý duyệt"}
+                            {needsBankDetails && (
+                              <button
+                                type="button"
+                                disabled={isActioning}
+                                onClick={() => openRefundDialog(booking, refund)}
+                                className="rounded-md bg-lotus px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-oxblood disabled:opacity-50"
+                              >
+                                Bổ sung tài khoản
+                              </button>
+                            )}
+                          </div>
+                        ) : refundDue <= 0 ? (
+                          booking.status === "refund_pending" ? (
                             <button
                               type="button"
                               disabled={isActioning}
-                              onClick={() => openRefundDialog(booking)}
-                              className="rounded-lg bg-lotus px-4 py-2 text-sm font-semibold text-white transition hover:bg-oxblood disabled:opacity-50"
+                              onClick={() => handleCloseWithoutRefund(booking.id)}
+                              className="rounded-lg bg-stone-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-stone-800 disabled:opacity-50"
                             >
-                              {isActioning ? "Đang xử lý..." : "Tạo yêu cầu hoàn cọc (chuyển khoản)"}
+                              {isActioning ? "Đang xử lý..." : "Hoàn tất — phạt ≥ cọc, không hoàn"}
                             </button>
                           ) : (
-                            <button
-                              type="button"
-                              disabled={isActioning}
-                              onClick={() => {
-                                setRefundDialog({
-                                  bookingId: booking.id,
-                                  customerName: booking.customerName,
-                                  refundMethod: "cash",
-                                  depositTotal: booking.depositTotal,
-                                  penaltyTotal: booking.penaltyTotal ?? 0,
-                                  creditTotal: booking.accruedCreditTotal ?? 0,
-                                  cancellationPayable:
-                                    booking.status === "cancelled" || booking.status === "rejected"
-                                      ? staffRefundDue(booking)
-                                      : null,
-                                });
-                                handleCashRefund(booking.id);
-                              }}
-                              className="rounded-lg bg-jade px-4 py-2 text-sm font-semibold text-white transition hover:bg-forest disabled:opacity-50"
-                            >
-                              {isActioning ? "Đang xử lý..." : `Tạo yêu cầu hoàn cọc tiền mặt (${formatVND(refundDue)})`}
-                            </button>
-                          )}
-                        </>
+                            <span className="rounded-lg bg-stone-100 px-4 py-2 text-sm text-stone-500">
+                              Không hoàn cọc (phạt ≥ cọc)
+                            </span>
+                          )
+                        ) : (
+                          <>
+                            {expectedRefundMethod === "bank_transfer" ? (
+                              <button
+                                type="button"
+                                disabled={isActioning}
+                                onClick={() => openRefundDialog(booking)}
+                                className="rounded-lg bg-lotus px-4 py-2 text-sm font-semibold text-white transition hover:bg-oxblood disabled:opacity-50"
+                              >
+                                {isActioning ? "Đang xử lý..." : "Tạo yêu cầu hoàn cọc (chuyển khoản)"}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isActioning}
+                                onClick={() => {
+                                  setRefundDialog({
+                                    bookingId: booking.id,
+                                    customerName: booking.customerName,
+                                    refundMethod: "cash",
+                                    depositTotal: booking.depositTotal,
+                                    penaltyTotal: booking.penaltyTotal ?? 0,
+                                    creditTotal: booking.accruedCreditTotal ?? 0,
+                                    cancellationPayable:
+                                      booking.status === "cancelled" || booking.status === "rejected"
+                                        ? staffRefundDue(booking)
+                                        : null,
+                                  });
+                                  handleCashRefund(booking.id);
+                                }}
+                                className="rounded-lg bg-jade px-4 py-2 text-sm font-semibold text-white transition hover:bg-forest disabled:opacity-50"
+                              >
+                                {isActioning ? "Đang xử lý..." : `Tạo yêu cầu hoàn cọc tiền mặt (${formatVND(refundDue)})`}
+                              </button>
+                            )}
+                          </>
+                        )
                       )
-                    )
-                  ) : (
-                    (actions.length > 0 ||
-                      booking.status === "awaiting_payment" ||
-                      booking.status === "ready_for_pickup" ||
-                      booking.status === "delivering" ||
-                      booking.status === "renting" ||
-                      booking.status === "overdue") && (
-                      <>
-                        {booking.status === "awaiting_payment" && booking.pickupMethod !== "delivery" && (
+                    ) : (
+                      (actions.length > 0 ||
+                        booking.status === "awaiting_payment" ||
+                        booking.status === "ready_for_pickup" ||
+                        booking.status === "delivering" ||
+                        booking.status === "renting" ||
+                        booking.status === "overdue") && (
+                        <>
+                          {booking.status === "awaiting_payment" && booking.pickupMethod !== "delivery" && (
                             <button
                               type="button"
                               disabled={isActioning}
@@ -1150,69 +1143,69 @@ export default function StaffBookingManagementPage() {
                             >
                               {isActioning ? "Đang xử lý..." : `Đã thanh toán (${formatVND(booking.rentalTotal + booking.depositTotal)})`}
                             </button>
-                        )}
-                        {booking.status === "ready_for_pickup" && booking.pickupMethod === "delivery" && booking.handover?.status !== "REJECTED" && (
-                          <button
-                            type="button"
-                            disabled={isActioning}
-                            onClick={() => void handleOperationalTransition(booking.id, "delivered")}
-                            className="rounded-lg bg-jade px-4 py-2 text-sm font-semibold text-white transition hover:bg-forest disabled:opacity-50"
-                          >
-                            {isActioning ? "Đang xử lý..." : "Đã bàn giao cho đơn vị vận chuyển"}
-                          </button>
-                        )}
-                        {(booking.status === "ready_for_pickup" && booking.pickupMethod === "store_pickup" || booking.status === "delivering" || booking.status === "renting") && booking.handover?.status !== "REJECTED" && (
-                          <button
-                            type="button"
-                            disabled={isActioning}
-                            onClick={() => openHandover(booking)}
-                            className="rounded-lg bg-jade px-4 py-2 text-sm font-semibold text-white transition hover:bg-forest disabled:opacity-50"
-                          >
-                            {isActioning ? "Đang xử lý..." : "Xác nhận bàn giao"}
-                          </button>
-                        )}
-                        {(booking.status === "renting" || booking.status === "overdue") && (
-                          <button
-                            type="button"
-                            disabled={isActioning}
-                            onClick={() => void handleOperationalTransition(booking.id, "returned")}
-                            className="rounded-lg bg-lotus px-4 py-2 text-sm font-semibold text-white transition hover:bg-oxblood disabled:opacity-50"
-                          >
-                            {isActioning ? "Đang xử lý..." : "Ghi nhận đã trả đồ"}
-                          </button>
-                        )}
-                        {actions.map((action) => {
-                          const needsConfirm = CONFIRM_REQUIRED.has(action.status);
-                          return (
+                          )}
+                          {booking.status === "ready_for_pickup" && booking.pickupMethod === "delivery" && booking.handover?.status !== "REJECTED" && (
                             <button
-                              key={action.status}
                               type="button"
                               disabled={isActioning}
-                              onClick={() => {
-                                if (needsConfirm) {
-                                  const labels: Record<string, string> = { cancelled: "hủy", rejected: "từ chối", overdue: "đánh dấu quá hạn" };
-                                  setConfirmDialog({
-                                    title: "Xác nhận",
-                                    message: `Bạn có chắc muốn ${labels[action.status] ?? action.status} đơn này?`,
-                                    danger: true,
-                                    onConfirm: () => handleAction(booking.id, action.status),
-                                  });
-                                } else {
-                                  handleAction(booking.id, action.status);
-                                }
-                              }}
-                              className={`rounded-lg px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${action.style}`}
+                              onClick={() => void handleOperationalTransition(booking.id, "delivered")}
+                              className="rounded-lg bg-jade px-4 py-2 text-sm font-semibold text-white transition hover:bg-forest disabled:opacity-50"
                             >
-                              {isActioning ? "Đang xử lý..." : action.label}
+                              {isActioning ? "Đang xử lý..." : "Đã bàn giao cho đơn vị vận chuyển"}
                             </button>
-                          );
-                        })}
-                      </>
-                    )
-                  )}
+                          )}
+                          {(booking.status === "ready_for_pickup" && booking.pickupMethod === "store_pickup" || booking.status === "delivering" || booking.status === "renting") && booking.handover?.status !== "REJECTED" && (
+                            <button
+                              type="button"
+                              disabled={isActioning}
+                              onClick={() => openHandover(booking)}
+                              className="rounded-lg bg-jade px-4 py-2 text-sm font-semibold text-white transition hover:bg-forest disabled:opacity-50"
+                            >
+                              {isActioning ? "Đang xử lý..." : "Xác nhận bàn giao"}
+                            </button>
+                          )}
+                          {(booking.status === "renting" || booking.status === "overdue") && (
+                            <button
+                              type="button"
+                              disabled={isActioning}
+                              onClick={() => void handleOperationalTransition(booking.id, "returned")}
+                              className="rounded-lg bg-lotus px-4 py-2 text-sm font-semibold text-white transition hover:bg-oxblood disabled:opacity-50"
+                            >
+                              {isActioning ? "Đang xử lý..." : "Ghi nhận đã trả đồ"}
+                            </button>
+                          )}
+                          {actions.map((action) => {
+                            const needsConfirm = CONFIRM_REQUIRED.has(action.status);
+                            return (
+                              <button
+                                key={action.status}
+                                type="button"
+                                disabled={isActioning}
+                                onClick={() => {
+                                  if (needsConfirm) {
+                                    const labels: Record<string, string> = { cancelled: "hủy", rejected: "từ chối", overdue: "đánh dấu quá hạn" };
+                                    setConfirmDialog({
+                                      title: "Xác nhận",
+                                      message: `Bạn có chắc muốn ${labels[action.status] ?? action.status} đơn này?`,
+                                      danger: true,
+                                      onConfirm: () => handleAction(booking.id, action.status),
+                                    });
+                                  } else {
+                                    handleAction(booking.id, action.status);
+                                  }
+                                }}
+                                className={`rounded-lg px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${action.style}`}
+                              >
+                                {isActioning ? "Đang xử lý..." : action.label}
+                              </button>
+                            );
+                          })}
+                        </>
+                      )
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
             );
           })}
 
@@ -1408,11 +1401,10 @@ export default function StaffBookingManagementPage() {
                       key={pm.key}
                       type="button"
                       onClick={() => setSelectedPaymentMethod(pm.key)}
-                      className={`flex items-center gap-3 rounded-xl border p-3 text-sm font-medium transition ${
-                        selectedPaymentMethod === pm.key
+                      className={`flex items-center gap-3 rounded-xl border p-3 text-sm font-medium transition ${selectedPaymentMethod === pm.key
                           ? "border-lotus bg-parchment text-lotus"
                           : "border-sand bg-white text-stone-600 hover:bg-mist"
-                      }`}
+                        }`}
                     >
                       <PmIcon className="h-5 w-5" />
                       {pm.label}
@@ -1473,7 +1465,7 @@ export default function StaffBookingManagementPage() {
         </div>
       )}
 
-      <ConfirmModal open={!!confirmDialog} title={confirmDialog?.title??""} message={confirmDialog?.message??""} danger={confirmDialog?.danger} onConfirm={() => { confirmDialog?.onConfirm(); setConfirmDialog(null); }} onCancel={() => setConfirmDialog(null)} />
+      <ConfirmModal open={!!confirmDialog} title={confirmDialog?.title ?? ""} message={confirmDialog?.message ?? ""} danger={confirmDialog?.danger} onConfirm={() => { confirmDialog?.onConfirm(); setConfirmDialog(null); }} onCancel={() => setConfirmDialog(null)} />
       <HandoverConfirmationModal
         booking={handoverBooking}
         onClose={() => setHandoverBooking(null)}
