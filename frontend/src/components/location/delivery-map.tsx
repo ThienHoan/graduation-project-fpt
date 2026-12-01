@@ -212,7 +212,7 @@ export function DeliveryMap({ points, storeLat = 15.967945, storeLng = 108.26072
                 <h4 className="text-sm font-bold text-ink">
                   Theo dõi lộ trình: {selectedPoint.customerName}
                 </h4>
-                <p className="text-xs text-stone-500">Mã đơn: #{selectedPoint.bookingId.slice(0, 8).toUpperCase()}</p>
+                <p className="text-xs text-stone-500">Mã đơn: {selectedPoint.bookingId.slice(0, 8).toUpperCase()}</p>
               </div>
             </div>
             <div className="flex items-center gap-2">

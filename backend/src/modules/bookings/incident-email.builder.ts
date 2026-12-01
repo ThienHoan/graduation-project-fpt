@@ -105,15 +105,15 @@ export function incidentActionUrl(bookingId: string): string {
 }
 
 export function proposalEmailSubject(bookingCode: string): string {
-  return `Đề xuất đổi mẫu cho đơn #${bookingCode}`;
+  return `Đề xuất đổi mẫu cho đơn ${bookingCode}`;
 }
 
 export function removalEmailSubject(bookingCode: string): string {
-  return `Cập nhật đơn #${bookingCode} sau khi bỏ món`;
+  return `Cập nhật đơn ${bookingCode} sau khi bỏ món`;
 }
 
 export function cancellationEmailSubject(bookingCode: string): string {
-  return `Đơn thuê #${bookingCode} đã bị huỷ`;
+  return `Đơn thuê ${bookingCode} đã bị huỷ`;
 }
 
 export function buildProposalEmail(input: IncidentProposalEmailInput): string {
@@ -145,7 +145,7 @@ export function buildProposalEmail(input: IncidentProposalEmailInput): string {
     </p>
     ${infoBox(
       "Thông tin đơn hiện tại",
-      `<p style="${pStyle}"><strong>Mã đơn:</strong> #${escapeHtml(input.bookingCode)}</p>
+      `<p style="${pStyle}"><strong>Mã đơn:</strong> ${escapeHtml(input.bookingCode)}</p>
        <p style="${pStyle}"><strong>Thời gian thuê:</strong> ${formatDate(input.rentalStartDate)} – ${formatDate(input.rentalEndDate)}</p>
        <p style="${pStyle}"><strong>Tiền thuê hiện tại:</strong> ${formatVnd(input.rentBefore)}</p>`,
     )}
@@ -460,7 +460,7 @@ function emailTitle(title: string, bookingCode: string, statusLabel: string): st
     : `background:#eef6f1;border:1px solid #c7e3d4;color:#0f6b47`;
   return `<div style="margin:0 0 22px">
     <h1 style="margin:0 0 8px;font-family:Georgia,'Times New Roman',serif;font-size:24px;line-height:32px;font-weight:700;color:${INK}">${escapeHtml(title)}</h1>
-    <p style="margin:0 0 12px;font-size:14px;line-height:22px;color:${TEXT}">Mã đơn <strong style="color:${INK}">#${escapeHtml(bookingCode)}</strong></p>
+    <p style="margin:0 0 12px;font-size:14px;line-height:22px;color:${TEXT}">Mã đơn <strong style="color:${INK}">${escapeHtml(bookingCode)}</strong></p>
     <span style="display:inline-block;padding:5px 14px;border-radius:999px;${badge};font-size:12px;font-weight:700">${escapeHtml(statusLabel)}</span>
   </div>`;
 }
@@ -501,7 +501,7 @@ function bookingInfoSection(input: {
 }): string {
   return `${numberedHeading(1, "Thông tin đơn thuê")}
     ${detailTable([
-      { label: "Mã đơn", value: `#${input.bookingCode}` },
+      { label: "Mã đơn", value: `${input.bookingCode}` },
       { label: "Ngày thuê", value: formatRentalRange(input.rentalStartDate, input.rentalEndDate) },
       { label: "Trạng thái", value: input.statusLabel },
     ])}`;

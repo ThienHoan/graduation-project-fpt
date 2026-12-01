@@ -197,7 +197,7 @@ describe("CustomerDashboardPage", () => {
     render(<CustomerDashboardPage />);
 
     expect(await screen.findByText("Có món trong đơn cần thay đổi")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Xử lý đơn #BK-ACTIV/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Xử lý đơn BK-ACTIV/i })).toHaveAttribute(
       "href",
       "/booking/incidents/bk-active-001",
     );

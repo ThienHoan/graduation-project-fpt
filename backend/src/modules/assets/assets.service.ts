@@ -281,6 +281,29 @@ export class AssetsService {
       if (claimed.count !== 1) {
         throw new ConflictException("Asset đã được thay đổi bởi thao tác khác. Vui lòng tải lại.");
       }
+
+      // Đồng bộ đóng phiếu giặt/bảo trì còn mở nếu Manager chuyển trạng thái tài sản thủ công từ kho.
+      if (asset.status === AssetStatus.laundry && nextStatus !== AssetStatus.laundry) {
+        await (tx as any).laundryTicket?.updateMany({
+          where: { garmentAssetId: id, status: { in: ["open", "in_progress"] } },
+          data: {
+            status: nextStatus === AssetStatus.damaged ? "cannot_repair" : "completed",
+            completedAt: new Date(),
+            ...(dto.note ? { note: dto.note } : {}),
+          },
+        });
+      }
+      if (asset.status === AssetStatus.maintenance && nextStatus !== AssetStatus.maintenance) {
+        await (tx as any).maintenanceJob?.updateMany({
+          where: { garmentAssetId: id, status: { in: ["open", "in_progress"] } },
+          data: {
+            status: nextStatus === AssetStatus.damaged ? "cannot_repair" : "completed",
+            completedAt: new Date(),
+            ...(dto.note ? { note: dto.note } : {}),
+          },
+        });
+      }
+
       return tx.garmentAsset.findUnique({
         where: { id },
         include: { garment: { select: { name: true } }, garment_sizes: { select: { size_label: true } } },

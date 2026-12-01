@@ -519,7 +519,7 @@ export class FinancialExportService {
       const signedAmount = isRefund ? -Math.abs(tx.amount) : Math.abs(tx.amount);
       const typeLabel = TRANSACTION_TYPE_LABELS[tx.type] ?? tx.type;
       const methodLabel = PAYMENT_METHOD_LABELS[(tx.method ?? "").toLowerCase()] ?? tx.method ?? "-";
-      const shortBooking = tx.bookingId ? "#" + tx.bookingId.slice(0, 8).toUpperCase() : "-";
+      const shortBooking = tx.bookingId ? tx.bookingId.slice(0, 8).toUpperCase() : "-";
 
       const noteText = [tx.processedBy ? `[Duyệt: ${tx.processedBy}]` : "", tx.note]
         .filter(Boolean)
@@ -664,7 +664,7 @@ export class FinancialExportService {
         ? settledDate.toLocaleDateString("vi-VN")
         : "-";
 
-      const shortBooking = dep.bookingId ? "#" + dep.bookingId.slice(0, 8).toUpperCase() : "-";
+      const shortBooking = dep.bookingId ? dep.bookingId.slice(0, 8).toUpperCase() : "-";
       const statusLabel = BOOKING_STATUS_LABELS[dep.status.toLowerCase()] ?? dep.status;
       const refundMethodLabel = dep.refundMethod
         ? PAYMENT_METHOD_LABELS[dep.refundMethod.toLowerCase()] ?? dep.refundMethod
@@ -978,7 +978,7 @@ export class FinancialExportService {
         }
         const isRef = tx.rawType?.startsWith("refund") || tx.type === "REFUND";
         const signedAmt = isRef ? -Math.abs(tx.amount) : Math.abs(tx.amount);
-        const shortBook = tx.bookingId ? "#" + tx.bookingId.slice(0, 8).toUpperCase() : "-";
+        const shortBook = tx.bookingId ? tx.bookingId.slice(0, 8).toUpperCase() : "-";
         const shortTx = tx.id.length > 18 ? tx.id.slice(0, 18) + "..." : tx.id;
         const typeLbl = TRANSACTION_TYPE_LABELS[tx.type] ?? tx.type;
         const methodLbl = PAYMENT_METHOD_LABELS[(tx.method ?? "").toLowerCase()] ?? tx.method ?? "-";

@@ -34,7 +34,7 @@ export function BookingCard({ booking, viewerRole }: BookingCardProps) {
 
   const content = (
     <>
-      <p className="font-semibold text-ink">📋 Đơn thuê #{booking.code}</p>
+      <p className="font-semibold text-ink">📋 Đơn thuê {booking.code}</p>
       <p className="text-stone-600">{booking.statusLabel}</p>
       <p className="text-stone-600">
         📅 {formatDate(booking.rentalStartDate)} → {formatDate(booking.rentalEndDate)} ({booking.days} ngày)

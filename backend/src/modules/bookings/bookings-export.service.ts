@@ -177,7 +177,7 @@ export class BookingsExportService {
       doc
         .fillColor("#2B2625")
         .fontSize(9)
-        .text(`${txt("Mã đơn:")} #${data.id.slice(0, 8).toUpperCase()}`, 45, 106)
+        .text(`${txt("Mã đơn:")} ${data.id.slice(0, 8).toUpperCase()}`, 45, 106)
         .text(`${txt("Hình thức:")} ${isDelivery ? txt("GIAO HÀNG TẬN NƠI (DELIVERY)") : txt("NHẬN TẠI QUẦY (STORE PICKUP)")}`, 300, 106)
         .text(`${txt("Thời hạn thuê:")} ${fmtDate(data.rentalStartDate)} → ${fmtDate(data.rentalEndDate)} (${rentalDays} ${txt("ngày")})`, 45, 120)
         .text(`${txt("Ngày in:")} ${new Date().toLocaleDateString("vi-VN")}`, 300, 120);

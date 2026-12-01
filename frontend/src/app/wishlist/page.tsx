@@ -705,7 +705,7 @@ export default function WishlistPage() {
                                 >
                                   {item.name}
                                 </Link>
-                                <span className="text-[10px] text-stone-400">Mã: #{item.garmentId.slice(0, 8)}</span>
+                                <span className="text-[10px] text-stone-400">Mã: {item.garmentId.slice(0, 8)}</span>
                               </div>
                             </div>
                           </td>

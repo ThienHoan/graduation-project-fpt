@@ -84,7 +84,7 @@ export function CustomerExtensionHistoryModal({ bookingId, bookingCode, onClose 
                 Lịch Sử Gia Hạn Thuê Cổ Phục
               </h2>
               <p className="text-xs text-stone-500">
-                {bookingCode ? `Đơn thuê #${bookingCode}` : "Tất cả các lần gia hạn của bạn"}
+                {bookingCode ? `Đơn thuê ${bookingCode}` : "Tất cả các lần gia hạn của bạn"}
               </p>
             </div>
           </div>
@@ -160,7 +160,7 @@ export function CustomerExtensionHistoryModal({ bookingId, bookingCode, onClose 
                   <div className="flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
                       <span className="font-bold font-mono text-[#881337] bg-white px-2 py-0.5 rounded border border-stone-200">
-                        #{item.bookingCode}
+                        {item.bookingCode}
                       </span>
                       <span className="text-stone-500 font-medium">
                         {item.garmentName}

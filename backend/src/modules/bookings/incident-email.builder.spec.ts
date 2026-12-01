@@ -204,7 +204,7 @@ describe("incident-email.builder — email huỷ đơn / bỏ món theo 4 mục"
   it("tiêu đề + mã đơn + badge Đã hủy + lời chào", () => {
     const html = foundCancelledEmail();
     expect(html).toContain("Đơn thuê đã bị hủy");
-    expect(html).toContain("#BOOK1234");
+    expect(html).toContain("BOOK1234");
     expect(html).toContain("Đã hủy");
     expect(html).toContain("Chào Nguyễn Văn A,");
     // Câu mở đầu nêu lý do theo đúng loại sự cố của món.

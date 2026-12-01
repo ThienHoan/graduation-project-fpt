@@ -82,7 +82,7 @@ describe("BookingReturnReminderBuilder", () => {
       rentalEndDate: "2026-11-08",
     });
 
-    expect(noteWithoutExact).toContain("Hôm nay (08/11/2026) là ngày kết thúc kỳ thuê đơn #00000000 (trang phục).");
+    expect(noteWithoutExact).toContain("Hôm nay (08/11/2026) là ngày kết thúc kỳ thuê đơn 00000000 (trang phục).");
   });
 
   // 15. Không hardcode tiền phạt (sử dụng config/constant 10.000 đ/ngày)
@@ -165,7 +165,7 @@ describe("BookingReturnReminderBuilder", () => {
       garmentName: "Áo Nhật Bình",
     });
 
-    expect(summary).toContain("Hôm nay là hạn trả đơn #00000000 (Áo Nhật Bình)");
+    expect(summary).toContain("Hôm nay là hạn trả đơn 00000000 (Áo Nhật Bình)");
     expect(summary).toContain(`(${DEFAULT_RETURN_BUSINESS_HOURS})`);
     expect(summary).toContain(DEFAULT_RETURN_STORE_PHONE);
   });
@@ -265,7 +265,7 @@ describe("BookingReturnReminderBuilder", () => {
       pickupMethod: "delivery",
       scheduleType: "before_close",
     });
-    expect(summaryDelivery).toContain("[Nhắc lần 2 - 17h00] Hạn trả đơn #00000000");
+    expect(summaryDelivery).toContain("[Nhắc lần 2 - 17h00] Hạn trả đơn 00000000");
     expect(summaryDelivery).toContain("shipper lấy lại");
   });
 });

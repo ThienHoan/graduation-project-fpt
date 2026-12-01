@@ -674,7 +674,7 @@ export function StaffOverviewTab({ onSwitchTab, onSelectBooking }: StaffOverview
                         {/* Hàng 1: Mã đơn, Trạng thái, Sự kiện ca trực, Hình thức nhận, Thời gian tạo */}
                         <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                           <span className="font-bold text-xs text-ink tracking-wide">
-                            #{item.bookingCode}
+                            {item.bookingCode}
                           </span>
                           <span className={statusBadgeClass(st.color)}>
                             {st.label}
