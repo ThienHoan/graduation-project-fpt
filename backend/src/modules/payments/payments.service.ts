@@ -13,6 +13,7 @@ import { ConfigService } from "@nestjs/config";
 import { BookingStatus, PaymentStatus, Prisma } from "@prisma/client";
 import { PayOS } from "@payos/node";
 import { ok } from "../../common/api-response";
+import { primaryFrontendUrl } from "../../common/frontend-url";
 import { ensureCancellationRefunds } from "../../common/settlement/settlement.helper";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { AuthenticatedUser } from "../auth/auth-user";
@@ -123,7 +124,7 @@ export class PaymentsService {
       };
     });
 
-    const frontendUrl = this.config.get<string>("FRONTEND_URL") ?? "http://localhost:3000";
+    const frontendUrl = primaryFrontendUrl(this.config.get<string>("FRONTEND_URL"));
     try {
       const paymentLinkRes = await this.payos.paymentRequests.create({
         orderCode: intent.orderCode,
@@ -276,7 +277,7 @@ export class PaymentsService {
       return { paymentId: payment.id, orderCode };
     });
 
-    const frontendUrl = this.config.get<string>("FRONTEND_URL") ?? "http://localhost:3000";
+    const frontendUrl = primaryFrontendUrl(this.config.get<string>("FRONTEND_URL"));
     try {
       const link = await this.payos.paymentRequests.create({
         orderCode: intent.orderCode,
@@ -348,7 +349,7 @@ export class PaymentsService {
       return { paymentId: payment.id, orderCode };
     });
 
-    const frontendUrl = this.config.get<string>("FRONTEND_URL") ?? "http://localhost:3000";
+    const frontendUrl = primaryFrontendUrl(this.config.get<string>("FRONTEND_URL"));
     // Kèm `bookingId` để trang kết quả quay lại đúng trang sự cố của đơn.
     const returnUrl = `${frontendUrl}/booking/change-payment?requestId=${input.requestId}&bookingId=${input.bookingId}`;
     try {

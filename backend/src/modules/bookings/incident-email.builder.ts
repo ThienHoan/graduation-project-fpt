@@ -9,6 +9,8 @@
  * `notifications.service.ts` để email sự cố trông giống các email hệ thống khác.
  */
 
+import { primaryFrontendUrl } from "../../common/frontend-url";
+
 export type IncidentEmailItem = {
   name: string;
   sizeLabel?: string | null;
@@ -97,7 +99,7 @@ const SAND = "#e8e0d5";
 const CREAM = "#faf6f1";
 
 export function appBaseUrl(): string {
-  return (process.env.FRONTEND_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+  return primaryFrontendUrl(process.env.FRONTEND_URL);
 }
 
 export function incidentActionUrl(bookingId: string): string {
