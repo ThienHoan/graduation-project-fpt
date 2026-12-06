@@ -9,12 +9,10 @@ import { CameraCapture } from "@/components/try-on/camera-capture";
 import { ImageUpload } from "@/components/try-on/image-upload";
 import { SimilarGarments } from "@/components/try-on/similar-garments";
 import { TryonResultViewer } from "@/components/try-on/tryon-result-viewer";
-import { RealtimeTryOnModal } from "@/components/try-on/realtime-tryon-modal";
 import { HeritageMascot } from "@/components/mascot";
 import { AnimatedCamera, AnimatedSparkles, AnimatedShield, AnimatedCheckCircle } from "@/components/common/animated-icons";
 import {
   Sparkles,
-  Zap,
   Smile,
   User,
   Upload,
@@ -167,7 +165,6 @@ function TryOnInner() {
   const [quota, setQuota] = useState<TryonQuota | null>(null);
   const [factIndex, setFactIndex] = useState(0);
   const [progressPercent, setProgressPercent] = useState(15);
-  const [isRealtimeModalOpen, setIsRealtimeModalOpen] = useState(false);
 
   async function loadQuota() {
     if (!readStoredAccessToken()) {
@@ -465,31 +462,32 @@ function TryOnInner() {
           )}
         </section>
 
-        {/* Realtime Live Virtual Try-On Banner */}
-        <section className="relative overflow-hidden rounded-3xl border border-sand bg-gradient-to-br from-white via-parchment/60 to-amber-50/40 p-6 sm:p-8 shadow-sm">
-          <div className="absolute top-0 right-0 -mt-10 -mr-10 h-48 w-48 rounded-full bg-lotus/5 blur-3xl pointer-events-none" />
+        {/* Realtime Live Virtual Try-On Banner (Maintenance) */}
+        <section className="relative overflow-hidden rounded-3xl border border-amber-200/80 bg-gradient-to-br from-stone-50 via-parchment/50 to-amber-50/40 p-6 sm:p-8 shadow-sm">
           <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-2xl space-y-2">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-lotus/10 px-3 py-1 text-xs font-bold text-lotus ring-1 ring-lotus/20">
-                <Zap className="h-3.5 w-3.5 text-amber-500 fill-amber-500" />
-                <span>MỚI • CÔNG NGHỆ DECART WEBRTC</span>
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800 ring-1 ring-amber-300/70">
+                <Clock className="h-3.5 w-3.5 text-amber-700" />
+                <span>ĐANG BẢO TRÌ • GƯƠNG SOI LIVE</span>
               </div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold text-ink">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-stone-700">
                 Gương Soi Thử Đồ Trực Tiếp Qua Webcam (Real-time Live)
               </h2>
               <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-                Không cần tải ảnh hay chờ đợi tạo ảnh tĩnh. Bật webcam để AI khoác ngay tà áo cổ phục lên cơ thể bạn theo thời gian thực (Gương soi Flash 15s), tặng ngay Voucher giảm 10% khi hoàn tất trải nghiệm!
+                Tính năng Gương Soi Live đang được tạm dừng để bảo trì và nâng cấp hệ thống. Quý khách vui lòng sử dụng tính năng{" "}
+                <strong className="font-semibold text-ink">Thử đồ AI bằng ảnh chụp / tải ảnh</strong> ở bên dưới.
               </p>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <button
                 type="button"
-                onClick={() => setIsRealtimeModalOpen(true)}
-                className="inline-flex items-center justify-center gap-2.5 rounded-2xl bg-lotus px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-lotus/25 hover:bg-lotus/90 transition transform active:scale-95"
+                disabled
+                aria-disabled="true"
+                className="inline-flex cursor-not-allowed items-center justify-center gap-2.5 rounded-2xl border border-stone-200 bg-stone-200/80 px-6 py-3.5 text-sm font-bold text-stone-500"
               >
                 <Camera className="h-4 w-4" />
-                <span>Bật Gương Soi Live</span>
+                <span>Gương Soi Live (Đang bảo trì)</span>
               </button>
             </div>
           </div>
@@ -1076,14 +1074,6 @@ function TryOnInner() {
           </div>
         </div>
       )}
-
-      {/* Realtime Decart Try-On Modal */}
-      <RealtimeTryOnModal
-        isOpen={isRealtimeModalOpen}
-        onClose={() => setIsRealtimeModalOpen(false)}
-        initialGarment={groups[selectedGroupIdx] ?? null}
-        garments={groups}
-      />
 
       <CustomerFooter />
     </div>

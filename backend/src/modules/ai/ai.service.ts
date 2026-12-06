@@ -1,4 +1,5 @@
 import * as crypto from "node:crypto";
+import { fal } from "@fal-ai/client";
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from "@nestjs/common";
 import { TryonStatus, Prisma, type TryonCategory } from "@prisma/client";
 import { ok } from "../../common/api-response";
@@ -57,7 +58,7 @@ const AI_PRODUCT_CONTEXT_INTENTS = new Set(["ai.sizing", "ai.comparison"]);
 
 const REPLICATE_API = "https://api.replicate.com/v1";
 const DEFAULT_FACE_SWAP_MODEL = "cdingram/face-swap";
-const DEFAULT_FULL_BODY_MODEL = "yisol/idm-vton";
+const DEFAULT_FULL_BODY_MODEL = "fal-ai/fashn/tryon/v1.6" as const;
 const DEFAULT_MAX_IMAGE_MB = 8;
 const DEFAULT_POLL_INTERVAL_MS = 2000;
 const DEFAULT_TIMEOUT_SECONDS = 180;
@@ -126,7 +127,7 @@ type ReplicatePrediction = {
   error?: string;
 };
 
-type ReplicateResult = {
+type TryonModelResult = {
   url: string;
   model: string;
   predictionId: string;
@@ -147,7 +148,7 @@ export class AiService implements OnModuleInit {
     if (this.tryonQueueService) {
       this.tryonQueueService.setHandlers(
         async (job) => {
-          const res = await this.callReplicate(
+          const res = await this.generateTryonImage(
             job.mode,
             job.userImageDataUri,
             job.garmentImageUrl,
@@ -163,7 +164,7 @@ export class AiService implements OnModuleInit {
             inputSchema: res.inputSchema,
           };
         },
-        async (replicateUrl, requestId) => this.persistResultImage(replicateUrl, requestId),
+        async (resultUrl, requestId) => this.persistResultImage(resultUrl, requestId),
       );
     }
   }
@@ -187,7 +188,8 @@ export class AiService implements OnModuleInit {
     const garmentImageUrl =
       size.garments.tryonReferenceUrl ?? size.garments.images[0]?.imageUrl ?? "";
     const tryonCategory: TryonCategory =
-      size.garments.category?.tryonCategory ?? "dresses";
+      size.garments.category?.tryonCategory ??
+      (/\bvest\b/i.test(size.garments.category?.name ?? "") ? "upper_body" : "dresses");
     if (!garmentImageUrl) {
       throw new BadRequestException(
         "Trang phục này chưa có ảnh mẫu. Vui lòng chọn trang phục khác.",
@@ -362,9 +364,9 @@ export class AiService implements OnModuleInit {
       },
     });
 
-    let result: ReplicateResult;
+    let result: TryonModelResult;
     try {
-      result = await this.callReplicate(
+      result = await this.generateTryonImage(
         dto.mode,
         image.dataUri,
         garmentImageUrl,
@@ -375,7 +377,7 @@ export class AiService implements OnModuleInit {
       );
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Unknown AI error";
-      console.error("[AI] Replicate error:", message);
+      console.error("[AI] Try-on provider error:", message);
       await this.prisma.tryonRequest.update({
         where: { id: request.id },
         data: { status: TryonStatus.failed, errorMessage: message },
@@ -485,7 +487,7 @@ export class AiService implements OnModuleInit {
     });
   }
 
-  private async callReplicate(
+  private async generateTryonImage(
     mode: TryonMode,
     userImageDataUri: string,
     garmentImageUrl: string,
@@ -493,13 +495,16 @@ export class AiService implements OnModuleInit {
     category: TryonCategory,
     sizeLabel?: string,
     fitType: "loose" | "tight" | "regular" = "regular",
-  ): Promise<ReplicateResult> {
-    const apiToken = process.env.REPLICATE_API_TOKEN;
-    if (!apiToken) throw new Error("REPLICATE_API_TOKEN not configured");
-
-    const model = this.getModelPath(mode);
-    const { input, inputSchema } = this.buildReplicateInput(
-      mode,
+  ): Promise<TryonModelResult> {
+    if (mode === "face_swap") {
+      return this.callReplicateFaceSwap(
+        userImageDataUri,
+        garmentImageUrl,
+        sizeLabel,
+        fitType,
+      );
+    }
+    return this.callFalTryon(
       userImageDataUri,
       garmentImageUrl,
       garmentName,
@@ -507,12 +512,29 @@ export class AiService implements OnModuleInit {
       sizeLabel,
       fitType,
     );
+  }
+
+  private async callReplicateFaceSwap(
+    userImageDataUri: string,
+    garmentImageUrl: string,
+    sizeLabel?: string,
+    fitType: "loose" | "tight" | "regular" = "regular",
+  ): Promise<TryonModelResult> {
+    const apiToken = process.env.REPLICATE_API_TOKEN;
+    if (!apiToken) throw new Error("REPLICATE_API_TOKEN not configured");
+
+    const model = process.env.REPLICATE_FACE_SWAP_MODEL?.trim() || DEFAULT_FACE_SWAP_MODEL;
+    const inputSchema = "face-swap";
+    const input: Record<string, unknown> = {
+      input_image: garmentImageUrl,
+      swap_image: userImageDataUri,
+    };
 
     this.logger.debug(`Fetching version for ${model}...`);
     const version = await this.fetchLatestModelVersion(model, apiToken);
 
     this.logger.debug(`POST ${REPLICATE_API}/predictions → ${model}:${version}`);
-    this.logger.debug(`mode=${mode} model=${model} size=${sizeLabel ?? "N/A"} fitType=${fitType} inputKeys=${Object.keys(input).join(",")}`);
+    this.logger.debug(`mode=face_swap model=${model} size=${sizeLabel ?? "N/A"} fitType=${fitType} inputKeys=${Object.keys(input).join(",")}`);
 
     let prediction = await this.createPrediction(version, input, apiToken);
     this.logger.debug(`Prediction ${prediction.id}: ${prediction.status}`);
@@ -523,75 +545,6 @@ export class AiService implements OnModuleInit {
 
     this.logger.debug(`Success: prediction=${prediction.id} url=${url.substring(0, 80)}`);
     return { url, model, predictionId: prediction.id, inputSchema };
-  }
-
-  private getModelPath(mode: TryonMode): string {
-    return mode === "face_swap"
-      ? process.env.REPLICATE_FACE_SWAP_MODEL?.trim() || DEFAULT_FACE_SWAP_MODEL
-      : process.env.REPLICATE_FULL_BODY_MODEL?.trim() || DEFAULT_FULL_BODY_MODEL;
-  }
-
-  private buildReplicateInput(
-    mode: TryonMode,
-    userImageDataUri: string,
-    garmentImageUrl: string,
-    garmentName: string,
-    category: TryonCategory,
-    sizeLabel?: string,
-    fitType: "loose" | "tight" | "regular" = "regular",
-  ): { input: Record<string, unknown>; inputSchema: string } {
-    if (mode === "face_swap") {
-      return {
-        inputSchema: "face-swap",
-        input: {
-          input_image: garmentImageUrl,
-          swap_image: userImageDataUri,
-        },
-      };
-    }
-
-    const garmentPrompt = this.buildGarmentPreservationPrompt(garmentName, sizeLabel, fitType);
-
-    return {
-      inputSchema: "idm-vton",
-      input: {
-        human_img: userImageDataUri,
-        garm_img: garmentImageUrl,
-        garment_des: garmentPrompt,
-        category,
-        crop: true,
-        steps: 35,
-      },
-    };
-  }
-
-  private buildGarmentPreservationPrompt(
-    garmentName: string,
-    sizeLabel?: string,
-    fitType: "loose" | "tight" | "regular" = "regular",
-  ): string {
-    let sizeContext = sizeLabel
-      ? `Tailored fit proportioned for size ${sizeLabel}.`
-      : "Render authentic garment proportions.";
-
-    if (fitType === "loose") {
-      sizeContext += " Oversized baggy loose silhouette. The garment is visibly larger than the person's body frame: drooping shoulder seams falling visibly past the shoulders, deep loose folds and excess fabric bunching around the waist and hips, extra long sleeves covering the wrists, and an elongated flowing hem draping low towards the floor. Show the visual appearance of an oversized, loose-fitting outfit.";
-    } else if (fitType === "tight") {
-      sizeContext += " Snug tight-fitting silhouette with visible fabric tension. The garment is noticeably small on the person: taut fabric stretched tight across the chest and torso with visible horizontal tension pull lines, fitted high armholes, cropped shorter sleeves exposing the wrists, and a shorter hemline resting visibly higher above the ankles. Show the visual appearance of a tight, form-fitting outfit.";
-    } else {
-      sizeContext += " Balanced regular fit conforming naturally to the body contours with authentic fabric weight, elegant waist contour, and flowing traditional hemline with natural drape.";
-    }
-
-    return [
-      `Exact virtual try-on of the reference garment: ${garmentName}.`,
-      sizeContext,
-      "Dress the person in the exact same traditional Vietnamese garment shown in the reference image.",
-      "Preserve the garment identity faithfully: same main color, same secondary colors, same fabric texture, same fabric sheen, same embroidery, same floral or decorative patterns, same pattern placement, same trim, same seams, and same edge lines.",
-      "Pay special attention to the collar and neckline: preserve the exact collar height, collar shape, collar opening, button or placket line, shoulder seams, sleeve cuffs, and sleeve length.",
-      "For áo dài, áo tấc, ngũ thân, nhật bình, and other Vietnamese traditional garments, preserve the long front and back panels, side slits, layered structure, traditional silhouette, and matching pants if visible.",
-      "Do not redesign the outfit. Do not change the collar, neckline, sleeve shape, color, pattern, fabric identity, decorations, cultural style, or garment category.",
-      "Only adapt the garment naturally to the person's body pose and lighting while keeping the reference garment visually identical with soft, natural cloth wrinkles and shadows.",
-    ].join(" ");
   }
 
   private async fetchLatestModelVersion(model: string, apiToken: string): Promise<string> {
@@ -696,6 +649,60 @@ export class AiService implements OnModuleInit {
     return null;
   }
 
+  private async callFalTryon(
+    userImageDataUri: string,
+    garmentImageUrl: string,
+    garmentName: string,
+    category: TryonCategory,
+    sizeLabel?: string,
+    fitType: "loose" | "tight" | "regular" = "regular",
+  ): Promise<TryonModelResult> {
+    const falKey = process.env.FAL_KEY?.trim();
+    if (!falKey) throw new Error("FAL_KEY not configured");
+
+    fal.config({ credentials: falKey });
+
+    const pollIntervalMs = this.getPositiveNumberEnv("AI_TRYON_POLL_INTERVAL_MS", DEFAULT_POLL_INTERVAL_MS);
+    const timeoutSeconds = this.getPositiveNumberEnv("AI_TRYON_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS);
+    const timeout = timeoutSeconds * 1000;
+
+    const model = DEFAULT_FULL_BODY_MODEL;
+    const inputSchema = "fashn/tryon/v1.6";
+    const fashnCategory = this.mapFashnCategory(category, garmentName);
+
+    this.logger.debug(
+      `fal.subscribe → ${model} (mode=full_body, category=${fashnCategory}, size=${sizeLabel ?? "N/A"}, fitType=${fitType})`,
+    );
+
+    const result = await fal.subscribe(DEFAULT_FULL_BODY_MODEL, {
+      input: {
+        model_image: userImageDataUri,
+        garment_image: garmentImageUrl,
+        category: fashnCategory,
+        mode: "balanced",
+      },
+      pollInterval: pollIntervalMs,
+      timeout,
+    });
+
+    const url = result.data?.images?.[0]?.url;
+    if (!url) throw new Error("No output from fal.ai");
+
+    const predictionId = result.requestId || `fal-${crypto.randomUUID()}`;
+    this.logger.debug(`Success: requestId=${predictionId} url=${url.substring(0, 80)}`);
+    return { url, model, predictionId, inputSchema };
+  }
+
+  private mapFashnCategory(
+    category: TryonCategory,
+    garmentName: string,
+  ): "one-pieces" | "tops" {
+    if (category === "upper_body" || /\bvest\b/i.test(garmentName)) {
+      return "tops";
+    }
+    return "one-pieces";
+  }
+
   public toAccessibleImageUrl(url: string): string {
     if (!url) return url;
     // Nếu URL từ replicate.delivery (thường bị các ISP Việt Nam chặn/DNS sinkhole), bọc qua CDN proxy an toàn
@@ -706,29 +713,28 @@ export class AiService implements OnModuleInit {
     return url;
   }
 
-  private async persistResultImage(replicateUrl: string, requestId: string): Promise<string | null> {
+  private async persistResultImage(resultUrl: string, requestId: string): Promise<string | null> {
     const baseUrl = process.env.SUPABASE_URL?.replace(/\/$/, "");
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     const bucket = process.env.SUPABASE_TRYON_BUCKET?.trim() || "tryon-results";
 
     if (!baseUrl || !serviceRoleKey) {
-      console.warn("[AI] Supabase storage chưa cấu hình, giữ URL Replicate tạm thời.");
+      console.warn("[AI] Supabase storage chưa cấu hình, giữ URL kết quả AI tạm thời.");
       return null;
     }
 
     try {
-      // 1. Tải ảnh từ Replicate (có cơ chế fallback proxy nếu mạng ISP chặn kết nối trực tiếp replicate.delivery)
+      // 1. Tải ảnh từ AI provider (có fallback proxy nếu là URL replicate.delivery cũ)
       let imageRes: Response;
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 8000);
-        imageRes = await fetch(replicateUrl, { signal: controller.signal });
+        imageRes = await fetch(resultUrl, { signal: controller.signal });
         clearTimeout(timer);
         if (!imageRes.ok) throw new Error(`HTTP ${imageRes.status}`);
       } catch {
-        // Fallback: Tải qua CDN Proxy an toàn vì domain replicate.delivery thường bị ISP Việt Nam chặn DNS / SNI reset
-        const proxyUrl = this.toAccessibleImageUrl(replicateUrl);
-        this.logger.debug(`[AI] Replicate CDN tải trực tiếp gặp sự cố, chuyển sang tải qua CDN Proxy an toàn: ${proxyUrl}`);
+        const proxyUrl = this.toAccessibleImageUrl(resultUrl);
+        this.logger.debug(`[AI] Tải ảnh trực tiếp gặp sự cố, thử tải qua URL fallback: ${proxyUrl}`);
         imageRes = await fetch(proxyUrl);
         if (!imageRes.ok) {
           throw new Error(`download proxy failed ${imageRes.status}: ${(await imageRes.text()).substring(0, 150)}`);

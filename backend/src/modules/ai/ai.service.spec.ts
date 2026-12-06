@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { fal } from "@fal-ai/client";
 import { AiService } from "./ai.service";
 
 const MOCK_CATALOG = [
@@ -194,11 +195,17 @@ describe("AiService", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     global.fetch = originalFetch;
     delete process.env.AI_API_KEY;
     delete process.env.AI_MODEL;
     delete process.env.OPENROUTER_API_KEY;
     delete process.env.OPENROUTER_MODEL;
+    delete process.env.FAL_KEY;
+    delete process.env.REPLICATE_API_TOKEN;
+    delete process.env.REPLICATE_FACE_SWAP_MODEL;
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   });
 
   describe("productAdvisor", () => {
@@ -929,6 +936,318 @@ describe("AiService", () => {
       expect(res.success).toBe(true);
       expect(res.data?.status).toBe("pending");
       expect(res.data?.queuePosition).toBe(2);
+    });
+
+    it("calls fal-ai/fashn/tryon/v1.6 with category 'one-pieces' for full_body dresses and persists result.data.images[0].url", async () => {
+      process.env.FAL_KEY = "test-fal-key";
+      delete process.env.SUPABASE_URL;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      const configSpy = vi.spyOn(fal, "config").mockImplementation(() => {});
+      const subscribeSpy = vi.spyOn(fal, "subscribe").mockResolvedValue({
+        data: { images: [{ url: "https://fal.media/files/tryon-result.png" }] },
+        requestId: "fal-req-123",
+      } as any);
+
+      prisma.garment_sizes = {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "size-1",
+          garment_id: "g-1",
+          size_label: "M",
+          is_active: true,
+          garments: {
+            name: "Áo dài đỏ thêu sen",
+            tryonReferenceUrl: "https://example.com/ao-dai.jpg",
+            images: [],
+            category: { name: "Áo dài", tryonCategory: "dresses" },
+          },
+        }),
+      };
+      prisma.tryonResult = {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "res-1" }),
+      };
+      prisma.tryonRequest = {
+        count: vi.fn().mockResolvedValue(0),
+        create: vi.fn().mockResolvedValue({ id: "req-1" }),
+        update: vi.fn().mockResolvedValue({ id: "req-1" }),
+      };
+
+      const res = await service.createTryon(
+        {
+          garmentSizeId: "size-1",
+          mode: "full_body",
+          imageBase64: validImageUri,
+        },
+        "customer-1",
+      );
+
+      expect(configSpy).toHaveBeenCalledWith({ credentials: "test-fal-key" });
+      expect(subscribeSpy).toHaveBeenCalledWith(
+        "fal-ai/fashn/tryon/v1.6",
+        expect.objectContaining({
+          input: {
+            model_image: validImageUri,
+            garment_image: "https://example.com/ao-dai.jpg",
+            category: "one-pieces",
+            mode: "balanced",
+          },
+        }),
+      );
+      expect(prisma.tryonRequest.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "req-1" },
+          data: expect.objectContaining({
+            replicatePredictionId: "fal-req-123",
+          }),
+        }),
+      );
+      expect(prisma.tryonResult.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            resultImageUrl: "https://fal.media/files/tryon-result.png",
+          }),
+        }),
+      );
+      expect(res.success).toBe(true);
+      expect(res.data?.resultImageUrl).toBe("https://fal.media/files/tryon-result.png");
+    });
+
+    it("passes category 'tops' to fal-ai/fashn/tryon/v1.6 when garment is a vest", async () => {
+      process.env.FAL_KEY = "test-fal-key";
+      vi.spyOn(fal, "config").mockImplementation(() => {});
+      const subscribeSpy = vi.spyOn(fal, "subscribe").mockResolvedValue({
+        data: { images: [{ url: "https://fal.media/files/vest-result.png" }] },
+        requestId: "fal-req-vest",
+      } as any);
+
+      prisma.garment_sizes = {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "size-vest",
+          garment_id: "g-vest",
+          size_label: "L",
+          is_active: true,
+          garments: {
+            name: "Bộ vest đen 3 mảnh",
+            tryonReferenceUrl: "https://example.com/vest.jpg",
+            images: [],
+            category: { name: "Vest", tryonCategory: "upper_body" },
+          },
+        }),
+      };
+      prisma.tryonResult = {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "res-vest" }),
+      };
+      prisma.tryonRequest = {
+        count: vi.fn().mockResolvedValue(0),
+        create: vi.fn().mockResolvedValue({ id: "req-vest" }),
+        update: vi.fn().mockResolvedValue({ id: "req-vest" }),
+      };
+
+      await service.createTryon(
+        {
+          garmentSizeId: "size-vest",
+          mode: "full_body",
+          imageBase64: validImageUri,
+        },
+        "customer-1",
+      );
+
+      expect(subscribeSpy).toHaveBeenCalledWith(
+        "fal-ai/fashn/tryon/v1.6",
+        expect.objectContaining({
+          input: {
+            model_image: validImageUri,
+            garment_image: "https://example.com/vest.jpg",
+            category: "tops",
+            mode: "balanced",
+          },
+        }),
+      );
+    });
+
+    it("calls Replicate cdingram/face-swap for face_swap with input_image and swap_image", async () => {
+      process.env.REPLICATE_API_TOKEN = "test-replicate-token";
+
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          text: async () => JSON.stringify({ latest_version: { id: "ver-face-1" } }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          text: async () =>
+            JSON.stringify({
+              id: "rep-pred-face",
+              status: "succeeded",
+              output: "https://replicate.delivery/pbxt/face-swap-result.png",
+            }),
+        });
+      global.fetch = fetchMock as any;
+
+      prisma.garment_sizes = {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "size-1",
+          garment_id: "g-1",
+          size_label: "M",
+          is_active: true,
+          garments: {
+            name: "Áo dài đỏ thêu sen",
+            tryonReferenceUrl: "https://example.com/lookbook.jpg",
+            images: [],
+            category: { name: "Áo dài", tryonCategory: "dresses" },
+          },
+        }),
+      };
+      prisma.tryonResult = {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "res-face" }),
+      };
+      prisma.tryonRequest = {
+        count: vi.fn().mockResolvedValue(0),
+        create: vi.fn().mockResolvedValue({ id: "req-face" }),
+        update: vi.fn().mockResolvedValue({ id: "req-face" }),
+      };
+
+      const res = await service.createTryon(
+        {
+          garmentSizeId: "size-1",
+          mode: "face_swap",
+          imageBase64: validImageUri,
+        },
+        "customer-1",
+      );
+
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        1,
+        "https://api.replicate.com/v1/models/cdingram/face-swap",
+        expect.objectContaining({
+          headers: { Authorization: "Token test-replicate-token" },
+        }),
+      );
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        2,
+        "https://api.replicate.com/v1/predictions",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({
+            version: "ver-face-1",
+            input: {
+              input_image: "https://example.com/lookbook.jpg",
+              swap_image: validImageUri,
+            },
+          }),
+        }),
+      );
+      expect(prisma.tryonRequest.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "req-face" },
+          data: expect.objectContaining({
+            replicatePredictionId: "rep-pred-face",
+          }),
+        }),
+      );
+      expect(res.success).toBe(true);
+      expect(res.data?.resultImageUrl).toBe(
+        "https://images.weserv.nl/?url=replicate.delivery%2Fpbxt%2Fface-swap-result.png",
+      );
+    });
+
+    it("fails cleanly when FAL_KEY is missing for full_body", async () => {
+      delete process.env.FAL_KEY;
+
+      prisma.garment_sizes = {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "size-1",
+          garment_id: "g-1",
+          size_label: "M",
+          is_active: true,
+          garments: {
+            name: "Áo dài đỏ thêu sen",
+            tryonReferenceUrl: "https://example.com/lookbook.jpg",
+            images: [],
+            category: { name: "Áo dài", tryonCategory: "dresses" },
+          },
+        }),
+      };
+      prisma.tryonResult = {
+        findFirst: vi.fn().mockResolvedValue(null),
+      };
+      prisma.tryonRequest = {
+        count: vi.fn().mockResolvedValue(0),
+        create: vi.fn().mockResolvedValue({ id: "req-err" }),
+        update: vi.fn().mockResolvedValue({ id: "req-err" }),
+      };
+
+      await expect(
+        service.createTryon(
+          {
+            garmentSizeId: "size-1",
+            mode: "full_body",
+            imageBase64: validImageUri,
+          },
+          "customer-1",
+        ),
+      ).rejects.toThrow("FAL_KEY not configured");
+
+      expect(prisma.tryonRequest.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "req-err" },
+          data: expect.objectContaining({
+            status: "failed",
+            errorMessage: "FAL_KEY not configured",
+          }),
+        }),
+      );
+    });
+
+    it("fails cleanly when REPLICATE_API_TOKEN is missing for face_swap", async () => {
+      delete process.env.REPLICATE_API_TOKEN;
+
+      prisma.garment_sizes = {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "size-1",
+          garment_id: "g-1",
+          size_label: "M",
+          is_active: true,
+          garments: {
+            name: "Áo dài đỏ thêu sen",
+            tryonReferenceUrl: "https://example.com/lookbook.jpg",
+            images: [],
+            category: { name: "Áo dài", tryonCategory: "dresses" },
+          },
+        }),
+      };
+      prisma.tryonResult = {
+        findFirst: vi.fn().mockResolvedValue(null),
+      };
+      prisma.tryonRequest = {
+        count: vi.fn().mockResolvedValue(0),
+        create: vi.fn().mockResolvedValue({ id: "req-err-rep" }),
+        update: vi.fn().mockResolvedValue({ id: "req-err-rep" }),
+      };
+
+      await expect(
+        service.createTryon(
+          {
+            garmentSizeId: "size-1",
+            mode: "face_swap",
+            imageBase64: validImageUri,
+          },
+          "customer-1",
+        ),
+      ).rejects.toThrow("REPLICATE_API_TOKEN not configured");
+
+      expect(prisma.tryonRequest.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "req-err-rep" },
+          data: expect.objectContaining({
+            status: "failed",
+            errorMessage: "REPLICATE_API_TOKEN not configured",
+          }),
+        }),
+      );
     });
   });
 });

@@ -26,7 +26,6 @@ import { addToCart, cartCount } from "@/lib/cart";
 import { getMyChatConversation, sendProductCardMessage } from "@/lib/chat";
 import { ReviewModal } from "@/components/customer/review-modal";
 import { OptimizedImage } from "@/components/common/optimized-image";
-import { RealtimeTryOnModal } from "@/components/try-on/realtime-tryon-modal";
 import { WishlistButton } from "@/components/common/wishlist-button";
 import {
   ChevronRight,
@@ -83,7 +82,6 @@ export default function GarmentDetailPage({ params }: { params: Promise<{ slug: 
     fit?: string;
   }>({});
   const [showReviewModal, setShowReviewModal] = useState(false);
-  const [isRealtimeModalOpen, setIsRealtimeModalOpen] = useState(false);
 
   // Số đo người dùng & Smart Size Matching
   const [customerMeas, setCustomerMeas] = useState<CustomerMeasurement | null>(null);
@@ -897,12 +895,12 @@ export default function GarmentDetailPage({ params }: { params: Promise<{ slug: 
                         <h3 className="text-lg font-bold text-ink">
                           Ướm Thử Y Phục Với AI
                         </h3>
-                        <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-500/20">
-                          Webcam Live AI
+                        <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-500/30">
+                          Live AI • Đang bảo trì
                         </span>
                       </div>
                       <p className="mt-1 text-xs leading-relaxed text-stone-600">
-                        Ướm thử bộ cổ phục này lên dáng người bạn qua Webcam thời gian thực hoặc tạo ảnh chân dung.
+                        Gương Soi Live đang bảo trì tạm thời. Bạn vẫn có thể thử ghép mặt hoặc mặc toàn thân bằng ảnh tĩnh.
                       </p>
                     </div>
                   </div>
@@ -911,11 +909,12 @@ export default function GarmentDetailPage({ params }: { params: Promise<{ slug: 
                 <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setIsRealtimeModalOpen(true)}
-                    className="flex items-center justify-center gap-2 rounded-xl bg-lotus px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-lotus/90 transition"
+                    disabled
+                    aria-disabled="true"
+                    className="flex cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-stone-200 bg-stone-100 px-4 py-2.5 text-xs font-semibold text-stone-400"
                   >
                     <Camera className="h-3.5 w-3.5" />
-                    <span>Bật Gương Soi Live (Webcam)</span>
+                    <span>Gương Soi Live (Đang bảo trì)</span>
                   </button>
 
                   <Link
@@ -1344,14 +1343,6 @@ export default function GarmentDetailPage({ params }: { params: Promise<{ slug: 
             }}
           />
         )}
-
-        {/* Realtime Decart Try-On Modal */}
-        <RealtimeTryOnModal
-          isOpen={isRealtimeModalOpen}
-          onClose={() => setIsRealtimeModalOpen(false)}
-          initialGarment={group}
-          garments={group ? [group] : []}
-        />
       </main>
 
       <CustomerFooter />

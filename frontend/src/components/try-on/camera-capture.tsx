@@ -44,30 +44,22 @@ function getCameraErrorMessage(error: unknown) {
   }
 }
 
-function waitForEvent(target: EventTarget, eventName: string, timeoutMs = 3000) {
-  return new Promise<void>((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
-      target.removeEventListener(eventName, onEvent);
-      reject(new Error(`Timeout waiting for ${eventName}`));
-    }, timeoutMs);
-
-    function onEvent() {
-      window.clearTimeout(timeout);
-      resolve();
-    }
-
-    target.addEventListener(eventName, onEvent, { once: true });
-  });
-}
-
 function waitForAnimationFrame() {
   return new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
 }
 
-async function waitForUsableVideoFrame(video: HTMLVideoElement, timeoutMs = 5000) {
+async function waitForUsableVideoFrame(
+  video: HTMLVideoElement,
+  stream?: MediaStream | null,
+  timeoutMs = 5000,
+) {
   const startedAt = Date.now();
 
   while (Date.now() - startedAt < timeoutMs) {
+    if (stream && stream.getVideoTracks().every((track) => track.readyState !== "live")) {
+      throw new Error("Camera stream is no longer active");
+    }
+
     if (video.paused) {
       await video.play().catch(() => undefined);
     }
@@ -106,6 +98,8 @@ export function CameraCapture({ onCapture }: CameraCaptureProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const countdownTimerRef = useRef<number | null>(null);
+  const isCapturingRef = useRef(false);
+  const startSeqRef = useRef(0);
   const [isCameraReady, setIsCameraReady] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -140,6 +134,7 @@ export function CameraCapture({ onCapture }: CameraCaptureProps) {
   async function startCamera() {
     setErrorMsg(null);
     stopCamera();
+    const seq = ++startSeqRef.current;
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setErrorMsg("Trình duyệt không hỗ trợ camera. Vui lòng upload ảnh thay thế.");
@@ -148,19 +143,26 @@ export function CameraCapture({ onCapture }: CameraCaptureProps) {
 
     try {
       const stream = await requestCamera();
+      if (seq !== startSeqRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
-        await waitForUsableVideoFrame(videoRef.current);
+        await waitForUsableVideoFrame(videoRef.current, stream);
       }
+      if (seq !== startSeqRef.current) return;
       setIsCameraReady(true);
     } catch (error) {
+      if (seq !== startSeqRef.current) return;
       setErrorMsg(getCameraErrorMessage(error));
     }
   }
 
   function stopCamera() {
+    startSeqRef.current += 1;
     clearCountdown();
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
@@ -169,56 +171,63 @@ export function CameraCapture({ onCapture }: CameraCaptureProps) {
   }
 
   async function capturePhoto() {
+    if (isCapturingRef.current) return;
     const video = videoRef.current;
-    if (!video) return;
+    const stream = streamRef.current;
+    if (!video || !stream) return;
 
+    isCapturingRef.current = true;
     setErrorMsg(null);
 
     try {
-      await waitForUsableVideoFrame(video);
-    } catch {
-      setErrorMsg("Camera chưa sẵn sàng. Vui lòng đợi một chút rồi chụp lại.");
-      return;
+      try {
+        await waitForUsableVideoFrame(video, stream);
+      } catch {
+        if (!streamRef.current) return;
+        setErrorMsg("Camera chưa sẵn sàng. Vui lòng đợi một chút rồi chụp lại.");
+        return;
+      }
+
+      if (!streamRef.current || !video.videoWidth || !video.videoHeight) {
+        return;
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) return;
+
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      if (isCanvasNearlyBlack(canvas)) {
+        setErrorMsg("Ảnh chụp bị tối/đen. Vui lòng đứng nơi đủ sáng và chụp lại, hoặc dùng Upload ảnh.");
+        return;
+      }
+
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+      setPreviewUrl(dataUrl);
+      onCapture(stripDataUriPrefix(dataUrl));
+      stopCamera();
+    } finally {
+      isCapturingRef.current = false;
     }
-
-    if (!video.videoWidth || !video.videoHeight) {
-      setErrorMsg("Camera chưa trả về kích thước ảnh. Vui lòng thử lại hoặc upload ảnh.");
-      return;
-    }
-
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) return;
-
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    if (isCanvasNearlyBlack(canvas)) {
-      setErrorMsg("Ảnh chụp bị tối/đen. Vui lòng đứng nơi đủ sáng và chụp lại, hoặc dùng Upload ảnh.");
-      return;
-    }
-
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
-    setPreviewUrl(dataUrl);
-    onCapture(stripDataUriPrefix(dataUrl));
-    stopCamera();
   }
 
   function startCountdown() {
-    if (!isCameraReady || countdown !== null) return;
+    if (!isCameraReady || countdown !== null || isCapturingRef.current) return;
 
     setErrorMsg(null);
-    setCountdown(3);
+    let remaining = 3;
+    setCountdown(remaining);
+
     countdownTimerRef.current = window.setInterval(() => {
-      setCountdown((current) => {
-        if (current === null) return null;
-        if (current <= 1) {
-          clearCountdown();
-          window.setTimeout(() => void capturePhoto(), 0);
-          return null;
-        }
-        return current - 1;
-      });
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearCountdown();
+        void capturePhoto();
+        return;
+      }
+      setCountdown(remaining);
     }, 1000);
   }
 
@@ -239,6 +248,7 @@ export function CameraCapture({ onCapture }: CameraCaptureProps) {
           <video
             ref={videoRef}
             className="aspect-[3/4] w-full bg-stone-100 object-cover"
+            autoPlay
             playsInline
             muted
           />

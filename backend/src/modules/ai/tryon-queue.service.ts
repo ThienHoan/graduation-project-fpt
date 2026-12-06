@@ -26,7 +26,7 @@ export type JobProcessor = (job: TryonJob) => Promise<{
   inputSchema: string;
 }>;
 
-export type ResultPersister = (replicateUrl: string, requestId: string) => Promise<string | null>;
+export type ResultPersister = (resultUrl: string, requestId: string) => Promise<string | null>;
 
 @Injectable()
 export class TryonQueueService implements OnModuleInit {
@@ -125,7 +125,7 @@ export class TryonQueueService implements OnModuleInit {
       try {
         this.logger.log(`Job ${job.requestId}: Lần chạy ${attempt}/${this.maxRetries + 1}`);
 
-        // Gọi model AI (Replicate)
+        // Gọi model AI (face_swap → Replicate, full_body → fal.ai)
         const result = await this.processor(job);
 
         // Lưu ảnh về Supabase Storage
