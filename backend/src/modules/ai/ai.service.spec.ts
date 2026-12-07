@@ -1250,4 +1250,80 @@ describe("AiService", () => {
       );
     });
   });
+
+  describe("compareInspectionPhotos", () => {
+    const savedEnv = { ...process.env };
+
+    afterEach(() => {
+      process.env = { ...savedEnv };
+      vi.restoreAllMocks();
+    });
+
+    it("rejects when afterImages only contain local blob: URLs", async () => {
+      const svc = new AiService({} as never, createMockPricing());
+
+      await expect(
+        svc.compareInspectionPhotos({
+          beforeImages: ["https://example.com/before.jpg"],
+          afterImages: ["blob:http://localhost:3000/55abfe81-1594-455a-8721-2ebbc34f23bf"],
+        }),
+      ).rejects.toThrow(/blob/i);
+    });
+
+    it("filters out blob: URLs from beforeImages and afterImages before calling OpenRouter", async () => {
+      process.env.OPENROUTER_API_KEY = "test-or-key";
+      const svc = new AiService({} as never, createMockPricing());
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    overallCondition: "major_damage",
+                    conditionScore: 50,
+                    summary: "Rách lớn ở vạt áo.",
+                    recommendedAction: "damaged",
+                    actionReason: "Hư hại kết cấu vải.",
+                    detectedIssues: [
+                      {
+                        findingType: "Rách vải lớn",
+                        severity: "high",
+                        description: "Rách vạt áo dài hơn 5cm.",
+                        suggestedPenalty: 250000,
+                      },
+                    ],
+                    totalSuggestedPenalty: 250000,
+                    confidence: 0.92,
+                  }),
+                },
+              },
+            ],
+          }),
+      } as Response);
+
+      const res = await svc.compareInspectionPhotos({
+        beforeImages: [
+          "blob:http://localhost:3000/stale-before",
+          "https://example.com/before.jpg",
+        ],
+        afterImages: [
+          "blob:http://localhost:3000/stale-after",
+          "https://example.com/after.jpg",
+        ],
+        garmentValue: 500000,
+      });
+
+      expect(res.conditionScore).toBe(50);
+      expect(res.beforePhotosAnalyzed).toBe(1);
+      expect(res.afterPhotosAnalyzed).toBe(1);
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const bodyStr = String(init.body);
+      expect(bodyStr).not.toContain("blob:http://localhost:3000");
+      expect(bodyStr).toContain("https://example.com/before.jpg");
+      expect(bodyStr).toContain("https://example.com/after.jpg");
+    });
+  });
 });

@@ -892,12 +892,7 @@ async function handleReturnPhotoUpload(files: FileList | File[] | null) {
   setErrorMsg(null);
   try {
     for (const file of fileArray) {
-      let url: string;
-      try {
-        url = await uploadFile(file, "handover");
-      } catch {
-        url = URL.createObjectURL(file);
-      }
+      const url = await uploadFile(file, "handover");
       try {
         const res = await addInspectionPhoto(activeSession.id, {
           imageUrl: url,

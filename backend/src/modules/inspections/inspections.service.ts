@@ -347,6 +347,11 @@ export class InspectionsService {
   }
 
   async addPhoto(sessionId: string, dto: CreatePhotoDto) {
+    const trimmedUrl = dto.imageUrl.trim();
+    if (!trimmedUrl || /^blob:/i.test(trimmedUrl)) {
+      throw new BadRequestException("URL ảnh không hợp lệ (không chấp nhận link blob tạm thời). Vui lòng tải ảnh lên lưu trữ đám mây trước.");
+    }
+
     const photo = await this.prisma.runSerializable(async (tx) => {
       const session = await tx.inspectionSession.findUnique({ where: { id: sessionId } });
       if (!session) throw new NotFoundException("Inspection session not found.");
@@ -354,7 +359,7 @@ export class InspectionsService {
         throw new BadRequestException("Cannot add photo to a completed inspection.");
       }
       return tx.inspectionPhoto.create({
-        data: { inspectionSessionId: sessionId, imageUrl: dto.imageUrl, note: dto.note ?? null },
+        data: { inspectionSessionId: sessionId, imageUrl: trimmedUrl, note: dto.note ?? null },
       });
     });
 
