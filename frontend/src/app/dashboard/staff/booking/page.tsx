@@ -12,6 +12,7 @@ import {
   markBookingDelivered,
   markBookingReturned,
   markBookingPaid,
+  getPaymentStatus,
   createRefund,
   updateRefundDetails,
   closeBookingWithoutRefund,
@@ -486,14 +487,29 @@ export default function StaffBookingManagementPage() {
   async function handleMarkDeliveryPaid(bookingId: string) {
     setActioningId(bookingId);
     setErrorMsg(null);
+    const bookingCode = bookingId.slice(0, 8).toUpperCase();
+    // Đối soát trực tiếp với PayOS trước: webhook có thể bị lỡ (mất mạng, server restart)
+    // dù khách đã chuyển khoản. Endpoint trạng thái tự ghi nhận tiền nếu PayOS báo PAID.
+    const sync = await getPaymentStatus(bookingId);
+    if (sync.success && sync.data?.paid) {
+      setActioningId(null);
+      setBookings((prev) =>
+        prev.map((b) => (b.id === bookingId ? { ...b, status: "paid", paidPaymentMethod: "qr_code" } : b)),
+      );
+      showSuccess(bookingId, `Đơn ${bookingCode} đã được đối soát với PayOS: khách đã thanh toán.`);
+      return;
+    }
     const res = await markBookingPaid(bookingId, "qr_code");
     setActioningId(null);
     if (res.success && res.data) {
       setBookings((prev) =>
         prev.map((b) => (b.id === bookingId ? { ...b, status: res.data!.status, paidPaymentMethod: res.data!.paidPaymentMethod ?? b.paidPaymentMethod } : b)),
       );
-      const bookingCode = bookingId.slice(0, 8).toUpperCase();
       showSuccess(bookingId, `Đơn ${bookingCode} đã thanh toán thành công.`);
+    } else if (sync.success && sync.data && !sync.data.paid) {
+      setErrorMsg(
+        `Chưa nhận được tiền PayOS cho đơn ${bookingCode}. Khách có thể vào "Đơn hàng của tôi" → "Thanh toán ngay" để thanh toán lại trước khi hết hạn giữ chỗ.`,
+      );
     } else {
       setErrorMsg(res.message ?? "Không thể xác nhận thanh toán online.");
     }

@@ -293,18 +293,25 @@ function BookingReviewInner() {
     const bookingId = res.data.id;
 
     if (paymentMethod === "qr_code") {
-      const linkRes = await createPaymentLink(bookingId);
-      if (!linkRes.success || !linkRes.data) {
-        setSubmitting(false);
-        setErrorMsg(linkRes.message ?? "Không thể tạo link thanh toán. Vui lòng thử lại.");
-        return;
-      }
+      // Đơn đã được tạo và đang giữ size trên server: dọn giỏ ngay và lưu lại mã đơn.
+      // Nếu bước tạo link/chuyển sang PayOS hỏng (mất mạng, PayOS chậm...), khách KHÔNG
+      // được bấm "Xác nhận" lần nữa (sẽ tạo đơn trùng) mà phải thanh toán lại chính đơn này.
       clearCart();
       clearAccessorySelection();
+      localStorage.setItem("heritage-payment", JSON.stringify({ bookingId, amount: grandTotal }));
+
+      const linkRes = await createPaymentLink(bookingId);
+      if (!linkRes.success || !linkRes.data) {
+        router.replace(`/booking/payment?bookingId=${bookingId}&resume=1`);
+        return;
+      }
       localStorage.setItem("heritage-payment", JSON.stringify({
         bookingId,
         amount: linkRes.data.amount,
       }));
+      // Dùng replace để nút Back trên PayOS không quay về trang review (giỏ đã trống) mà về
+      // trang thanh toán của đơn, nơi khách có thể mở lại link.
+      window.history.replaceState(null, "", `/booking/payment?bookingId=${bookingId}&resume=1`);
       window.location.href = linkRes.data.checkoutUrl;
     } else {
       clearCart();

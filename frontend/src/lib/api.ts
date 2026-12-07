@@ -416,6 +416,8 @@ export type BookingResponse = {
   /** Phí quá hạn = overdueDays × overdueFeePerDay. */
   overdueAmount?: number;
   paymentMethod: string;
+  /** Hạn giữ chỗ chờ thanh toán (ISO). Đơn QR chưa trả tiền quá hạn này sẽ tự huỷ. */
+  paymentDueAt?: string | null;
   paidPaymentMethod?: string | null;
   note: string | null;
   deliveryAddressId?: string | null;

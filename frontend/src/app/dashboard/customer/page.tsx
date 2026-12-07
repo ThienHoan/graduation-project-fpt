@@ -77,6 +77,24 @@ const HISTORY_PAGE_SIZE = 5;
 // Đơn đã thanh toán, chưa trả đồ → khách tự gia hạn được (backend kiểm tra lại lịch trống).
 const EXTENDABLE_STATUSES = new Set(["paid", "preparing", "ready_for_pickup", "delivering", "renting"]);
 const TEST_ORDER_STATUSES = new Set(["pending_confirmation"]);
+// Đơn chuyển khoản QR còn có thể thanh toán (backend: PAYMENTABLE_STATUSES của PayOS).
+const ONLINE_PAYABLE_STATUSES = new Set(["pending_confirmation", "confirmed", "awaiting_payment"]);
+
+/** Đơn QR đã tạo nhưng chưa có khoản thanh toán thành công (vd. mất mạng khi sang PayOS). */
+function isAwaitingOnlinePayment(booking: BookingResponse) {
+  return (
+    booking.paymentMethod === "qr_code" &&
+    !booking.paidPaymentMethod &&
+    ONLINE_PAYABLE_STATUSES.has(booking.status)
+  );
+}
+
+function formatHoldDeadline(iso?: string | null) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+}
 
 function formatVND(n: number) {
   return new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(n);
@@ -1062,6 +1080,31 @@ export default function CustomerDashboardPage() {
                         </div>
                       </div>
                     </div>
+
+                    {/* Đơn QR chưa thanh toán: cho khách thanh toán lại đúng đơn này */}
+                    {isAwaitingOnlinePayment(activeBooking) && (
+                      <div className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-start gap-2.5 text-xs text-amber-900">
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                          <div>
+                            <p className="font-bold uppercase tracking-wider">Đơn hàng chưa được thanh toán</p>
+                            <p className="mt-1 leading-relaxed">
+                              Cửa hàng chỉ xử lý đơn sau khi nhận được chuyển khoản.
+                              {formatHoldDeadline(activeBooking.paymentDueAt)
+                                ? ` Đơn được giữ chỗ đến ${formatHoldDeadline(activeBooking.paymentDueAt)}; quá hạn chưa thanh toán đơn sẽ tự huỷ.`
+                                : " Vui lòng thanh toán sớm để giữ trang phục."}
+                            </p>
+                          </div>
+                        </div>
+                        <Link
+                          href={`/booking/payment?bookingId=${activeBooking.id}&resume=1`}
+                          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-lotus px-5 py-2 text-xs font-semibold uppercase tracking-wider text-white shadow-xs transition hover:bg-oxblood active:scale-[0.98]"
+                        >
+                          <Receipt className="h-3.5 w-3.5" />
+                          <span>Thanh toán ngay</span>
+                        </Link>
+                      </div>
+                    )}
 
                     {/* Stepper progress */}
                     <div className="border-t border-sand/80 pt-5">
