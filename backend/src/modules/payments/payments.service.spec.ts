@@ -88,7 +88,13 @@ function webhookService(options?: { bookingStatus?: BookingStatus; paymentStatus
     depositAmount: new Prisma.Decimal(0),
     status: options?.paymentStatus ?? PaymentStatus.pending,
     paidAt: null,
-    booking: { id: BOOKING_ID, status: options?.bookingStatus ?? BookingStatus.awaiting_payment },
+    booking: {
+      id: BOOKING_ID,
+      customerId: CUSTOMER_ID,
+      status: options?.bookingStatus ?? BookingStatus.awaiting_payment,
+      rentalStartDate: new Date("2026-10-10T00:00:00.000Z"),
+      rentalEndDate: new Date("2026-10-12T00:00:00.000Z"),
+    },
   };
   const tx = {
     $queryRawUnsafe: vi.fn().mockResolvedValue(undefined),
@@ -106,9 +112,19 @@ function webhookService(options?: { bookingStatus?: BookingStatus; paymentStatus
   };
   const prisma = {
     payment: { findMany: vi.fn().mockResolvedValue([current]) },
+    booking: {
+      findUnique: vi.fn().mockResolvedValue({ items: [{ garment_sizes: { garments: { name: "Áo Tấc" } } }] }),
+    },
+    userAccount: {
+      findUnique: vi.fn().mockResolvedValue({ email: "khach@example.com", profile: { fullName: "Nguyễn Văn A" } }),
+    },
     runSerializable: vi.fn(async (operation: (client: typeof tx) => Promise<unknown>) => operation(tx)),
   };
-  const notifications = { notifyRoles: vi.fn().mockResolvedValue({ data: { notified: 1 } }) };
+  const notifications = {
+    notifyRoles: vi.fn().mockResolvedValue({ data: { notified: 1 } }),
+    sendBookingNotification: vi.fn().mockResolvedValue(undefined),
+    notifyStaffBooking: vi.fn().mockResolvedValue(undefined),
+  };
   return {
     service: new PaymentsService(prisma as never, config() as never, undefined, notifications as never),
     prisma,
@@ -399,6 +415,61 @@ describe("PaymentsService.handleWebhook", () => {
     expect(result.data).toEqual({ message: "Late payment recorded for manual handling." });
     expect(tx.financialTransaction.create).not.toHaveBeenCalled();
     expect(notifications.notifyRoles).not.toHaveBeenCalled();
+  });
+});
+
+// Đơn QR không báo lúc tạo (khách có thể chưa trả tiền) — chỉ báo khi PayOS ghi nhận tiền.
+describe("PaymentsService booking notifications on PayOS payment", () => {
+  it("notifies the customer and staff once the payment moves a pending booking to paid", async () => {
+    const { service, notifications } = webhookService({ bookingStatus: BookingStatus.pending_confirmation });
+
+    await service.handleWebhook({ code: "00", data: { amount: 160, currency: "VND" } });
+
+    expect(notifications.sendBookingNotification).toHaveBeenCalledTimes(1);
+    expect(notifications.sendBookingNotification).toHaveBeenCalledWith(expect.objectContaining({
+      userId: CUSTOMER_ID,
+      templateKey: "booking.payment_received",
+      bookingId: BOOKING_ID,
+      garmentName: "Áo Tấc",
+      startDate: "2026-10-10",
+      endDate: "2026-10-12",
+      amount: 160,
+    }));
+    expect(notifications.notifyStaffBooking).toHaveBeenCalledTimes(1);
+    expect(notifications.notifyStaffBooking).toHaveBeenCalledWith(expect.objectContaining({
+      templateKey: "booking.staff.paid",
+      bookingId: BOOKING_ID,
+      customerName: "Nguyễn Văn A",
+      amount: 160,
+    }));
+  });
+
+  it("does not notify again when PayOS re-delivers a webhook for an already-paid payment", async () => {
+    const { service, notifications } = webhookService({ paymentStatus: PaymentStatus.paid });
+
+    await service.handleWebhook({ code: "00", data: { amount: 160, currency: "VND" } });
+
+    expect(notifications.sendBookingNotification).not.toHaveBeenCalled();
+    expect(notifications.notifyStaffBooking).not.toHaveBeenCalled();
+  });
+
+  it("does not announce the booking again for an extra payment on an already-paid booking (extension/change)", async () => {
+    const { service, tx, notifications } = webhookService({ bookingStatus: BookingStatus.paid });
+
+    await service.handleWebhook({ code: "00", data: { amount: 160, currency: "VND" } });
+
+    expect(tx.booking.updateMany).not.toHaveBeenCalled();
+    expect(notifications.sendBookingNotification).not.toHaveBeenCalled();
+    expect(notifications.notifyStaffBooking).not.toHaveBeenCalled();
+  });
+
+  it("still acknowledges the webhook when sending the notification fails", async () => {
+    const { service, notifications } = webhookService();
+    notifications.sendBookingNotification.mockRejectedValueOnce(new Error("SMTP down"));
+
+    const result = await service.handleWebhook({ code: "00", data: { amount: 160, currency: "VND" } });
+
+    expect(result.data).toEqual({ message: "Payment processed successfully." });
   });
 });
 

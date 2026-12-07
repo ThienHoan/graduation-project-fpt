@@ -568,9 +568,61 @@ export class PaymentsService {
   }
 
   private async markAsPaid(paymentId: string, bookingId: string, note: string) {
-    const payment = await this.markAsPaidTx(paymentId, bookingId, note);
+    const { payment, paidBooking } = await this.markAsPaidTx(paymentId, bookingId, note);
     if (payment?.status === PaymentStatus.paid) await this.afterPaymentPaid(paymentId);
+    // Chỉ báo khi chính lần ghi nhận này chuyển đơn sang "Đã thanh toán" — webhook gửi
+    // lại / đối soát lặp hoặc tiền gia hạn, đổi mẫu không tạo thông báo trùng.
+    if (paidBooking) await this.notifyBookingPaid(bookingId, paidBooking);
     return payment;
+  }
+
+  /**
+   * Đơn QR không gửi thông báo lúc tạo (khách có thể chưa trả tiền). Khi PayOS ghi
+   * nhận tiền mới báo khách (in-app + email) và báo staff. Lỗi gửi chỉ log, không làm
+   * hỏng webhook vì tiền đã được ghi nhận.
+   */
+  private async notifyBookingPaid(
+    bookingId: string,
+    paid: { customerId: string; rentalStartDate: Date; rentalEndDate: Date; amount: number },
+  ) {
+    if (!this.notifications) return;
+    try {
+      const [detail, customer] = await Promise.all([
+        this.prisma.booking.findUnique({
+          where: { id: bookingId },
+          select: { items: { take: 1, select: { garment_sizes: { select: { garments: { select: { name: true } } } } } } },
+        }),
+        this.prisma.userAccount.findUnique({
+          where: { id: paid.customerId },
+          select: { email: true, profile: { select: { fullName: true } } },
+        }),
+      ]);
+      const garmentName = detail?.items?.[0]?.garment_sizes?.garments?.name ?? null;
+      const customerName = customer?.profile?.fullName ?? customer?.email ?? null;
+      const startDate = paid.rentalStartDate.toISOString().slice(0, 10);
+      const endDate = paid.rentalEndDate.toISOString().slice(0, 10);
+
+      await this.notifications.sendBookingNotification({
+        userId: paid.customerId,
+        templateKey: "booking.payment_received",
+        bookingId,
+        garmentName,
+        startDate,
+        endDate,
+        amount: paid.amount,
+      });
+      await this.notifications.notifyStaffBooking({
+        templateKey: "booking.staff.paid",
+        bookingId,
+        customerName,
+        garmentName,
+        startDate,
+        endDate,
+        amount: paid.amount,
+      });
+    } catch (error) {
+      this.logger.warn(`Không gửi được thông báo thanh toán cho đơn ${bookingId}: ${this.errorMessage(error)}`);
+    }
   }
 
   /**
@@ -609,8 +661,16 @@ export class PaymentsService {
     }
   }
 
-  private async markAsPaidTx(paymentId: string, bookingId: string, note: string) {
+  private async markAsPaidTx(
+    paymentId: string,
+    bookingId: string,
+    note: string,
+  ): Promise<{
+    payment: any;
+    paidBooking: { customerId: string; rentalStartDate: Date; rentalEndDate: Date; amount: number } | null;
+  }> {
     return this.prisma.runSerializable(async (tx) => {
+      const unchanged = (payment: any) => ({ payment, paidBooking: null });
       // Lock the booking before reading its status. A callback racing a
       // cancellation must observe the final state and never reopen the order.
       if (typeof (tx as any).$queryRawUnsafe === "function") {
@@ -618,12 +678,12 @@ export class PaymentsService {
       }
       const current = await tx.payment.findUnique({ where: { id: paymentId }, include: { booking: true } });
       if (!current) throw new NotFoundException("Payment not found.");
-      if (current.status === PaymentStatus.paid || current.status === PaymentStatus.refunding) return current;
+      if (current.status === PaymentStatus.paid || current.status === PaymentStatus.refunding) return unchanged(current);
       const claimed = await tx.payment.updateMany({
         where: { id: paymentId, status: PaymentStatus.pending },
         data: { status: PaymentStatus.paid, paidAt: new Date() },
       });
-      if (claimed.count !== 1) return tx.payment.findUniqueOrThrow({ where: { id: paymentId } });
+      if (claimed.count !== 1) return unchanged(await tx.payment.findUniqueOrThrow({ where: { id: paymentId } }));
 
       // Record every successful collection, including a late collection after
       // cancellation. The cancellation settlement then creates a separate
@@ -638,21 +698,30 @@ export class PaymentsService {
       }
       if (current.booking.status === BookingStatus.cancelled || current.booking.status === BookingStatus.rejected) {
         await ensureCancellationRefunds(tx, bookingId, undefined, "Thanh toán đến trễ sau khi đơn đã hủy.");
-        return tx.payment.findUniqueOrThrow({ where: { id: paymentId } });
+        return unchanged(await tx.payment.findUniqueOrThrow({ where: { id: paymentId } }));
       }
       const nextStatus = current.booking.status === BookingStatus.confirmed ||
         current.booking.status === BookingStatus.awaiting_payment ||
         current.booking.status === BookingStatus.pending_confirmation
         ? BookingStatus.paid
         : current.booking.status;
+      let paidBooking: { customerId: string; rentalStartDate: Date; rentalEndDate: Date; amount: number } | null = null;
       if (nextStatus !== current.booking.status) {
-        await tx.booking.updateMany({
+        const moved = await tx.booking.updateMany({
           where: { id: bookingId, status: current.booking.status },
           data: { status: nextStatus, paymentDueAt: null },
         });
         await tx.bookingStatusHistory.create({ data: { bookingId, fromStatus: current.booking.status, toStatus: nextStatus, note } });
+        if (moved?.count !== 0) {
+          paidBooking = {
+            customerId: current.booking.customerId,
+            rentalStartDate: new Date(current.booking.rentalStartDate),
+            rentalEndDate: new Date(current.booking.rentalEndDate),
+            amount: Math.round(Number(current.amount)),
+          };
+        }
       }
-      return tx.payment.findUniqueOrThrow({ where: { id: paymentId } });
+      return { payment: await tx.payment.findUniqueOrThrow({ where: { id: paymentId } }), paidBooking };
     });
   }
 
