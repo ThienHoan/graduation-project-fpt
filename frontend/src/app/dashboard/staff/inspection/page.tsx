@@ -165,6 +165,113 @@ const TIERED_DAMAGE_PCTS: Record<string, { tiers: number[]; defaultPct: number }
   },
 };
 
+const AI_SEVERITY_LABELS: Record<string, string> = {
+  severe: "Nghiêm trọng",
+  high: "Nặng",
+  medium: "Trung bình",
+  low: "Nhẹ",
+};
+
+type ParsedIssueLine = {
+  label: string;
+  tone: "issue" | "compare" | "tech" | "penalty";
+  text: string;
+};
+
+function parseAiIssueDescription(raw: string): ParsedIssueLine[] {
+  const cleaned = raw.trim();
+  if (!cleaned) return [];
+
+  // Tách câu an toàn (không cắt nhầm dấu chấm trong số tiền như 1.000.000)
+  const rawParagraphs = cleaned.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const sentences: string[] = [];
+
+  for (const para of rawParagraphs) {
+    const parts = para
+      .split(/(?<=[.!?])\s+(?=[A-ZÀ-Ỹ\[])/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    sentences.push(...parts);
+  }
+
+  if (sentences.length <= 1) {
+    return [{ label: "Chi tiết", tone: "issue", text: cleaned }];
+  }
+
+  const tagged: ParsedIssueLine[] = sentences.map((sentence, idx) => {
+    const lower = sentence.toLowerCase();
+    if (/đền bù|khấu trừ|thanh toán bổ sung|chi trả/.test(lower)) {
+      return { label: "Thanh toán", tone: "penalty", text: sentence };
+    }
+    if (/đối chiếu/.test(lower)) {
+      return { label: "Đối chiếu", tone: "compare", text: sentence };
+    }
+    if (idx === 0 || /^\[ảnh\s+\d+/i.test(lower) || /^phát hiện/.test(lower)) {
+      return { label: "Hiện trạng", tone: "issue", text: sentence };
+    }
+    return { label: "Đánh giá", tone: "tech", text: sentence };
+  });
+
+  // Gộp các câu liên tiếp cùng nhóm (vd: Đền bù + Khấu trừ) vào chung 1 dòng/khối
+  const grouped: ParsedIssueLine[] = [];
+  for (const item of tagged) {
+    const prev = grouped[grouped.length - 1];
+    if (prev && prev.tone === item.tone) {
+      prev.text = `${prev.text} ${item.text}`;
+    } else {
+      grouped.push({ ...item });
+    }
+  }
+  return grouped;
+}
+
+function IssueDescriptionDetails({
+  description,
+  borderClass = "border-red-100",
+}: {
+  description: string;
+  borderClass?: string;
+}) {
+  const parsedLines = parseAiIssueDescription(description);
+  if (parsedLines.length === 0) return null;
+
+  return (
+    <div className={`mt-2.5 border-t ${borderClass} pt-2.5 space-y-1.5 text-xs`}>
+      {parsedLines.map((line, lineIdx) =>
+        line.tone === "penalty" ? (
+          <div
+            key={`line-${lineIdx}`}
+            className="mt-2 flex flex-col sm:flex-row sm:items-baseline gap-1.5 rounded-lg border border-rose-200/80 bg-rose-50/70 px-2.5 py-2 text-rose-950"
+          >
+            <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-rose-700 sm:w-20">
+              {line.label}
+            </span>
+            <span className="leading-relaxed font-medium">{line.text}</span>
+          </div>
+        ) : (
+          <div
+            key={`line-${lineIdx}`}
+            className="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-2 text-stone-600"
+          >
+            <span
+              className={`shrink-0 text-[10px] font-bold uppercase tracking-wider sm:w-20 ${
+                line.tone === "issue"
+                  ? "text-red-700"
+                  : line.tone === "compare"
+                    ? "text-stone-500"
+                    : "text-amber-700"
+              }`}
+            >
+              {line.label}
+            </span>
+            <span className="leading-relaxed">{line.text}</span>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
 // ── Component ──
 
 export default function StaffInspectionPage() {
@@ -2602,7 +2709,8 @@ async function handleComplete(finalAssetStatus: string) {
                                     ? "text-amber-700 font-bold"
                                     : "text-emerald-700 font-bold"
                                 }>
-                                  {Math.round((effectivePenalty / currentDeposit) * 100)}%
+                                  {Math.min(100, Math.round((effectivePenalty / currentDeposit) * 100))}%
+                                  {effectivePenalty > currentDeposit ? " (Vượt cọc)" : ""}
                                 </strong>
                               </span>
                             </>
@@ -2752,10 +2860,10 @@ async function handleComplete(finalAssetStatus: string) {
                         return (
                           <div
                             key={f.id}
-                            className="flex items-center justify-between gap-3 rounded-xl border border-sand/80 bg-mist/40 p-3.5 text-sm transition-all hover:bg-white hover:border-antique/40 hover:shadow-2xs"
+                            className="rounded-xl border border-sand/80 bg-white/95 p-3.5 text-sm transition-all hover:border-antique/40 hover:shadow-2xs"
                           >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex flex-wrap items-center gap-2 min-w-0">
                                 {isAi ? (
                                   <span className="inline-flex items-center gap-1 rounded-md bg-purple-50 border border-purple-200 px-2 py-0.5 text-[10px] font-bold text-purple-800">
                                     <Bot className="h-3 w-3" /> AI Giám định
@@ -2792,30 +2900,30 @@ async function handleComplete(finalAssetStatus: string) {
                                   );
                                 })()}
                               </div>
-                              {f.description && (
-                                <p className="mt-1 text-xs text-stone-500 line-clamp-2 pl-0.5">{f.description}</p>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-3 shrink-0">
-                              {f.penaltyAmount > 0 && (
-                                <span className="text-sm font-bold text-rose-700 bg-white border border-rose-200 rounded-lg px-2.5 py-1 shadow-2xs">
-                                  {new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(f.penaltyAmount)}
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                disabled={deletingFindingId === f.id}
-                                onClick={() => void handleDeleteFinding(f.id)}
-                                className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 hover:bg-rose-50 hover:text-rose-600 transition-colors disabled:opacity-50"
-                                title="Xóa lỗi này khỏi biên bản"
-                              >
-                                {deletingFindingId === f.id ? (
-                                  <Loader2 className="h-4 w-4 animate-spin text-rose-600" />
-                                ) : (
-                                  <Trash2 className="h-4 w-4" />
+                              <div className="flex items-center gap-2.5 shrink-0">
+                                {f.penaltyAmount > 0 && (
+                                  <span className="text-sm font-bold text-rose-700 bg-rose-50/60 border border-rose-200 rounded-lg px-2.5 py-1 shadow-2xs">
+                                    {new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(f.penaltyAmount)}
+                                  </span>
                                 )}
-                              </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingFindingId === f.id}
+                                  onClick={() => void handleDeleteFinding(f.id)}
+                                  className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 hover:bg-rose-50 hover:text-rose-600 transition-colors disabled:opacity-50"
+                                  title="Xóa lỗi này khỏi biên bản"
+                                >
+                                  {deletingFindingId === f.id ? (
+                                    <Loader2 className="h-4 w-4 animate-spin text-rose-600" />
+                                  ) : (
+                                    <Trash2 className="h-4 w-4" />
+                                  )}
+                                </button>
+                              </div>
                             </div>
+                            {f.description && (
+                              <IssueDescriptionDetails description={f.description} borderClass="border-sand/60" />
+                            )}
                           </div>
                         );
                       })}
@@ -3225,40 +3333,49 @@ async function handleComplete(finalAssetStatus: string) {
                             </div>
                           </div>
 
-                          <div className="space-y-2">
-                            {activeSession.aiComparisonResult.detectedIssues.map((issue, i) => (
-                              <div
-                                key={`issue-${i}`}
-                                className="flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50/60 p-3 text-xs"
-                              >
-                                <div className="space-y-1">
-                                  <div className="flex items-center gap-2">
-                                    <span className="font-bold text-ink">{issue.findingType}</span>
-                                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${issue.severity === "severe" || issue.severity === "high"
-                                        ? "bg-red-200 text-red-800"
-                                        : issue.severity === "medium"
-                                          ? "bg-amber-100 text-amber-800"
-                                          : "bg-stone-200 text-stone-700"
-                                      }`}>
-                                      Mức độ: {issue.severity}
-                                    </span>
-                                  </div>
-                                  <p className="text-stone-600">{issue.description}</p>
-                                </div>
-                                {issue.suggestedPenalty > 0 && (
-                                  <div className="shrink-0 text-right">
-                                    <div className="font-bold text-red-700">
-                                      +{new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(issue.suggestedPenalty)}
+                          <div className="space-y-2.5">
+                            {activeSession.aiComparisonResult.detectedIssues.map((issue, i) => {
+                              const severityLabel = AI_SEVERITY_LABELS[issue.severity] ?? issue.severity;
+                              const isSevereOrHigh = issue.severity === "severe" || issue.severity === "high";
+                              return (
+                                <div
+                                  key={`issue-${i}`}
+                                  className="rounded-xl border border-red-200/80 bg-white/95 p-3.5 text-xs shadow-2xs"
+                                >
+                                  {/* Header: Tên lỗi + mức độ + số tiền phạt */}
+                                  <div className="flex items-start justify-between gap-3">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-[13px] font-bold text-ink">{issue.findingType}</span>
+                                      <span
+                                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                          isSevereOrHigh
+                                            ? "bg-red-100 text-red-800 border border-red-200"
+                                            : issue.severity === "medium"
+                                              ? "bg-amber-100 text-amber-800 border border-amber-200"
+                                              : "bg-stone-100 text-stone-700 border border-stone-200"
+                                        }`}
+                                      >
+                                        {severityLabel}
+                                      </span>
                                     </div>
-                                    {garmentValue > 0 && (
-                                      <div className="text-[10px] text-stone-500 mt-0.5">
-                                        ~{Math.round(issue.suggestedPenalty / garmentValue * 100)}% giá trị áo ({garmentValue.toLocaleString("vi-VN")}đ)
+                                    {issue.suggestedPenalty > 0 && (
+                                      <div className="shrink-0 text-right">
+                                        <div className="text-sm font-bold text-red-700">
+                                          +{new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(issue.suggestedPenalty)}
+                                        </div>
+                                        {garmentValue > 0 && (
+                                          <div className="text-[10px] text-stone-500 mt-0.5">
+                                            ~{Math.round((issue.suggestedPenalty / garmentValue) * 100)}% giá trị áo ({garmentValue.toLocaleString("vi-VN")}đ)
+                                          </div>
+                                        )}
                                       </div>
                                     )}
                                   </div>
-                                )}
-                              </div>
-                            ))}
+
+                                  <IssueDescriptionDetails description={issue.description} />
+                                </div>
+                              );
+                            })}
                           </div>
 
                           {/* Nút 1-Click: Áp dụng các lỗi này vào danh sách biên bản */}
