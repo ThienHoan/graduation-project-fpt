@@ -2079,6 +2079,20 @@ Tối đa 3 topics.`;
       throw new BadRequestException("Cần ít nhất một ảnh sau khi trả hàng để AI kiểm tra.");
     }
 
+    const isSupportedVisionImageUrl = (url: string) => {
+      const trimmed = url.trim();
+      return /^https?:\/\//i.test(trimmed) || /^data:image\//i.test(trimmed);
+    };
+
+    const validBeforeImages = (beforeImages ?? []).filter(isSupportedVisionImageUrl);
+    const validAfterImages = afterImages.filter(isSupportedVisionImageUrl);
+
+    if (validAfterImages.length === 0) {
+      throw new BadRequestException(
+        "Ảnh trả hàng chưa được tải lên lưu trữ đám mây (đang là link blob cục bộ không hợp lệ). Vui lòng xoá ảnh lỗi và tải lại.",
+      );
+    }
+
     const valFormatted = garmentValue.toLocaleString("vi-VN");
     const depFormatted = depositAmount > 0 ? `${depositAmount.toLocaleString("vi-VN")} VNĐ` : "Không có";
     const rentFormatted = rentalPrice > 0 ? `${rentalPrice.toLocaleString("vi-VN")} VNĐ/ngày` : "Không có";
@@ -2180,17 +2194,17 @@ Tính phạt theo % GIÁ TRỊ BỘ ĐỒ (${valFormatted} VNĐ). Báo cáo THI�
       rentalPrice > 0 ? `Giá thuê: ${rentFormatted}` : "",
       conditionBeforeRental ? `Tình trạng ban đầu khi bàn giao: ${conditionBeforeRental}` : "",
       notes ? `Ghi chú từ nhân viên: ${notes}` : "",
-      `Số lượng ảnh bàn giao (TRƯỚC): ${beforeImages.length}`,
-      `Số lượng ảnh trả hàng (SAU): ${afterImages.length}`,
+      `Số lượng ảnh bàn giao (TRƯỚC): ${validBeforeImages.length}`,
+      `Số lượng ảnh trả hàng (SAU): ${validAfterImages.length}`,
       "\nDưới đây là ảnh bàn giao (TRƯỚC THUÊ) và ảnh trả hàng (SAU KHI THUÊ). Hãy phân tích kỹ sự khác biệt và ước tính tiền phạt theo đúng tỷ lệ giá trị trang phục nêu trên:",
     ].filter(Boolean).join("\n");
 
     contentParts.push({ type: "text", text: introText });
 
     // Thêm ảnh bàn giao (Trước)
-    if (beforeImages.length > 0) {
+    if (validBeforeImages.length > 0) {
       contentParts.push({ type: "text", text: "--- [ẢNH BÀN GIAO - TRƯỚC KHI THUÊ] ---" });
-      for (const url of beforeImages.slice(0, 3)) {
+      for (const url of validBeforeImages.slice(0, 3)) {
         contentParts.push({ type: "image_url", image_url: { url } });
       }
     } else {
@@ -2199,7 +2213,7 @@ Tính phạt theo % GIÁ TRỊ BỘ ĐỒ (${valFormatted} VNĐ). Báo cáo THI�
 
     // Thêm ảnh trả hàng (Sau)
     contentParts.push({ type: "text", text: "--- [ẢNH TRẢ HÀNG - SAU KHI THUÊ ĐƯỢC CHỤP LẠI] ---" });
-    for (const url of afterImages.slice(0, 4)) {
+    for (const url of validAfterImages.slice(0, 4)) {
       contentParts.push({ type: "image_url", image_url: { url } });
     }
 
@@ -2218,8 +2232,8 @@ Tính phạt theo % GIÁ TRỊ BỘ ĐỒ (${valFormatted} VNĐ). Báo cáo THI�
           detectedIssues: [],
           totalSuggestedPenalty: 0,
           confidence: 0.85,
-          beforePhotosAnalyzed: beforeImages.length,
-          afterPhotosAnalyzed: afterImages.length,
+          beforePhotosAnalyzed: validBeforeImages.length,
+          afterPhotosAnalyzed: validAfterImages.length,
         };
       }
 
@@ -2335,8 +2349,8 @@ Tính phạt theo % GIÁ TRỊ BỘ ĐỒ (${valFormatted} VNĐ). Báo cáo THI�
         totalSuggestedPenalty: totalPenalty,
         garmentValue,
         confidence: Math.min(1, Math.max(0.5, Number(parsed.confidence) || 0.9)),
-        beforePhotosAnalyzed: beforeImages.length,
-        afterPhotosAnalyzed: afterImages.length,
+        beforePhotosAnalyzed: validBeforeImages.length,
+        afterPhotosAnalyzed: validAfterImages.length,
       };
     } catch (err) {
       this.logger.error("AI Compare error:", err);
@@ -2351,8 +2365,8 @@ Tính phạt theo % GIÁ TRỊ BỘ ĐỒ (${valFormatted} VNĐ). Báo cáo THI�
         totalSuggestedPenalty: 0,
         garmentValue,
         confidence: 0.75,
-        beforePhotosAnalyzed: beforeImages.length,
-        afterPhotosAnalyzed: afterImages.length,
+        beforePhotosAnalyzed: validBeforeImages.length,
+        afterPhotosAnalyzed: validAfterImages.length,
       };
     }
   }
