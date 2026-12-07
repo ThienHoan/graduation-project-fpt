@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Put, Query, UseGuards } from "@nestjs/common";
+import { ok } from "../../common/api-response";
 import type { AuthenticatedUser } from "../auth/auth-user";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { Roles } from "../auth/decorators/roles.decorator";
@@ -87,14 +88,28 @@ export class NotificationsController {
   @Post("admin/test-email")
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles("admin")
-  sendTest(@Body() body: SendTestNotificationDto) {
-    return this.notificationsService.sendTestEmail({
+  async sendTest(@Body() body: SendTestNotificationDto) {
+    const result = await this.notificationsService.sendTestEmail({
       email: body.email,
       templateKey: body.templateKey,
-      data: body.data ?? {
-        recipientName: body.recipientName,
+      data: {
+        ...(body.data ?? {}),
+        ...(body.recipientName ? { recipientName: body.recipientName } : {}),
         sentAt: new Date().toISOString(),
       },
     });
+
+    if (result.status !== "sent") {
+      return {
+        success: false,
+        data: result,
+        error: result.reason ?? result.status,
+        message: result.reason
+          ? `Gửi email thử thất bại (${result.provider}): ${result.reason}`
+          : `Không thể gửi email thử (${result.provider}).`,
+      };
+    }
+
+    return ok(result, `Đã gửi email thử qua ${result.provider}.`);
   }
 }

@@ -396,25 +396,25 @@ export class NotificationsService {
     const next: NotificationSettings = {
       provider: dto.provider ?? current.provider,
       smtp: {
-        service: dto.smtpService ?? current.smtp.service,
-        host: dto.smtpHost ?? current.smtp.host,
-        port: dto.smtpPort ?? current.smtp.port,
+        service: dto.smtpService !== undefined ? (dto.smtpService.trim() || null) : current.smtp.service,
+        host: dto.smtpHost !== undefined ? (dto.smtpHost.trim() || null) : current.smtp.host,
+        port: dto.smtpPort !== undefined ? dto.smtpPort : current.smtp.port,
         secure: dto.smtpSecure ?? current.smtp.secure,
-        user: dto.smtpUser ?? current.smtp.user,
-        password: dto.smtpPassword ?? current.smtp.password,
-        fromEmail: dto.fromEmail ?? current.smtp.fromEmail,
-        fromName: dto.fromName ?? current.smtp.fromName,
-        replyTo: dto.replyTo ?? current.smtp.replyTo,
+        user: dto.smtpUser !== undefined ? (dto.smtpUser.trim() || null) : current.smtp.user,
+        password: dto.smtpPassword !== undefined ? (dto.smtpPassword.trim() || null) : current.smtp.password,
+        fromEmail: dto.fromEmail !== undefined ? (dto.fromEmail.trim() || null) : current.smtp.fromEmail,
+        fromName: dto.fromName !== undefined ? (dto.fromName.trim() || null) : current.smtp.fromName,
+        replyTo: dto.replyTo !== undefined ? (dto.replyTo.trim() || null) : current.smtp.replyTo,
       },
       resend: {
-        apiKey: dto.resendApiKey ?? current.resend?.apiKey ?? null,
-        fromEmail: dto.fromEmail ?? current.resend?.fromEmail ?? null,
-        fromName: dto.fromName ?? current.resend?.fromName ?? null,
+        apiKey: dto.resendApiKey !== undefined ? (dto.resendApiKey.trim() || null) : current.resend?.apiKey ?? null,
+        fromEmail: dto.fromEmail !== undefined ? (dto.fromEmail.trim() || null) : current.resend?.fromEmail ?? null,
+        fromName: dto.fromName !== undefined ? (dto.fromName.trim() || null) : current.resend?.fromName ?? null,
       },
       brevo: {
-        apiKey: dto.brevoApiKey ?? current.brevo?.apiKey ?? null,
-        senderEmail: dto.fromEmail ?? current.brevo?.senderEmail ?? null,
-        senderName: dto.fromName ?? current.brevo?.senderName ?? null,
+        apiKey: dto.brevoApiKey !== undefined ? (dto.brevoApiKey.trim() || null) : current.brevo?.apiKey ?? null,
+        senderEmail: dto.fromEmail !== undefined ? (dto.fromEmail.trim() || null) : current.brevo?.senderEmail ?? null,
+        senderName: dto.fromName !== undefined ? (dto.fromName.trim() || null) : current.brevo?.senderName ?? null,
       },
     };
 
@@ -712,10 +712,15 @@ export class NotificationsService {
 
     const fromHeader = `"${fromName}" <${fromEmail}>`;
     const subject = this.render(template.subject, data);
+    const title = this.render(template.title, data);
     const html =
       typeof data.html === "string" && data.html.trim().length > 0
         ? data.html
-        : this.wrapEmailHtml(template.title, this.render(template.body, data).replace(/\n/g, "<br />"));
+        : this.wrapEmailHtml(
+            title,
+            this.render(template.body, data).replace(/\n/g, "<br />"),
+            typeof data.linkUrl === "string" ? data.linkUrl : null,
+          );
     const replyTo = settings.smtp.replyTo || undefined;
 
     try {
@@ -749,12 +754,6 @@ export class NotificationsService {
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       this.logger.error(`Resend gửi email thất bại (${templateKey} đến ${email}): ${errorMsg}`);
-      await this.recordLog("notification.failed", "notification", null, {
-        templateKey,
-        email,
-        provider: "resend",
-        error: errorMsg,
-      });
 
       return {
         status: "failed",
@@ -794,11 +793,12 @@ export class NotificationsService {
       "Cổ Phục ERP";
 
     const subject = this.render(template.subject, data);
+    const title = this.render(template.title, data);
     const htmlContent =
       typeof data.html === "string" && data.html.trim().length > 0
         ? data.html
         : this.wrapEmailHtml(
-            template.title,
+            title,
             this.render(template.body, data).replace(/\n/g, "<br />"),
             typeof data.linkUrl === "string" ? data.linkUrl : null,
           );
@@ -836,12 +836,6 @@ export class NotificationsService {
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       this.logger.error(`Brevo gửi email thất bại (${templateKey} đến ${email}): ${errorMsg}`);
-      await this.recordLog("notification.failed", "notification", null, {
-        templateKey,
-        email,
-        provider: "brevo",
-        error: errorMsg,
-      });
 
       return {
         status: "failed",
@@ -851,26 +845,23 @@ export class NotificationsService {
     }
   }
 
-  private async sendEmail(
+  private isSmtpConnectionError(error: unknown): boolean {
+    const err = error as { code?: string; message?: string } | null;
+    const code = typeof err?.code === "string" ? err.code.toUpperCase() : "";
+    if (["ETIMEDOUT", "ECONNREFUSED", "ECONNRESET", "ESOCKET", "ENETUNREACH", "EHOSTUNREACH"].includes(code)) {
+      return true;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    return /timeout|greeting never received|socket close|connection/i.test(message);
+  }
+
+  private async sendViaSmtp(
     template: NotificationTemplate,
     email: string,
     data: Record<string, unknown>,
     templateKey: string,
+    settings: NotificationSettings,
   ): Promise<NotificationSendStatus> {
-    const settings = await this.loadSettings();
-
-    if (settings.provider === "resend") {
-      return this.sendViaResend(template, email, data, templateKey, settings);
-    }
-
-    if (settings.provider === "brevo") {
-      return this.sendViaBrevo(template, email, data, templateKey, settings);
-    }
-
-    if (settings.provider !== "smtp") {
-      return { status: "skipped", provider: "mock", reason: "provider-mock" };
-    }
-
     const rawUsername = settings.smtp.user ?? this.configService.get<string>("SMTP_EMAIL") ?? "";
     const rawPassword = settings.smtp.password ?? this.configService.get<string>("SMTP_PASSWORD") ?? "";
     const username = rawUsername.trim();
@@ -887,64 +878,179 @@ export class NotificationsService {
           settings.smtp.host.toLowerCase().includes("gmail.com") ||
           username.toLowerCase().endsWith("@gmail.com")));
 
-    const transporter = nodemailer.createTransport(
-      settings.smtp.service
+    const primaryTransportConfig =
+      settings.smtp.service && !settings.smtp.host && !settings.smtp.port
         ? {
             service: settings.smtp.service,
             auth: { user: username, pass: password },
-            connectionTimeout: 30000,
-            greetingTimeout: 30000,
-            socketTimeout: 30000,
+            connectionTimeout: 15000,
+            greetingTimeout: 15000,
+            socketTimeout: 20000,
           }
-        : isGmail
+        : isGmail && !settings.smtp.host && !settings.smtp.port
         ? {
             service: "gmail",
             auth: { user: username, pass: password },
-            connectionTimeout: 30000,
-            greetingTimeout: 30000,
-            socketTimeout: 30000,
+            connectionTimeout: 15000,
+            greetingTimeout: 15000,
+            socketTimeout: 20000,
           }
         : {
             host: settings.smtp.host ?? "smtp.gmail.com",
             port: settings.smtp.port ?? (settings.smtp.secure ? 465 : 587),
             secure: settings.smtp.secure ?? false,
+            ...(settings.smtp.port === 587 && !settings.smtp.secure ? { requireTLS: true } : {}),
             auth: { user: username, pass: password },
-            connectionTimeout: 30000,
-            greetingTimeout: 30000,
-            socketTimeout: 30000,
-          },
-    );
+            connectionTimeout: 15000,
+            greetingTimeout: 15000,
+            socketTimeout: 20000,
+          };
+
+    const mailPayload = {
+      from: {
+        name: settings.smtp.fromName ?? "Cổ Phục ERP",
+        address: settings.smtp.fromEmail ?? username,
+      },
+      to: email,
+      subject: this.render(template.subject, data),
+      html:
+        typeof data.html === "string" && data.html.trim().length > 0
+          ? data.html
+          : this.wrapEmailHtml(
+              this.render(template.title, data),
+              this.render(template.body, data).replace(/\n/g, "<br />"),
+              typeof data.linkUrl === "string" ? data.linkUrl : null,
+            ),
+      replyTo: settings.smtp.replyTo ?? undefined,
+    };
 
     try {
-      await transporter.sendMail({
-        from: `"${settings.smtp.fromName ?? "Cổ Phục ERP"}" <${settings.smtp.fromEmail ?? username}>`,
-        to: email,
-        subject: this.render(template.subject, data),
-        html:
-          typeof data.html === "string" && data.html.trim().length > 0
-            ? data.html
-            : this.wrapEmailHtml(
-                template.title,
-                this.render(template.body, data).replace(/\n/g, "<br />"),
-                typeof data.linkUrl === "string" ? data.linkUrl : null,
-              ),
-        replyTo: settings.smtp.replyTo ?? undefined,
-      });
-
+      const transporter = nodemailer.createTransport(primaryTransportConfig);
+      await transporter.sendMail(mailPayload);
+      this.logger.log(`Email đã gửi thành công qua SMTP đến: ${email} (template: ${templateKey})`);
       return { status: "sent", provider: "smtp" };
-    } catch (error) {
-      await this.recordLog("notification.failed", "notification", null, {
-        templateKey,
-        email,
-        error: error instanceof Error ? error.message : String(error),
-      });
+    } catch (primaryError) {
+      if (isGmail && this.isSmtpConnectionError(primaryError)) {
+        const usedPort587 = settings.smtp.port === 587 && !settings.smtp.secure;
+        const fallbackTransportConfig = usedPort587
+          ? {
+              host: "smtp.gmail.com",
+              port: 465,
+              secure: true,
+              auth: { user: username, pass: password },
+              connectionTimeout: 15000,
+              greetingTimeout: 15000,
+              socketTimeout: 20000,
+            }
+          : {
+              host: "smtp.gmail.com",
+              port: 587,
+              secure: false,
+              requireTLS: true,
+              auth: { user: username, pass: password },
+              connectionTimeout: 15000,
+              greetingTimeout: 15000,
+              socketTimeout: 20000,
+            };
 
+        try {
+          const fallbackTransporter = nodemailer.createTransport(fallbackTransportConfig);
+          await fallbackTransporter.sendMail(mailPayload);
+          this.logger.log(`Email đã gửi thành công qua Gmail SMTP fallback (port ${fallbackTransportConfig.port}) đến: ${email} (template: ${templateKey})`);
+          return { status: "sent", provider: "smtp" };
+        } catch (fallbackError) {
+          const fallbackMsg = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+          this.logger.error(`SMTP gửi email thất bại (${templateKey} đến ${email}): ${fallbackMsg}`);
+          return {
+            status: "failed",
+            provider: "smtp",
+            reason: fallbackMsg,
+          };
+        }
+      }
+
+      const errorMsg = primaryError instanceof Error ? primaryError.message : String(primaryError);
+      this.logger.error(`SMTP gửi email thất bại (${templateKey} đến ${email}): ${errorMsg}`);
       return {
         status: "failed",
         provider: "smtp",
-        reason: error instanceof Error ? error.message : String(error),
+        reason: errorMsg,
       };
     }
+  }
+
+  private hasConfiguredProvider(provider: "smtp" | "resend" | "brevo", settings: NotificationSettings): boolean {
+    if (provider === "smtp") {
+      const user = (settings.smtp.user ?? this.configService.get<string>("SMTP_EMAIL") ?? "").trim();
+      const pass = (settings.smtp.password ?? this.configService.get<string>("SMTP_PASSWORD") ?? "").trim();
+      return Boolean(user && pass);
+    }
+    if (provider === "resend") {
+      return Boolean(settings.resend?.apiKey || this.configService.get<string>("RESEND_API_KEY")?.trim());
+    }
+    return Boolean(settings.brevo?.apiKey || this.configService.get<string>("BREVO_API_KEY")?.trim());
+  }
+
+  private async dispatchWithProvider(
+    provider: "smtp" | "resend" | "brevo",
+    template: NotificationTemplate,
+    email: string,
+    data: Record<string, unknown>,
+    templateKey: string,
+    settings: NotificationSettings,
+  ): Promise<NotificationSendStatus> {
+    if (provider === "resend") {
+      return this.sendViaResend(template, email, data, templateKey, settings);
+    }
+    if (provider === "brevo") {
+      return this.sendViaBrevo(template, email, data, templateKey, settings);
+    }
+    return this.sendViaSmtp(template, email, data, templateKey, settings);
+  }
+
+  private async sendEmail(
+    template: NotificationTemplate,
+    email: string,
+    data: Record<string, unknown>,
+    templateKey: string,
+  ): Promise<NotificationSendStatus> {
+    const settings = await this.loadSettings();
+
+    if (settings.provider === "mock") {
+      return { status: "skipped", provider: "mock", reason: "provider-mock" };
+    }
+
+    const candidates: Array<"smtp" | "resend" | "brevo"> = [
+      settings.provider,
+      ...(["smtp", "brevo", "resend"] as const).filter(
+        (candidate) => candidate !== settings.provider && this.hasConfiguredProvider(candidate, settings),
+      ),
+    ];
+
+    let lastResult: NotificationSendStatus | null = null;
+    for (const provider of candidates) {
+      const result = await this.dispatchWithProvider(provider, template, email, data, templateKey, settings);
+      if (result.status === "sent") {
+        if (provider !== settings.provider) {
+          this.logger.warn(`Fallback email succeeded via ${provider} after ${settings.provider} failed (${templateKey} -> ${email}).`);
+        }
+        return result;
+      }
+      if (!lastResult || result.status === "failed") {
+        lastResult = result;
+      }
+    }
+
+    if (lastResult?.status === "failed") {
+      await this.recordLog("notification.failed", "notification", null, {
+        templateKey,
+        email,
+        provider: lastResult.provider,
+        error: lastResult.reason ?? "unknown error",
+      });
+    }
+
+    return lastResult ?? { status: "skipped", provider: settings.provider, reason: "provider-not-configured" };
   }
 
   private async loadSettings(): Promise<NotificationSettings> {
@@ -977,16 +1083,21 @@ export class NotificationsService {
     const secure = Boolean(stored?.smtp?.secure ?? (service ? true : (envSecure ?? (port === 465 || isGmail))));
 
     let activeProvider: "mock" | "smtp" | "resend" | "brevo" = "mock";
-    if (envProvider === "resend" || envProvider === "brevo" || envProvider === "smtp" || envProvider === "mock") {
-      activeProvider = envProvider;
-    } else if (stored?.provider) {
+    if (
+      stored?.provider === "resend" ||
+      stored?.provider === "brevo" ||
+      stored?.provider === "smtp" ||
+      stored?.provider === "mock"
+    ) {
       activeProvider = stored.provider;
-    } else if (resendApiKey) {
-      activeProvider = "resend";
-    } else if (brevoApiKey) {
-      activeProvider = "brevo";
+    } else if (envProvider === "resend" || envProvider === "brevo" || envProvider === "smtp" || envProvider === "mock") {
+      activeProvider = envProvider;
     } else if (this.hasSmtpEnv() || Boolean(stored?.smtp?.user && stored?.smtp?.password)) {
       activeProvider = "smtp";
+    } else if (brevoApiKey) {
+      activeProvider = "brevo";
+    } else if (resendApiKey) {
+      activeProvider = "resend";
     }
 
     return {

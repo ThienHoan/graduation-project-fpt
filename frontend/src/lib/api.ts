@@ -3036,7 +3036,7 @@ export async function sendTestNotification(payload: {
   recipientName?: string;
   data?: Record<string, unknown>;
 }) {
-  return apiRequest<{ templateKey: string; channels: string[]; notificationId: string | null; emailStatus: unknown }>(
+  return apiRequest<{ status: "sent" | "skipped" | "failed"; provider: string; reason?: string }>(
     "/notifications/admin/test-email",
     {
       method: "POST",
