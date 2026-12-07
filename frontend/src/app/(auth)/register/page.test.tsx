@@ -10,7 +10,6 @@ const push = vi.fn();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
-  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/components/auth/auth-provider", () => ({
@@ -19,10 +18,6 @@ vi.mock("@/components/auth/auth-provider", () => ({
 
 vi.mock("@/lib/api", () => ({
   apiRequest: vi.fn(),
-}));
-
-vi.mock("@/components/auth/google-sign-in-button", () => ({
-  GoogleSignInButton: () => <button type="button">Mock Google Sign In</button>,
 }));
 
 import { useAuth } from "@/components/auth/auth-provider";
