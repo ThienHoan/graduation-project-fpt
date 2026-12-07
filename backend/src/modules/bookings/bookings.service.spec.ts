@@ -2107,6 +2107,32 @@ describe("BookingsService.create auto-confirm", () => {
     expect(notifications.notifyStaffBooking).not.toHaveBeenCalled();
   });
 
+  // Khách chọn QR mới bấm xác nhận và đang được chuyển sang PayOS: chưa có tiền nên chưa
+  // được báo "đơn mới" (thông báo gửi khi PayOS ghi nhận tiền, xem PaymentsService).
+  it("does not announce a QR booking to the customer or staff before it is paid", async () => {
+    const { service } = createService();
+    const notifications = (service as unknown as {
+      notificationsService: { sendBookingNotification: ReturnType<typeof vi.fn>; notifyStaffBooking: ReturnType<typeof vi.fn> };
+    }).notificationsService;
+
+    await service.create(CUSTOMER_ID, { ...dto("2026-10-10", "2026-10-12"), paymentMethod: "qr_code" });
+
+    expect(notifications.sendBookingNotification).not.toHaveBeenCalledWith(expect.objectContaining({ templateKey: "booking.created" }));
+    expect(notifications.notifyStaffBooking).not.toHaveBeenCalledWith(expect.objectContaining({ templateKey: "booking.staff.created" }));
+  });
+
+  it("announces a cash booking right away so staff can confirm it", async () => {
+    const { service } = createService();
+    const notifications = (service as unknown as {
+      notificationsService: { sendBookingNotification: ReturnType<typeof vi.fn>; notifyStaffBooking: ReturnType<typeof vi.fn> };
+    }).notificationsService;
+
+    await service.create(CUSTOMER_ID, dto("2026-10-10", "2026-10-12"));
+
+    expect(notifications.sendBookingNotification).toHaveBeenCalledWith(expect.objectContaining({ templateKey: "booking.created" }));
+    expect(notifications.notifyStaffBooking).toHaveBeenCalledWith(expect.objectContaining({ templateKey: "booking.staff.created" }));
+  });
+
   it("falls back to staff approval when auto-confirm fails", async () => {
     const { service, prisma } = createService();
     prisma.booking.count.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>

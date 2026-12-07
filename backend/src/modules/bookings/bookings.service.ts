@@ -739,14 +739,24 @@ export class BookingsService {
       }
       return created;
     });
-    await this.notificationsService.sendBookingNotification({
-      userId: booking.customerId,
-      templateKey: "booking.created",
-      bookingId: booking.id,
-      garmentName: null,
-      startDate: booking.rentalStartDate.toISOString().slice(0, 10),
-      endDate: booking.rentalEndDate.toISOString().slice(0, 10),
-    });
+
+    // Đơn chuyển khoản QR chỉ thật sự "đặt thành công" khi PayOS ghi nhận tiền: lúc này
+    // khách mới bấm xác nhận và đang được chuyển sang PayOS (có thể bỏ dở, mất mạng...).
+    // Thông báo/email cho khách và staff được gửi ở PaymentsService khi tiền về.
+    // Đơn tiền mặt thì báo ngay vì staff sẽ xác nhận lại đơn.
+    // Cùng công thức với lúc lưu đơn: giao tận nơi luôn là QR.
+    const awaitsOnlinePayment =
+      (dto.pickupMethod === "delivery" ? "qr_code" : (dto.paymentMethod ?? "cash")) === "qr_code";
+    if (!awaitsOnlinePayment) {
+      await this.notificationsService.sendBookingNotification({
+        userId: booking.customerId,
+        templateKey: "booking.created",
+        bookingId: booking.id,
+        garmentName: null,
+        startDate: booking.rentalStartDate.toISOString().slice(0, 10),
+        endDate: booking.rentalEndDate.toISOString().slice(0, 10),
+      });
+    }
 
     // Khách quen, đơn tiền mặt trong hạn mức → hệ thống xác nhận ngay thay nhân viên.
     // Tự động hoá không được làm hỏng việc tạo đơn: lỗi thì để nhân viên duyệt như cũ.
@@ -765,7 +775,7 @@ export class BookingsService {
       );
     }
 
-    if (!autoConfirmed) {
+    if (!autoConfirmed && !awaitsOnlinePayment) {
       await this.notificationsService.notifyStaffBooking({
         templateKey: "booking.staff.created",
         bookingId: booking.id,
