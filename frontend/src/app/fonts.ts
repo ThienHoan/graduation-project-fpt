@@ -1,4 +1,4 @@
-import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 
 /**
  * Hệ thống font thống nhất toàn dự án (mọi trang, mọi role). Chỉ 2 font:
@@ -9,18 +9,21 @@ import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
  * - Playfair Display (`font-display`): CHỈ dùng cho h1/h2 cỡ lớn (text-3xl trở lên) ở các
  *   trang khách hàng và logo "Cổ Phục Rental". Không dùng cho số hay chữ nhỏ.
  *
- * Không khai báo font ở từng trang. Muốn đổi font thì chỉ sửa file này.
+ * Self-host trực tiếp từ `src/app/fonts/*.ttf` qua `next/font/local` để build trên
+ * Vercel/CI không phụ thuộc kết nối mạng tới Google Fonts (tránh lỗi loader của Next 15).
  */
-export const fontSans = Plus_Jakarta_Sans({
-  subsets: ["latin", "vietnamese"],
-  weight: ["300", "400", "500", "600", "700", "800"],
+export const fontSans = localFont({
+  src: "./fonts/PlusJakartaSans-Variable.ttf",
+  weight: "200 800",
   variable: "--font-sans",
   display: "swap",
+  adjustFontFallback: "Arial",
 });
 
-export const fontDisplay = Playfair_Display({
-  subsets: ["latin", "vietnamese"],
-  weight: ["500", "600", "700", "800", "900"],
+export const fontDisplay = localFont({
+  src: "./fonts/PlayfairDisplay-Variable.ttf",
+  weight: "400 900",
   variable: "--font-display",
   display: "swap",
+  adjustFontFallback: "Times New Roman",
 });

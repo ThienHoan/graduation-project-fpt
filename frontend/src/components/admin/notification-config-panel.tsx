@@ -156,15 +156,15 @@ export function NotificationConfigPanel() {
       const port = settingsForm.smtpPort.trim() ? Number(settingsForm.smtpPort) : undefined;
       const res = await updateNotificationSettings({
         provider: settingsForm.provider,
-        smtpService: settingsForm.smtpService.trim() || undefined,
-        smtpHost: settingsForm.smtpHost.trim() || undefined,
+        smtpService: settingsForm.smtpService.trim(),
+        smtpHost: settingsForm.smtpHost.trim(),
         smtpPort: Number.isFinite(port) ? port : undefined,
         smtpSecure: settingsForm.smtpSecure,
-        smtpUser: settingsForm.smtpUser.trim() || undefined,
+        smtpUser: settingsForm.smtpUser.trim(),
         smtpPassword: settingsForm.smtpPassword.trim() || undefined,
         fromEmail: settingsForm.fromEmail.trim() || undefined,
-        fromName: settingsForm.fromName.trim() || undefined,
-        replyTo: settingsForm.replyTo.trim() || undefined,
+        fromName: settingsForm.fromName.trim(),
+        replyTo: settingsForm.replyTo.trim(),
       });
 
       if (!res.success) {
@@ -172,7 +172,11 @@ export function NotificationConfigPanel() {
         return;
       }
 
-      setSettingsForm((current) => ({ ...current, smtpPassword: "", passwordConfigured: true }));
+      if (res.data) {
+        setSettingsForm(toFormSettings(res.data));
+      } else {
+        setSettingsForm((current) => ({ ...current, smtpPassword: "" }));
+      }
       showSuccess("Đã lưu cấu hình thông báo.");
       const logsRes = await getNotificationLogs(8);
       if (logsRes.success && logsRes.data) setLogs(logsRes.data);
@@ -225,10 +229,12 @@ export function NotificationConfigPanel() {
 
       if (!res.success) {
         setErrorMsg(res.message ?? "Không thể gửi email thử.");
+        const logsRes = await getNotificationLogs(8);
+        if (logsRes.success && logsRes.data) setLogs(logsRes.data);
         return;
       }
 
-      showSuccess("Đã gửi thử thông báo.");
+      showSuccess(res.message ?? "Đã gửi thử thông báo.");
       const logsRes = await getNotificationLogs(8);
       if (logsRes.success && logsRes.data) setLogs(logsRes.data);
     } catch (err) {

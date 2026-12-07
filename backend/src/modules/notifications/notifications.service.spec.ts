@@ -587,4 +587,144 @@ describe("NotificationsService", () => {
     expect(html).not.toContain("javascript:");
     expect(html).not.toContain("Xem chi tiết đơn thuê");
   });
+
+  it("ưu tiên provider trong database (smtp) thay vì bị EMAIL_PROVIDER trong env ghi đè", async () => {
+    const sendMailMock = vi.fn().mockResolvedValue(undefined);
+    const nodemailer = await import("nodemailer");
+    vi.mocked(nodemailer.createTransport).mockReturnValueOnce({
+      sendMail: sendMailMock,
+    } as any);
+
+    const prisma = {
+      systemSetting: {
+        findUnique: vi.fn().mockImplementation(async ({ where }: { where: { key: string } }) => {
+          if (where.key === "notification:settings") {
+            return {
+              value: {
+                provider: "smtp",
+                smtp: {
+                  service: "gmail",
+                  user: "cophuctruyenthong@gmail.com",
+                  password: "app-password-16ch",
+                  fromEmail: "cophuctruyenthong@gmail.com",
+                  fromName: "Cổ Phục ERP",
+                },
+              },
+            };
+          }
+          return null;
+        }),
+      },
+      auditLog: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      notification: { create: vi.fn() },
+    };
+    const configService = {
+      get: vi.fn((key: string) => {
+        if (key === "EMAIL_PROVIDER") return "resend";
+        if (key === "RESEND_API_KEY") return "re_sandbox_key";
+        return undefined;
+      }),
+    };
+
+    const service = new NotificationsService(prisma as never, configService as never, realtimeMock);
+    const result = await service.sendAuthVerificationEmail({
+      email: "customer@gmail.com",
+      code: "123456",
+      expiresIn: 10,
+    });
+
+    expect(result.status).toBe("sent");
+    expect(result.provider).toBe("smtp");
+    expect(sendMailMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "customer@gmail.com",
+      }),
+    );
+  });
+
+  it("tự động fallback sang Gmail SMTP khi Resend bị từ chối gửi ra ngoài (403)", async () => {
+    const sendMailMock = vi.fn().mockResolvedValue(undefined);
+    const nodemailer = await import("nodemailer");
+    vi.mocked(nodemailer.createTransport).mockReturnValueOnce({
+      sendMail: sendMailMock,
+    } as any);
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      statusText: "Forbidden",
+      json: async () => ({
+        message: "You can only send testing emails to your own email address.",
+      }),
+    } as Response);
+
+    const prisma = {
+      systemSetting: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
+      auditLog: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      notification: { create: vi.fn() },
+    };
+    const configService = {
+      get: vi.fn((key: string) => {
+        if (key === "EMAIL_PROVIDER") return "resend";
+        if (key === "RESEND_API_KEY") return "re_sandbox_key";
+        if (key === "SMTP_SERVICE") return "gmail";
+        if (key === "SMTP_EMAIL") return "cophuctruyenthong@gmail.com";
+        if (key === "SMTP_PASSWORD") return "app-password-16ch";
+        return undefined;
+      }),
+    };
+
+    const service = new NotificationsService(prisma as never, configService as never, realtimeMock);
+    const result = await service.sendAuthVerificationEmail({
+      email: "other@gmail.com",
+      code: "654321",
+      expiresIn: 10,
+    });
+
+    expect(result.status).toBe("sent");
+    expect(result.provider).toBe("smtp");
+    expect(sendMailMock).toHaveBeenCalledTimes(1);
+    expect(prisma.auditLog.create).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ action: "notification.failed" }) }),
+    );
+    fetchMock.mockRestore();
+  });
+
+  it("tự động thử cổng Gmail 587 STARTTLS khi kết nối cổng mặc định bị timeout", async () => {
+    const timeoutErr = Object.assign(new Error("Connection timeout"), { code: "ETIMEDOUT" });
+    const firstSendMail = vi.fn().mockRejectedValueOnce(timeoutErr);
+    const fallbackSendMail = vi.fn().mockResolvedValueOnce(undefined);
+    const nodemailer = await import("nodemailer");
+    vi.mocked(nodemailer.createTransport)
+      .mockReturnValueOnce({ sendMail: firstSendMail } as any)
+      .mockReturnValueOnce({ sendMail: fallbackSendMail } as any);
+
+    const prisma = {
+      systemSetting: { findUnique: vi.fn().mockResolvedValue(null) },
+      auditLog: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      notification: { create: vi.fn() },
+    };
+    const configService = {
+      get: vi.fn((key: string) => {
+        if (key === "SMTP_SERVICE") return "gmail";
+        if (key === "SMTP_EMAIL") return "cophuctruyenthong@gmail.com";
+        if (key === "SMTP_PASSWORD") return "app-password-16ch";
+        return undefined;
+      }),
+    };
+
+    const service = new NotificationsService(prisma as never, configService as never, realtimeMock);
+    const result = await service.sendAuthVerificationEmail({
+      email: "customer@gmail.com",
+      code: "999888",
+      expiresIn: 10,
+    });
+
+    expect(result.status).toBe("sent");
+    expect(result.provider).toBe("smtp");
+    expect(firstSendMail).toHaveBeenCalledTimes(1);
+    expect(fallbackSendMail).toHaveBeenCalledTimes(1);
+  });
 });
