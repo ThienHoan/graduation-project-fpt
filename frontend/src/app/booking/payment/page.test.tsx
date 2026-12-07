@@ -153,4 +153,58 @@ describe("BookingPaymentPage", () => {
     expect(await screen.findByText("Đơn đã hết thời gian giữ chỗ")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Thanh toán lại/i })).not.toBeInTheDocument();
   });
+
+  it("offers 'Thanh toán ngay' for a created booking whose PayOS page never opened (resume=1)", async () => {
+    const user = userEvent.setup();
+    mockSearchParams = new URLSearchParams("bookingId=book-12345678&resume=1");
+    mockedGetPaymentStatus.mockResolvedValue({
+      success: true,
+      data: {
+        status: "none",
+        paid: false,
+        bookingStatus: "pending_confirmation",
+        paymentDueAt: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
+      },
+    });
+    mockedCreatePaymentLink.mockResolvedValueOnce({
+      success: true,
+      data: { amount: 700000, checkoutUrl: "https://pay.payos.test/abc", qrCode: "qr", orderCode: 1 },
+    });
+
+    const originalLocation = window.location;
+    Object.defineProperty(window, "location", {
+      value: { ...originalLocation, href: "" },
+      writable: true,
+      configurable: true,
+    });
+
+    render(<BookingPaymentPage />);
+
+    expect(await screen.findByText("Đơn hàng chưa được thanh toán")).toBeInTheDocument();
+    expect(await screen.findByText(/Đơn được giữ chỗ đến/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Thanh toán ngay/i }));
+
+    await waitFor(() => {
+      expect(mockedCreatePaymentLink).toHaveBeenCalledWith("book-12345678");
+      expect(window.location.href).toBe("https://pay.payos.test/abc");
+    });
+
+    Object.defineProperty(window, "location", {
+      value: originalLocation,
+      writable: true,
+      configurable: true,
+    });
+  });
+
+  it("lets the customer reopen the PayOS page while still waiting for payment", async () => {
+    mockedGetPaymentStatus.mockResolvedValue({
+      success: true,
+      data: { status: "pending", paid: false },
+    });
+
+    render(<BookingPaymentPage />);
+
+    expect(screen.getByText("Đang chờ thanh toán")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Mở lại trang thanh toán PayOS/i })).toBeInTheDocument();
+  });
 });

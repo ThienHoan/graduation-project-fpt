@@ -85,8 +85,11 @@ const PICKUP_REMINDER_STATUSES: BookingStatus[] = [
   BookingStatus.ready_for_pickup,
 ];
 // Các trạng thái chưa thanh toán mà cron được phép tự huỷ khi paymentDueAt đã qua.
+// `confirmed` chỉ có paymentDueAt khi là đơn QR đã được duyệt nhưng khách chưa trả tiền
+// (đơn tiền mặt luôn bị xoá hạn khi duyệt), nên thêm vào đây không ảnh hưởng đơn tiền mặt.
 const PAYMENT_EXPIRABLE_STATUSES: BookingStatus[] = [
   BookingStatus.pending_confirmation,
+  BookingStatus.confirmed,
   BookingStatus.awaiting_payment,
 ];
 // Trạng thái mà đơn vẫn còn giữ đồ → ngày trễ vẫn có nghĩa và phí vẫn còn chạy.
@@ -1971,12 +1974,26 @@ export class BookingsService {
       // cron không huỷ ngay đơn vừa được duyệt. Đơn nhận tại cửa hàng chuyển sang chờ
       // thanh toán thì có hạn 2 giờ mới.
       if (!isCancelling) {
+        // Đơn QR chưa trả tiền (vd. khách mất mạng khi chuyển sang PayOS): duyệt đơn KHÔNG
+        // được xoá hạn giữ chỗ, nếu không đơn sẽ kẹt mãi ở trạng thái chưa thanh toán mà
+        // nhân viên cũng không thể ghi nhận tiền. Giữ hạn cũ, hoặc cấp lại một khung giữ
+        // chỗ mới nếu hạn cũ đã qua, để khách có thời gian thanh toán lại.
+        const awaitingOnlinePayment =
+          booking.paymentMethod === "qr_code" &&
+          !alreadyPaid &&
+          (targetStatus === BookingStatus.confirmed || targetStatus === BookingStatus.awaiting_payment);
+        const onlineHoldUntil =
+          booking.paymentDueAt && booking.paymentDueAt.getTime() > Date.now()
+            ? booking.paymentDueAt
+            : new Date(Date.now() + ONLINE_PAYMENT_HOLD_MS);
         const paymentDueAtUpdate =
           targetStatus === BookingStatus.awaiting_payment && booking.pickupMethod === "store_pickup"
             ? { paymentDueAt: new Date(Date.now() + STORE_PICKUP_PAYMENT_WINDOW_MS) }
-            : targetStatus === BookingStatus.paid || booking.status === BookingStatus.pending_confirmation
-              ? { paymentDueAt: null }
-              : {};
+            : awaitingOnlinePayment
+              ? { paymentDueAt: onlineHoldUntil }
+              : targetStatus === BookingStatus.paid || booking.status === BookingStatus.pending_confirmation
+                ? { paymentDueAt: null }
+                : {};
         const claimedBooking = await tx.booking.updateMany({
           where: { id, status: booking.status },
           data: {
@@ -3560,6 +3577,7 @@ export class BookingsService {
       } : null,
       deliverySnapshot: readBookingDeliverySnapshot(booking),
       paymentMethod: booking.paymentMethod ?? "cash",
+      paymentDueAt: booking.paymentDueAt ? new Date(booking.paymentDueAt).toISOString() : null,
       paidPaymentMethod:
         (booking.payments ?? []).find((p: any) => p.status === PaymentStatus.paid)?.paymentMethod ?? null,
       createdAt: booking.createdAt.toISOString(),

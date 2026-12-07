@@ -1549,7 +1549,10 @@ describe("BookingsService payment hold expiry", () => {
     expect(tx.booking.create.mock.calls[0][0].data.paymentDueAt).toBeNull();
   });
 
-  function createTransitionService(pickupMethod: "store_pickup" | "delivery") {
+  function createTransitionService(
+    pickupMethod: "store_pickup" | "delivery",
+    overrides: { paymentMethod?: string; paymentDueAt?: Date | null; payments?: unknown[] } = {},
+  ) {
     const booking = {
       ...makeBooking("2026-10-10", "2026-10-12", { status: "pending_confirmation" }),
       pickupMethod,
@@ -1558,6 +1561,7 @@ describe("BookingsService payment hold expiry", () => {
       handoverStatus: null,
       payments: [],
       penalties: [],
+      ...overrides,
     };
     const tx = {
       booking: {
@@ -1582,8 +1586,40 @@ describe("BookingsService payment hold expiry", () => {
     return { service, tx };
   }
 
-  it("clears the creation hold when staff confirms a pending booking", async () => {
+  // Khách mất mạng khi chuyển sang PayOS: đơn QR chưa trả tiền mà bị xoá hạn giữ chỗ khi
+  // duyệt sẽ kẹt mãi (không tự huỷ, nhân viên cũng không ghi nhận tiền được).
+  it("gives an unpaid QR booking a fresh hold when staff confirms it after the creation hold lapsed", async () => {
     const { service, tx } = createTransitionService("delivery");
+
+    await service.advanceStatus(BOOKING_ID, { status: "confirmed" } as never);
+
+    expect(tx.booking.updateMany.mock.calls[0][0].data).toMatchObject({
+      status: "confirmed",
+      paymentDueAt: new Date(NOW.getTime() + HOLD_MS),
+    });
+  });
+
+  it("keeps the remaining creation hold when staff confirms an unpaid QR booking early", async () => {
+    const holdUntil = new Date(NOW.getTime() + 10 * 60 * 1000);
+    const { service, tx } = createTransitionService("delivery", { paymentDueAt: holdUntil });
+
+    await service.advanceStatus(BOOKING_ID, { status: "confirmed" } as never);
+
+    expect(tx.booking.updateMany.mock.calls[0][0].data).toMatchObject({ status: "confirmed", paymentDueAt: holdUntil });
+  });
+
+  it("clears the hold when staff confirms a cash booking", async () => {
+    const { service, tx } = createTransitionService("store_pickup", { paymentMethod: "cash", paymentDueAt: null });
+
+    await service.advanceStatus(BOOKING_ID, { status: "confirmed" } as never);
+
+    expect(tx.booking.updateMany.mock.calls[0][0].data).toMatchObject({ status: "confirmed", paymentDueAt: null });
+  });
+
+  it("clears the hold when staff confirms a QR booking that is already paid", async () => {
+    const { service, tx } = createTransitionService("delivery", {
+      payments: [{ id: "pay-1", status: "paid", amount: 150, paymentMethod: "qr_code" }],
+    });
 
     await service.advanceStatus(BOOKING_ID, { status: "confirmed" } as never);
 
@@ -1637,13 +1673,13 @@ describe("BookingsService payment hold expiry", () => {
     return { service, prisma, tx, notifications, realtime, rows };
   }
 
-  it("scans both pending-confirmation and awaiting-payment bookings", async () => {
+  it("scans pending-confirmation, confirmed (unpaid QR) and awaiting-payment bookings", async () => {
     const { service, prisma } = createExpiryService([]);
 
     await service.cancelExpiredAwaitingPayments();
 
     expect(prisma.booking.findMany.mock.calls[0][0].where).toEqual({
-      status: { in: ["pending_confirmation", "awaiting_payment"] },
+      status: { in: ["pending_confirmation", "confirmed", "awaiting_payment"] },
       paymentDueAt: { lt: NOW },
     });
   });

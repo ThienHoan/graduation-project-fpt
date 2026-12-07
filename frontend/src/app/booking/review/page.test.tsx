@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
+const replace = vi.fn();
 let mockSearchParams = new URLSearchParams({
   startDate: "2026-11-01",
   endDate: "2026-11-03",
@@ -14,7 +15,7 @@ let mockSearchParams = new URLSearchParams({
 });
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace }),
   useSearchParams: () => mockSearchParams,
 }));
 
@@ -53,12 +54,13 @@ vi.mock("@/components/customer/footer", () => ({
   CustomerFooter: () => <footer>Mock Footer</footer>,
 }));
 
-import { createBooking, getRentalQuote } from "@/lib/api";
+import { createBooking, createPaymentLink, getRentalQuote } from "@/lib/api";
 import { getCart, clearCart } from "@/lib/cart";
 import BookingReviewPage from "./page";
 
 const mockedGetCart = vi.mocked(getCart);
 const mockedCreateBooking = vi.mocked(createBooking);
+const mockedCreatePaymentLink = vi.mocked(createPaymentLink);
 
 describe("BookingReviewPage", () => {
   beforeEach(() => {
@@ -127,5 +129,45 @@ describe("BookingReviewPage", () => {
       expect(clearCart).toHaveBeenCalled();
       expect(push).toHaveBeenCalledWith(expect.stringContaining("/booking/success?bookingId=book-success-999"));
     });
+  });
+
+  it("keeps the created QR booking payable when the PayOS link cannot be opened (network drop)", async () => {
+    const user = userEvent.setup();
+    mockedGetCart.mockReturnValue([
+      {
+        garmentId: "g-1",
+        garmentSizeId: "s-1",
+        name: "Áo Tấc Cung Đình",
+        sizeLabel: "L",
+        dailyPrice: 200000,
+        depositAmount: 500000,
+        imageUrl: "/img/ao-tac.jpg",
+      },
+    ]);
+    mockedCreateBooking.mockResolvedValueOnce({
+      success: true,
+      data: { id: "book-qr-777", status: "pending_confirmation" } as never,
+    });
+    mockedCreatePaymentLink.mockResolvedValueOnce({
+      success: false,
+      error: "NETWORK_ERROR",
+      message: "Không thể kết nối đến máy chủ.",
+    });
+
+    const { container } = render(<BookingReviewPage />);
+
+    const qrRadio = container.querySelector('input[value="qr_code"]') as HTMLInputElement;
+    await user.click(qrRadio);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: /Xác nhận đặt lịch/i }));
+
+    await waitFor(() => {
+      // Đơn đã tạo trên server → giỏ phải được dọn để khách không bấm tạo đơn trùng,
+      // và khách được đưa tới trang thanh toán lại cho đúng đơn đó.
+      expect(clearCart).toHaveBeenCalled();
+      expect(replace).toHaveBeenCalledWith("/booking/payment?bookingId=book-qr-777&resume=1");
+    });
+    expect(mockedCreateBooking).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(localStorage.getItem("heritage-payment") ?? "{}")).toMatchObject({ bookingId: "book-qr-777" });
   });
 });
