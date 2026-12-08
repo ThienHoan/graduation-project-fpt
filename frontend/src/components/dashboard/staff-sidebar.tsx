@@ -466,7 +466,10 @@ export function StaffSidebar({
         </div>
 
         {/* Navigation Groups */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden space-y-3.5 pr-0.5 custom-scrollbar">
+        <nav
+          data-lenis-prevent
+          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain space-y-3.5 pr-0.5 custom-scrollbar"
+        >
           {STAFF_NAV_GROUPS.map((group) => {
             const GroupIcon = group.icon;
             const isOpen = !!openGroups[group.id];
