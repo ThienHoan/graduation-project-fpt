@@ -738,7 +738,8 @@ export function StaffChatWorkspace({
             <div
               ref={messagesContainerRef}
               onScroll={handleMessagesScroll}
-              className="mb-5 flex-1 min-h-0 overflow-y-auto rounded-lg border border-sand/70 bg-parchment p-4"
+              data-lenis-prevent
+              className="mb-5 flex-1 min-h-0 overflow-y-auto overscroll-contain rounded-lg border border-sand/70 bg-parchment p-4"
               style={{ maxHeight: "400px" }}
             >
               {/* Loading older indicator */}
@@ -955,7 +956,10 @@ export function StaffChatWorkspace({
                 </div>
 
                 {aiPanelOpen && hasAiSuggestion && (
-                  <div className="border-t border-sand/70 px-4 py-3 space-y-3 max-h-[400px] overflow-y-auto">
+                  <div
+                    data-lenis-prevent
+                    className="border-t border-sand/70 px-4 py-3 space-y-3 max-h-[400px] overflow-y-auto overscroll-contain"
+                  >
                     <p className="border-b border-sand/60 pb-2 text-[11px] uppercase tracking-wider text-stone-400">
                       {aiSuggestionTarget?.selected
                         ? "Dựa trên tin nhắn khách đang được trả lời"

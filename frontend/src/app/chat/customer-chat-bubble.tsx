@@ -276,7 +276,8 @@ export function CustomerChatBubble({
           <div
             ref={messagesContainerRef}
             onScroll={handleMessagesScroll}
-            className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3 bg-parchment"
+            data-lenis-prevent
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 space-y-3 bg-parchment"
           >
             {/* Loading older indicator */}
             {loadingOlderMessages && (

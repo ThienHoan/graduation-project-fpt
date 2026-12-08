@@ -463,7 +463,10 @@ export function ManagerSidebar({
         </div>
 
         {/* Navigation list */}
-        <nav className="flex-1 overflow-y-auto overflow-x-hidden space-y-3.5 pr-0.5 custom-scrollbar">
+        <nav
+          data-lenis-prevent
+          className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain space-y-3.5 pr-0.5 custom-scrollbar"
+        >
           {/* Tổng quan (Single Primary Item) */}
           <div className="pt-0.5">
             {!isCollapsed ? (
