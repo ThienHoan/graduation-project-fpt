@@ -59,9 +59,9 @@ export function CustomerFooter() {
                 </button>
               </li>
               <li>
-                <a href="#" className="text-sm text-white/70 transition hover:text-white">
-                  Chính sách thuê &amp; hoàn trả
-                </a>
+                <Link href="/policy" className="text-sm text-white/70 transition hover:text-white">
+                  Chính sách &amp; Hợp đồng thuê
+                </Link>
               </li>
             </ul>
           </div>

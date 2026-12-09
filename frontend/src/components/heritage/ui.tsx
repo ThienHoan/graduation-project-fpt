@@ -46,6 +46,13 @@ import {
 } from "lucide-react";
 import { ManagerSidebar } from "@/components/dashboard/manager-sidebar";
 import { StaffSidebar } from "@/components/dashboard/staff-sidebar";
+import {
+  BOOKING_DRAFT_UPDATED_EVENT,
+  buildBookingStepHref,
+  getBookingDraft,
+  isValidDraftDateRange,
+  type BookingDraft,
+} from "@/lib/booking-draft";
 
 type BookingStepKey = (typeof bookingFlowSteps)[number]["key"];
 export type StaffNavKey = "overview" | "pending" | "all" | "refunds" | "map" | "inspection" | "chat" | "reviews";
@@ -63,6 +70,35 @@ export function BookingFlowShell({
   description: string;
   children: ReactNode;
 }) {
+  const [draft, setDraft] = useState<BookingDraft>({});
+
+  useEffect(() => {
+    const sync = () => setDraft(getBookingDraft());
+    sync();
+    window.addEventListener(BOOKING_DRAFT_UPDATED_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(BOOKING_DRAFT_UPDATED_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  const hasValidDates = isValidDraftDateRange(draft.startDate, draft.endDate);
+  const canNavigateToStep = (key: BookingStepKey): string | null => {
+    if (key === currentStep) return null;
+    if (key === "schedule") return buildBookingStepHref("schedule", draft);
+    if (key === "logistics" && hasValidDates) return buildBookingStepHref("logistics", draft);
+    if (
+      key === "review" &&
+      hasValidDates &&
+      draft.pickupMethod &&
+      (draft.pickupMethod !== "delivery" || Boolean(draft.deliveryAddressId))
+    ) {
+      return buildBookingStepHref("review", draft);
+    }
+    return null;
+  };
+
   return (
     <div className="flex flex-1">
       <aside className="hidden h-[calc(100vh-64px)] w-64 shrink-0 border-r border-sand/70 bg-parchment p-6 lg:sticky lg:top-16 lg:flex lg:flex-col">
@@ -80,46 +116,53 @@ export function BookingFlowShell({
               const currentIndex = bookingFlowSteps.findIndex((s) => s.key === currentStep);
               const isCompleted = index < currentIndex;
 
-              return (
-                <div key={step.key} className="relative z-10">
+              const stepHref = canNavigateToStep(step.key);
+              const cardContent = (
+                <div
+                  className={`flex items-center gap-4 rounded-lg px-2 py-2 ${
+                    isActive
+                      ? "bg-white shadow-sm ring-1 ring-lotus/20 select-none"
+                      : stepHref
+                        ? "transition hover:bg-white/70"
+                        : "select-none"
+                  }`}
+                >
+                  {/* Step indicator circle */}
                   <div
-                    className={`flex items-center gap-4 rounded-lg px-2 py-2 select-none ${
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
                       isActive
-                        ? "bg-white shadow-sm ring-1 ring-lotus/20"
-                        : ""
+                        ? "border-lotus bg-lotus text-white shadow-sm"
+                        : isCompleted
+                          ? "border-jade bg-jade text-white"
+                          : "border-sand bg-mist text-stone-400"
                     }`}
                   >
-                    {/* Step indicator circle */}
-                    <div
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
-                        isActive
-                          ? "border-lotus bg-lotus text-white shadow-sm"
-                          : isCompleted
-                            ? "border-jade bg-jade text-white"
-                            : "border-sand bg-mist text-stone-400"
+                    {isCompleted ? (
+                      <Check className="h-4 w-4" />
+                    ) : (
+                      <span className="text-xs font-bold">{index + 1}</span>
+                    )}
+                  </div>
+
+                  {/* Text content */}
+                  <div>
+                    <span
+                      className={`block text-sm font-semibold ${
+                        isActive ? "text-lotus" : isCompleted ? "text-ink" : "text-stone-500"
                       }`}
                     >
-                      {isCompleted ? (
-                        <Check className="h-4 w-4" />
-                      ) : (
-                        <span className="text-xs font-bold">{index + 1}</span>
-                      )}
-                    </div>
-
-                    {/* Text content */}
-                    <div>
-                      <span
-                        className={`block text-sm font-semibold ${
-                          isActive ? "text-lotus" : isCompleted ? "text-ink" : "text-stone-500"
-                        }`}
-                      >
-                        {step.label}
-                      </span>
-                      <span className="block text-[11px] uppercase tracking-wider text-stone-400">
-                        Bước {index + 1}
-                      </span>
-                    </div>
+                      {step.label}
+                    </span>
+                    <span className="block text-[11px] uppercase tracking-wider text-stone-400">
+                      Bước {index + 1}
+                    </span>
                   </div>
+                </div>
+              );
+
+              return (
+                <div key={step.key} className="relative z-10">
+                  {stepHref ? <Link href={stepHref}>{cardContent}</Link> : cardContent}
                 </div>
               );
             })}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { readStoredSession } from "@/lib/auth";
 import { uploadFile } from "@/lib/upload";
@@ -24,12 +25,7 @@ const CONDITION_OPTIONS: { value: ConditionBeforeRental; label: string; hint: st
   { value: "MAJOR_DAMAGE", label: "Lỗi nặng", hint: "Chỉ có thể từ chối bàn giao" },
 ];
 
-const USAGE_TERMS = [
-  "Không giặt máy, không tự ủi nhiệt độ cao hoặc phơi dưới nắng gắt.",
-  "Tránh tiếp xúc nước hoa đậm đặc, rượu, dầu mỡ hoặc hoá chất tẩy rửa.",
-  "Không tự ý cắt sửa form, may vá hoặc đính kèm phụ kiện sắc nhọn lên vải.",
-  "Mức phạt hư hỏng tính theo % giá trị trang phục. Nếu hư hại không thể khắc phục vượt tiền cọc, khách bồi thường phần chênh lệch.",
-];
+import { QUICK_RENTAL_TERMS } from "@/lib/rental-policy";
 
 export function HandoverConfirmationModal({ booking, onClose, onCompleted, onError }: Props) {
   const [condition, setCondition] = useState<ConditionBeforeRental>("GOOD");
@@ -223,14 +219,24 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
 
           <section>
             <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
-              <div className="flex items-center gap-2 mb-2">
-                <ShieldAlert className="h-4 w-4 text-amber-700 shrink-0" />
-                <span className="text-xs font-bold uppercase tracking-[0.12em] text-amber-800">
-                  Điều khoản sử dụng & Chính sách bồi thường
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 text-amber-700 shrink-0" />
+                  <span className="text-xs font-bold uppercase tracking-[0.12em] text-amber-800">
+                    Điều khoản sử dụng &amp; Chính sách bồi thường
+                  </span>
+                </div>
+                <Link
+                  href="/policy"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[11px] font-semibold text-lotus underline underline-offset-2 hover:text-oxblood"
+                >
+                  Xem toàn văn Hợp đồng
+                </Link>
               </div>
               <ul className="space-y-1 text-xs text-amber-900/80">
-                {USAGE_TERMS.map((term, idx) => (
+                {QUICK_RENTAL_TERMS.map((term, idx) => (
                   <li key={idx} className="flex items-start gap-1.5">
                     <span className="font-bold text-amber-700">•</span>
                     <span>{term}</span>

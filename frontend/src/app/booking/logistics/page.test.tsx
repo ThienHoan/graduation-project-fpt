@@ -29,7 +29,7 @@ vi.mock("@/lib/api", () => ({
       businessHours: "09:00 - 20:00",
     },
   }),
-  normalizePickupMethod: vi.fn((m) => m ?? "store_pickup"),
+  normalizePickupMethod: vi.fn((m) => (m === "store_pickup" || m === "delivery" ? m : null)),
 }));
 
 vi.mock("@/components/customer/navbar", () => ({
@@ -49,6 +49,7 @@ const mockedGetShippingFee = vi.mocked(getShippingFee);
 describe("BookingLogisticsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     mockSearchParams = new URLSearchParams({
       startDate: "2026-11-01",
       endDate: "2026-11-03",
@@ -81,6 +82,62 @@ describe("BookingLogisticsPage", () => {
     expect(push).toHaveBeenCalledWith(
       expect.stringContaining("/booking/review?startDate=2026-11-01&endDate=2026-11-03&pickupMethod=store_pickup"),
     );
+  });
+
+  it("restores saved dates and delivery address from booking draft when URL params are missing", async () => {
+    mockSearchParams = new URLSearchParams({});
+    localStorage.setItem(
+      "co_phuc_booking_draft",
+      JSON.stringify({
+        startDate: "2026-12-20",
+        endDate: "2026-12-22",
+        pickupMethod: "delivery",
+        deliveryAddressId: "addr-saved",
+        lastStep: "logistics",
+      }),
+    );
+    mockedApiRequest.mockResolvedValueOnce({
+      success: true,
+      data: [
+        {
+          id: "addr-saved",
+          receiverName: "Trần B",
+          phone: "0909123123",
+          line1: "99 Lê Lợi",
+          ward: "Hải Châu",
+          district: "Hải Châu",
+          city: "Đà Nẵng",
+          latitude: 16.07,
+          longitude: 108.22,
+          isDefault: true,
+          createdAt: "2026-01-01",
+        },
+      ],
+    });
+    mockedGetShippingFee.mockResolvedValueOnce({
+      success: true,
+      data: {
+        distanceKm: 4.1,
+        estimatedFee: 30000,
+        durationMinutes: 15,
+        distanceText: "4.1 km",
+        durationText: "15 phút",
+        routeType: "intra",
+        routeLabel: "Nội thành",
+        deliveryTimeText: "Trong ngày",
+        storeLat: 16.05,
+        storeLng: 108.2,
+        customerLat: 16.07,
+        customerLng: 108.22,
+      },
+    });
+
+    render(<BookingLogisticsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Trần B/)).toBeInTheDocument();
+      expect(screen.getByText(/30\.000/)).toBeInTheDocument();
+    });
   });
 
   it("allows selecting delivery, loads addresses and estimates shipping fee", async () => {

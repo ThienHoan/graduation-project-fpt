@@ -522,7 +522,7 @@ export class BookingsExportService {
         const t1 = txt("1. Bảo quản chất liệu: Cổ phục tơ tằm, gấm thêu thủ công — Tuyệt đối không giặt máy, không tự ủi nhiệt độ cao hoặc phơi nắng gắt.");
         const t2 = txt("2. Tránh bám bẩn & hóa chất: Tránh xịt nước hoa đậm đặc trực tiếp lên sợi tơ, tránh dính rượu bia, dầu mỡ, son phấn và hóa chất tẩy rửa.");
         const t3 = txt("3. Giữ nguyên hiện trạng: Không tự ý cắt sửa form dáng, may vá, bấm kim hoặc đính kèm phụ kiện sắc nhọn làm xước, đứt sợi vải.");
-        const t4 = txt("4. Quy định hoàn trả & bồi thường: Trả đồ đúng hạn trước 21h00 ngày hẹn trả. Mọi chậm trễ hoặc hư hỏng sẽ khấu trừ cọc theo Biểu phí bồi thường quy định; nếu thiệt hại vượt tiền cọc, khách hàng cam kết bồi thường phần chênh lệch.");
+        const t4 = txt("4. Quy định hoàn trả & bồi thường: Trả đồ đúng hạn ngày hẹn trả (khuyến nghị trước 20h00 khi showroom đóng cửa; sau 00h00 ngày kế tiếp hệ thống tự tính quá hạn 10.000đ/ngày). Mọi chậm trễ hoặc hư hỏng sẽ khấu trừ cọc theo Bảng định mức bồi thường; nếu thiệt hại vượt tiền cọc, khách hàng cam kết thanh toán phần chênh lệch.");
 
         const h1 = doc.heightOfString(t1, { width: 495, lineGap: 1.5 });
         const h2 = doc.heightOfString(t2, { width: 495, lineGap: 1.5 });

@@ -7,6 +7,7 @@ import { BookingFlowShell } from "@/components/heritage/ui";
 import { CustomerNavbar } from "@/components/customer/navbar";
 import { CustomerFooter } from "@/components/customer/footer";
 import { apiRequest, getShippingFee, getStoreInfo, normalizePickupMethod, type PickupMethod, type ShippingFeeEstimate, type StoreInfo } from "@/lib/api";
+import { getBookingDraft, saveBookingDraft } from "@/lib/booking-draft";
 import { logisticsMethods } from "@/lib/heritage-mock-data";
 import { ShippingMap } from "@/components/location/shipping-map";
 import {
@@ -52,21 +53,40 @@ function BookingLogisticsInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const startDate = searchParams.get("startDate") ?? "";
-  const endDate = searchParams.get("endDate") ?? "";
+  const draft = typeof window !== "undefined" ? getBookingDraft() : {};
+  const startDate = searchParams.get("startDate") || draft.startDate || "";
+  const endDate = searchParams.get("endDate") || draft.endDate || "";
 
-  const requestedPickupMethod = normalizePickupMethod(searchParams.get("pickupMethod"));
-  const hasInvalidPickupMethod = searchParams.has("pickupMethod") && requestedPickupMethod === null;
+  const hasPickupParam = searchParams.has("pickupMethod");
+  const requestedPickupMethod = hasPickupParam
+    ? normalizePickupMethod(searchParams.get("pickupMethod"))
+    : null;
+  const hasInvalidPickupMethod = hasPickupParam && requestedPickupMethod === null;
   const isInvalid = !startDate || !endDate || endDate < startDate || hasInvalidPickupMethod;
-  const [pickupMethod, setPickupMethod] = useState<PickupMethod>(requestedPickupMethod ?? "store_pickup");
+  const [pickupMethod, setPickupMethod] = useState<PickupMethod>(requestedPickupMethod ?? draft.pickupMethod ?? "store_pickup");
 
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [addressLoading, setAddressLoading] = useState(false);
-  const [selectedAddressId, setSelectedAddressId] = useState<string>(searchParams.get("deliveryAddressId") ?? "");
+  const [selectedAddressId, setSelectedAddressId] = useState<string>(
+    searchParams.get("deliveryAddressId") || draft.deliveryAddressId || "",
+  );
 
   const [shippingFee, setShippingFee] = useState<ShippingFeeEstimate | null>(null);
   const [shippingFeeLoading, setShippingFeeLoading] = useState(false);
   const [storeInfo, setStoreInfo] = useState<StoreInfo | null>(null);
+
+  useEffect(() => {
+    if (isInvalid) return;
+    const current = getBookingDraft();
+    saveBookingDraft({
+      startDate,
+      endDate,
+      pickupMethod,
+      deliveryAddressId: pickupMethod === "delivery" ? selectedAddressId || undefined : undefined,
+      shippingFee: pickupMethod === "delivery" && shippingFee ? shippingFee.estimatedFee : undefined,
+      lastStep: current.lastStep === "review" ? "review" : "logistics",
+    });
+  }, [isInvalid, startDate, endDate, pickupMethod, selectedAddressId, shippingFee]);
 
   useEffect(() => {
     getStoreInfo().then((res) => {
@@ -120,6 +140,14 @@ function BookingLogisticsInner() {
   function handleContinue() {
     if (pickupMethod === "delivery" && !selectedAddressId) return;
     const selectedAddress = addresses.find((a) => a.id === selectedAddressId);
+    saveBookingDraft({
+      startDate,
+      endDate,
+      pickupMethod,
+      deliveryAddressId: pickupMethod === "delivery" ? selectedAddress?.id : undefined,
+      shippingFee: pickupMethod === "delivery" && shippingFee ? shippingFee.estimatedFee : undefined,
+      lastStep: "review",
+    });
     const params = new URLSearchParams({ startDate, endDate, pickupMethod });
     if (pickupMethod === "delivery" && selectedAddress) {
       params.set("deliveryAddressId", selectedAddress.id);
@@ -130,7 +158,13 @@ function BookingLogisticsInner() {
     router.push(`/booking/review?${params.toString()}`);
   }
 
-  const backParams = new URLSearchParams({ startDate, endDate });
+  const backParams = new URLSearchParams({ startDate, endDate, pickupMethod });
+  if (pickupMethod === "delivery" && selectedAddressId) {
+    backParams.set("deliveryAddressId", selectedAddressId);
+  }
+  if (pickupMethod === "delivery" && shippingFee) {
+    backParams.set("shippingFee", String(shippingFee.estimatedFee));
+  }
 
   if (isInvalid) {
     return (

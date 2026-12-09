@@ -10,6 +10,12 @@ import { checkAvailability, checkAccessoryAvailability, getGarmentAccessories, t
 import { RentalDateCalendar } from "@/components/customer/rental-date-calendar";
 import { getCart, removeFromCart, getCartSummary, type CartItem } from "@/lib/cart";
 import {
+  buildBookingStepHref,
+  getBookingDraft,
+  isValidDraftDateRange,
+  saveBookingDraft,
+} from "@/lib/booking-draft";
+import {
   countSelectedAccessories,
   getAccessorySelection,
   removeGarmentAccessories,
@@ -80,8 +86,18 @@ function BookingDateSelectionInner() {
 
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const today = todayIso();
-  const [startDate, setStartDate] = useState(searchParams.get("startDate") ?? today);
-  const [endDate, setEndDate] = useState(searchParams.get("endDate") ?? today);
+  const initialDraft = typeof window !== "undefined" ? getBookingDraft() : {};
+  const paramStart = searchParams.get("startDate");
+  const paramEnd = searchParams.get("endDate");
+  const hasValidParams = isValidDraftDateRange(paramStart ?? undefined, paramEnd ?? undefined);
+  const hasValidDraft = isValidDraftDateRange(initialDraft.startDate, initialDraft.endDate);
+  const [startDate, setStartDate] = useState(
+    hasValidParams ? paramStart! : hasValidDraft ? initialDraft.startDate! : today,
+  );
+  const [endDate, setEndDate] = useState(
+    hasValidParams ? paramEnd! : hasValidDraft ? initialDraft.endDate! : today,
+  );
+  const [canReturnToReview, setCanReturnToReview] = useState(false);
   const [availMap, setAvailMap] = useState<Record<string, ItemAvail>>({});
   const [allChecked, setAllChecked] = useState(false);
   const [accBySize, setAccBySize] = useState<Record<string, GarmentAccessoryLink[]>>({});
@@ -92,11 +108,29 @@ function BookingDateSelectionInner() {
   const accAvailabilityRequestRef = useRef(0);
   const maxDate = useMemo(() => addDays(today, 365), [today]);
 
-  // Load cart
+  // Load cart and restore persisted dates if missing from URL
   useEffect(() => {
     const items = getCart();
     setCartItems(items);
-  }, []);
+    const draft = getBookingDraft();
+    if (!paramStart && !paramEnd && isValidDraftDateRange(draft.startDate, draft.endDate)) {
+      setStartDate(draft.startDate!);
+      setEndDate(draft.endDate!);
+    }
+    setCanReturnToReview(
+      Boolean(
+        draft.pickupMethod &&
+          (draft.pickupMethod !== "delivery" || Boolean(draft.deliveryAddressId)),
+      ),
+    );
+  }, [paramStart, paramEnd]);
+
+  // Persist chosen rental dates as soon as they change
+  useEffect(() => {
+    if (isValidDraftDateRange(startDate, endDate)) {
+      saveBookingDraft({ startDate, endDate });
+    }
+  }, [startDate, endDate]);
 
   // Load phụ kiện đi kèm của từng garment trong giỏ.
   // Mặc định tick sẵn các món "đi kèm miễn phí" (isIncluded), món tính phí để user tự tick.
@@ -281,8 +315,19 @@ function BookingDateSelectionInner() {
 
   function handleContinue() {
     setAccessorySelection(accessorySelection);
-    const params = new URLSearchParams({ startDate, endDate });
-    router.push(`/booking/logistics?${params.toString()}`);
+    const currentDraft = getBookingDraft();
+    const updated = saveBookingDraft({
+      startDate,
+      endDate,
+      lastStep: currentDraft.lastStep === "review" ? "review" : "logistics",
+    });
+    router.push(buildBookingStepHref("logistics", updated));
+  }
+
+  function handleReturnToReview() {
+    setAccessorySelection(accessorySelection);
+    const updated = saveBookingDraft({ startDate, endDate, lastStep: "review" });
+    router.push(buildBookingStepHref("review", updated));
   }
 
   if (cartItems.length === 0) {
@@ -535,7 +580,7 @@ function BookingDateSelectionInner() {
               </div>
             </div>
 
-            <div className="mt-8 flex flex-col gap-4 sm:flex-row">
+            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link
                 href="/catalog"
                 className="inline-flex flex-1 items-center justify-center rounded-lg border border-bronze px-6 py-4 text-sm font-semibold uppercase tracking-[0.18em] text-bronze transition hover:bg-parchment"
@@ -551,6 +596,17 @@ function BookingDateSelectionInner() {
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
+            {canReturnToReview && (
+              <button
+                type="button"
+                disabled={!allAvailable}
+                onClick={handleReturnToReview}
+                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-jade/40 bg-jade/5 px-6 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-jade transition hover:bg-jade/10 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span>Quay lại kiểm tra đơn (giữ nguyên vận chuyển)</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </section>
       </div>

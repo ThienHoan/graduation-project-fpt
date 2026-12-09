@@ -22,6 +22,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/cart", () => ({
   getCart: vi.fn(),
   clearCart: vi.fn(),
+  removeFromCart: vi.fn(() => []),
 }));
 
 vi.mock("@/lib/accessory-selection", () => ({
@@ -29,9 +30,12 @@ vi.mock("@/lib/accessory-selection", () => ({
   flattenAccessorySelection: vi.fn(() => []),
   getAccessorySelection: vi.fn(() => ({})),
   pruneAccessorySelection: vi.fn(() => ({})),
+  removeGarmentAccessories: vi.fn(() => ({})),
+  setAccessorySelection: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
+  checkAvailability: vi.fn().mockResolvedValue({ success: true, data: { garmentSizeId: "s-1", available: true, availableCount: 2, totalAssets: 2 } }),
   createBooking: vi.fn(),
   createPaymentLink: vi.fn(),
   getAvailableVouchers: vi.fn().mockResolvedValue({ success: true, data: [] }),
@@ -54,10 +58,11 @@ vi.mock("@/components/customer/footer", () => ({
   CustomerFooter: () => <footer>Mock Footer</footer>,
 }));
 
-import { createBooking, createPaymentLink, getRentalQuote } from "@/lib/api";
+import { checkAvailability, createBooking, createPaymentLink, getRentalQuote } from "@/lib/api";
 import { getCart, clearCart } from "@/lib/cart";
 import BookingReviewPage from "./page";
 
+const mockedCheckAvailability = vi.mocked(checkAvailability);
 const mockedGetCart = vi.mocked(getCart);
 const mockedCreateBooking = vi.mocked(createBooking);
 const mockedCreatePaymentLink = vi.mocked(createPaymentLink);
@@ -65,6 +70,11 @@ const mockedCreatePaymentLink = vi.mocked(createPaymentLink);
 describe("BookingReviewPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    mockedCheckAvailability.mockResolvedValue({
+      success: true,
+      data: { garmentSizeId: "s-1", available: true, availableCount: 2, totalAssets: 2 },
+    });
     mockSearchParams = new URLSearchParams({
       startDate: "2026-11-01",
       endDate: "2026-11-03",
@@ -169,5 +179,94 @@ describe("BookingReviewPage", () => {
     });
     expect(mockedCreateBooking).toHaveBeenCalledTimes(1);
     expect(JSON.parse(localStorage.getItem("heritage-payment") ?? "{}")).toMatchObject({ bookingId: "book-qr-777" });
+  });
+
+  it("opens full rental contract modal and accepts terms from modal", async () => {
+    const user = userEvent.setup();
+    mockedGetCart.mockReturnValue([
+      {
+        garmentId: "g-1",
+        garmentSizeId: "s-1",
+        name: "Áo Tấc Cung Đình",
+        sizeLabel: "L",
+        dailyPrice: 200000,
+        depositAmount: 500000,
+        imageUrl: "/img/ao-tac.jpg",
+      },
+    ]);
+
+    render(<BookingReviewPage />);
+
+    const viewContractBtn = screen.getByRole("button", { name: /Xem toàn văn hợp đồng/i });
+    await user.click(viewContractBtn);
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveAttribute("data-lenis-prevent");
+    expect(dialog.querySelector(".overflow-y-auto")).toHaveClass("min-h-0");
+    expect(screen.getByText(/Hợp Đồng & Chính Sách Thuê Cổ Phục/i)).toBeInTheDocument();
+
+    const acceptBtn = screen.getByRole("button", { name: /Tôi đồng ý điều khoản/i });
+    await user.click(acceptBtn);
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).toBeChecked();
+  });
+
+  it("restores draft dates and logistics when URL params are absent and shows Add more item link", async () => {
+    mockSearchParams = new URLSearchParams({});
+    localStorage.setItem(
+      "co_phuc_booking_draft",
+      JSON.stringify({
+        startDate: "2026-12-24",
+        endDate: "2026-12-26",
+        pickupMethod: "store_pickup",
+        lastStep: "review",
+      }),
+    );
+    mockedGetCart.mockReturnValue([
+      {
+        garmentId: "g-1",
+        garmentSizeId: "s-1",
+        name: "Áo Tấc Cung Đình",
+        sizeLabel: "L",
+        dailyPrice: 200000,
+        depositAmount: 500000,
+        imageUrl: "/img/ao-tac.jpg",
+      },
+    ]);
+
+    render(<BookingReviewPage />);
+
+    expect(screen.getByText(/24\/12\/2026/)).toBeInTheDocument();
+    expect(screen.getByText(/26\/12\/2026/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Thêm món khác/i })).toHaveAttribute("href", "/catalog");
+  });
+
+  it("blocks confirmation when a cart item is unavailable for the selected dates", async () => {
+    const user = userEvent.setup();
+    mockedGetCart.mockReturnValue([
+      {
+        garmentId: "g-1",
+        garmentSizeId: "s-1",
+        name: "Áo Tấc Cung Đình",
+        sizeLabel: "L",
+        dailyPrice: 200000,
+        depositAmount: 500000,
+        imageUrl: "/img/ao-tac.jpg",
+      },
+    ]);
+    mockedCheckAvailability.mockResolvedValue({
+      success: true,
+      data: { garmentSizeId: "s-1", available: false, availableCount: 0, totalAssets: 1 },
+    });
+
+    render(<BookingReviewPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Hết đồ trong khoảng ngày đã chọn/i)).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("checkbox"));
+    expect(screen.getByRole("button", { name: /Xác nhận đặt lịch/i })).toBeDisabled();
   });
 });

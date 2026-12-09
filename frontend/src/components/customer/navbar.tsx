@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useRef } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { cartCount } from "@/lib/cart";
+import { BOOKING_DRAFT_UPDATED_EVENT, resolveBookingResumeHref } from "@/lib/booking-draft";
 import { wishlistCount, refreshWishlistFromServer } from "@/lib/wishlist";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { playWoodTap, playHoverTick } from "@/lib/sound-fx";
@@ -42,6 +43,7 @@ export function CustomerNavbar({
   const router = useRouter();
   const { session, signOut, status } = useAuth();
   const [cartCountVal, setCartCountVal] = useState(0);
+  const [resolvedCartHref, setResolvedCartHref] = useState(cartHref);
   const [wishlistCountVal, setWishlistCountVal] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -51,7 +53,15 @@ export function CustomerNavbar({
   const isDark = variant === "dark";
 
   useEffect(() => {
-    const updateCount = () => setCartCountVal(cartCount());
+    const updateCount = () => {
+      const count = cartCount();
+      setCartCountVal(count);
+      setResolvedCartHref(
+        cartHref === "/booking/date-selection" && count > 0
+          ? resolveBookingResumeHref()
+          : cartHref,
+      );
+    };
     const updateWishlist = () => setWishlistCountVal(wishlistCount());
 
     updateCount();
@@ -62,16 +72,18 @@ export function CustomerNavbar({
     }
 
     window.addEventListener("cart:updated", updateCount);
+    window.addEventListener(BOOKING_DRAFT_UPDATED_EVENT, updateCount);
     window.addEventListener("wishlist:updated", updateWishlist);
     window.addEventListener("storage", updateCount);
     window.addEventListener("storage", updateWishlist);
     return () => {
       window.removeEventListener("cart:updated", updateCount);
+      window.removeEventListener(BOOKING_DRAFT_UPDATED_EVENT, updateCount);
       window.removeEventListener("wishlist:updated", updateWishlist);
       window.removeEventListener("storage", updateCount);
       window.removeEventListener("storage", updateWishlist);
     };
-  }, [status]);
+  }, [status, cartHref]);
 
   // Close account dropdown on outside click
   useEffect(() => {
@@ -280,7 +292,7 @@ export function CustomerNavbar({
             </Link>
 
             <Link
-              href={cartHref}
+              href={resolvedCartHref}
               onClick={(e) => playWoodTap({ event: e })}
               onMouseEnter={(e) => playHoverTick({ event: e })}
               className={`relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full transition ${isDark
@@ -462,7 +474,7 @@ export function CustomerNavbar({
                         </span>
                       </Link>
                       <Link
-                        href={cartHref}
+                        href={resolvedCartHref}
                         onClick={() => setAccountOpen(false)}
                         className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition ${isDark
                           ? "hover:bg-white/10 hover:text-amber-300"
@@ -604,7 +616,7 @@ export function CustomerNavbar({
               </Link>
 
               <Link
-                href={cartHref}
+                href={resolvedCartHref}
                 onClick={() => setMobileOpen(false)}
                 className={`mt-2 flex items-center justify-between rounded-lg px-4 py-3 text-sm font-medium border transition ${isDark
                   ? "border-white/10 bg-white/5 text-stone-200 hover:border-amber-400"

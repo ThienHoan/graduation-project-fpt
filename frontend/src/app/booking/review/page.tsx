@@ -6,7 +6,10 @@ import { Suspense, useEffect, useState } from "react";
 import { BookingFlowShell } from "@/components/heritage/ui";
 import { CustomerNavbar } from "@/components/customer/navbar";
 import { CustomerFooter } from "@/components/customer/footer";
+import { RentalPolicyModal } from "@/components/customer/rental-policy-modal";
+import { DEFAULT_STORE_CONTACT, QUICK_RENTAL_TERMS } from "@/lib/rental-policy";
 import {
+  checkAvailability,
   createBooking,
   createPaymentLink,
   getAvailableVouchers,
@@ -24,14 +27,17 @@ import {
   type VoucherValidation,
   type LoyaltyInfo,
 } from "@/lib/api";
-import { getCart, clearCart, type CartItem } from "@/lib/cart";
+import { getCart, clearCart, removeFromCart, type CartItem } from "@/lib/cart";
 import {
   clearAccessorySelection,
   flattenAccessorySelection,
   getAccessorySelection,
   pruneAccessorySelection,
+  removeGarmentAccessories,
+  setAccessorySelection as saveAccessorySelection,
   type AccessorySelection,
 } from "@/lib/accessory-selection";
+import { clearBookingDraft, getBookingDraft, saveBookingDraft } from "@/lib/booking-draft";
 import {
   ShoppingBag,
   Shirt,
@@ -48,6 +54,9 @@ import {
   Award,
   Crown,
   Percent,
+  FileText,
+  Plus,
+  Trash2,
 } from "lucide-react";
 
 function formatVND(amount: number) {
@@ -73,39 +82,60 @@ const pickupLabels: Record<string, string> = {
   store_pickup: "Nhận tại atelier & hoàn trả tại cửa hàng",
 };
 
-const RENTAL_TERMS = [
-  "Không tự ý giặt máy, không ủi nhiệt độ cao hoặc phơi trực tiếp dưới nắng gắt.",
-  "Tránh để trang phục tiếp xúc nước hoa nồng độ cao, rượu bia, dầu mỡ hoặc hoá chất làm biến dạng/ố màu vải.",
-  "Không tự ý cắt sửa form dáng, may vá hoặc đính kèm phụ kiện sắt nhọn lên vải.",
-  "Khách hàng kiểm tra sản phẩm và báo ngay trong vòng 30 phút sau khi nhận nếu có lỗi phát sinh từ trước.",
-  "Chính sách bồi hoàn hư hại: Phí tổn thất được tính theo % giá trị định giá của trang phục. Nếu hư hại không thể khắc phục vượt quá số tiền cọc, khách hàng có trách nhiệm thanh toán bổ sung phần chênh lệch trong vòng 3 ngày làm việc.",
-];
+const RENTAL_TERMS = QUICK_RENTAL_TERMS;
 
 function BookingReviewInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const startDate = searchParams.get("startDate") ?? "";
-  const endDate = searchParams.get("endDate") ?? "";
-  const pickupMethod: PickupMethod | null = normalizePickupMethod(searchParams.get("pickupMethod")) ??
-    (searchParams.has("pickupMethod") ? null : "store_pickup");
-  const deliveryAddressId = searchParams.get("deliveryAddressId") ?? "";
-  const shippingFeeParam = searchParams.get("shippingFee") ?? "0";
-  const shippingFee = parseInt(shippingFeeParam, 10) || 0;
+  const draft = typeof window !== "undefined" ? getBookingDraft() : {};
+  const startDate = searchParams.get("startDate") || draft.startDate || "";
+  const endDate = searchParams.get("endDate") || draft.endDate || "";
+  const requestedPickup = normalizePickupMethod(searchParams.get("pickupMethod"));
+  const pickupMethod: PickupMethod | null = searchParams.has("pickupMethod")
+    ? requestedPickup
+    : (draft.pickupMethod ?? "store_pickup");
+  const deliveryAddressId =
+    searchParams.get("deliveryAddressId") ||
+    (pickupMethod === "delivery" ? draft.deliveryAddressId ?? "" : "");
+  const shippingFeeParam = searchParams.get("shippingFee");
+  const shippingFee =
+    shippingFeeParam !== null
+      ? parseInt(shippingFeeParam, 10) || 0
+      : pickupMethod === "delivery"
+        ? (draft.shippingFee ?? 0)
+        : 0;
 
   const [agreed, setAgreed] = useState(false);
+  const [policyModalOpen, setPolicyModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deliveryAddress, setDeliveryAddress] = useState<CustomerAddress | null>(null);
   const [addressLoading, setAddressLoading] = useState(false);
   const isDelivery = pickupMethod === "delivery";
   const invalidPickupMethod = pickupMethod === null;
+  const hasInvalidDates = !startDate || !endDate || endDate < startDate;
   // Đơn giao tận nơi bắt buộc thanh toán QR trước khi giao
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "qr_code">(isDelivery ? "qr_code" : "cash");
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "qr_code">(
+    isDelivery ? "qr_code" : (draft.paymentMethod ?? "cash"),
+  );
 
   useEffect(() => {
     if (isDelivery && paymentMethod !== "qr_code") setPaymentMethod("qr_code");
   }, [isDelivery, paymentMethod]);
+
+  useEffect(() => {
+    if (hasInvalidDates || invalidPickupMethod || !pickupMethod) return;
+    saveBookingDraft({
+      startDate,
+      endDate,
+      pickupMethod,
+      deliveryAddressId: pickupMethod === "delivery" ? deliveryAddressId || undefined : undefined,
+      shippingFee: pickupMethod === "delivery" && shippingFee > 0 ? shippingFee : undefined,
+      paymentMethod,
+      lastStep: "review",
+    });
+  }, [hasInvalidDates, invalidPickupMethod, startDate, endDate, pickupMethod, deliveryAddressId, shippingFee, paymentMethod]);
 
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
 
@@ -113,6 +143,50 @@ function BookingReviewInner() {
     setCartItems(getCart());
   }, []);
   const days = startDate && endDate ? daysBetween(startDate, endDate) : 0;
+
+  const [unavailableIds, setUnavailableIds] = useState<string[]>([]);
+  const [checkingAvail, setCheckingAvail] = useState(false);
+
+  useEffect(() => {
+    if (cartItems.length === 0 || hasInvalidDates) {
+      setUnavailableIds([]);
+      return;
+    }
+    if (typeof checkAvailability !== "function") return;
+    let cancelled = false;
+    setCheckingAvail(true);
+    Promise.all(
+      cartItems.map((item) =>
+        checkAvailability(item.garmentSizeId, startDate, endDate).then((res) => ({
+          id: item.garmentSizeId,
+          available: res.success && res.data ? res.data.available : true,
+        })),
+      ),
+    )
+      .then((results) => {
+        if (cancelled) return;
+        setUnavailableIds(results.filter((r) => !r.available).map((r) => r.id));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCheckingAvail(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cartItems, startDate, endDate, hasInvalidDates]);
+
+  function handleRemoveItem(garmentSizeId: string) {
+    removeFromCart(garmentSizeId);
+    removeGarmentAccessories(garmentSizeId);
+    setCartItems((prev) => prev.filter((item) => item.garmentSizeId !== garmentSizeId));
+    setUnavailableIds((prev) => prev.filter((id) => id !== garmentSizeId));
+    setAccessorySelection((prev) => {
+      const next = { ...prev };
+      delete next[garmentSizeId];
+      return next;
+    });
+  }
 
   // Phụ kiện thuê kèm đã tick ở bước chọn ngày (lưu trong localStorage theo từng món).
   const [accBySize, setAccBySize] = useState<Record<string, GarmentAccessoryLink[]>>({});
@@ -133,11 +207,20 @@ function BookingReviewInner() {
       const linkMap = new Map(results.map((r) => [r.gid, r.links]));
       const nextAcc: Record<string, GarmentAccessoryLink[]> = {};
       const validIds: Record<string, string[]> = {};
+      const storedSelection = { ...getAccessorySelection() };
+      let hasNewDefaults = false;
       cartItems.forEach((item) => {
         const links = linkMap.get(item.garmentId) ?? [];
         nextAcc[item.garmentSizeId] = links;
         validIds[item.garmentSizeId] = links.map((l) => l.accessory.id);
+        if (!(item.garmentSizeId in storedSelection)) {
+          storedSelection[item.garmentSizeId] = links.filter((l) => l.isIncluded).map((l) => l.accessory.id);
+          hasNewDefaults = true;
+        }
       });
+      if (hasNewDefaults) {
+        saveAccessorySelection(storedSelection);
+      }
       setAccBySize(nextAcc);
       setAccessorySelection(
         pruneAccessorySelection(
@@ -298,6 +381,7 @@ function BookingReviewInner() {
       // được bấm "Xác nhận" lần nữa (sẽ tạo đơn trùng) mà phải thanh toán lại chính đơn này.
       clearCart();
       clearAccessorySelection();
+      clearBookingDraft();
       localStorage.setItem("heritage-payment", JSON.stringify({ bookingId, amount: grandTotal }));
 
       const linkRes = await createPaymentLink(bookingId);
@@ -316,6 +400,7 @@ function BookingReviewInner() {
     } else {
       clearCart();
       clearAccessorySelection();
+      clearBookingDraft();
       router.push(`/booking/success?bookingId=${bookingId}`);
     }
   }
@@ -360,6 +445,19 @@ function BookingReviewInner() {
     );
   }
 
+  if (hasInvalidDates) {
+    return (
+      <BookingFlowShell currentStep="review" title="Chưa chọn ngày thuê" description="">
+        <div className="py-20 text-center text-stone-500">
+          <p>Vui lòng chọn ngày nhận và ngày trả đồ trước khi kiểm tra đơn hàng.</p>
+          <Link href="/booking/date-selection" className="mt-6 inline-flex rounded-lg bg-lotus px-6 py-3 text-sm font-semibold text-white">
+            Chọn ngày thuê
+          </Link>
+        </div>
+      </BookingFlowShell>
+    );
+  }
+
   return (
     <BookingFlowShell
       currentStep="review"
@@ -369,11 +467,22 @@ function BookingReviewInner() {
       <div className="grid gap-8 xl:grid-cols-12 xl:items-start">
         <div className="space-y-8 xl:col-span-7">
           <section className="rounded-xl border border-sand bg-white p-6 shadow-sm">
-            <h2 className="mb-6 border-b border-sand pb-3 text-sm font-semibold uppercase tracking-[0.18em] text-stone-500">
-              Trang phục đã chọn ({cartItems.length})
-            </h2>
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-sand pb-3">
+              <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-stone-500">
+                Trang phục đã chọn ({cartItems.length})
+              </h2>
+              <Link
+                href="/catalog"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-lotus/30 bg-lotus/5 px-3 py-1.5 text-xs font-semibold text-lotus transition hover:bg-lotus/10"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Thêm món khác
+              </Link>
+            </div>
             <div className="divide-y divide-sand">
-              {cartItems.map((item) => (
+              {cartItems.map((item) => {
+                const isItemUnavailable = unavailableIds.includes(item.garmentSizeId);
+                return (
                 <div key={item.garmentSizeId} className="py-4 first:pt-0 last:pb-0">
                   <div className="flex items-start gap-4">
                     {item.imageUrl ? (
@@ -388,8 +497,24 @@ function BookingReviewInner() {
                         <Shirt className="h-6 w-6 text-antique" />
                       </div>
                     )}
-                    <div className="flex-1">
-                      <h3 className="font-medium text-ink">{item.name}</h3>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-medium text-ink">{item.name}</h3>
+                        <button
+                          type="button"
+                          aria-label={`Xóa ${item.name}`}
+                          onClick={() => handleRemoveItem(item.garmentSizeId)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-stone-400 transition hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Xóa</span>
+                        </button>
+                      </div>
+                      {isItemUnavailable && (
+                        <p className="mt-1 inline-flex items-center gap-1 rounded bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700">
+                          Hết đồ trong khoảng ngày đã chọn
+                        </p>
+                      )}
                       <p className="text-xs text-stone-500">
                         {item.sizeLabel ? `Size ${item.sizeLabel} · ` : ""}
                         {(() => {
@@ -461,7 +586,8 @@ function BookingReviewInner() {
                     );
                   })()}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -500,7 +626,9 @@ function BookingReviewInner() {
                       <span className="leading-7 text-red-500">Không tìm thấy địa chỉ đã chọn.</span>
                     )
                   ) : (
-                    <span className="leading-7 text-stone-600">123 Silk Road, Quận 1<br />TP. Hồ Chí Minh</span>
+                    <span className="leading-7 text-stone-600">
+                      {DEFAULT_STORE_CONTACT.address}
+                    </span>
                   )}
                 </div>
               </div>
@@ -791,11 +919,21 @@ function BookingReviewInner() {
 
             {/* ── Khối Điều khoản sử dụng & Quy định bồi hoàn ── */}
             <div className="mt-8 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-              <div className="flex items-center gap-2 mb-2.5">
-                <ShieldAlert className="h-4 w-4 text-amber-700 shrink-0" />
-                <span className="text-xs font-bold uppercase tracking-[0.12em] text-amber-800">
-                  Điều khoản sử dụng & Chính sách bồi thường
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 text-amber-700 shrink-0" />
+                  <span className="text-xs font-bold uppercase tracking-[0.12em] text-amber-800">
+                    Điều khoản sử dụng &amp; Chính sách bồi thường
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPolicyModalOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-amber-900 transition hover:bg-white hover:text-lotus"
+                >
+                  <FileText className="h-3 w-3" />
+                  Xem toàn văn hợp đồng
+                </button>
               </div>
               <ul className="space-y-1.5 text-xs text-amber-900/85">
                 {RENTAL_TERMS.map((term, idx) => (
@@ -815,9 +953,39 @@ function BookingReviewInner() {
                 onChange={(e) => setAgreed(e.target.checked)}
               />
               <span>
-                Tôi đã đọc kỹ, hiểu rõ và đồng ý với <strong>Điều khoản sử dụng trang phục</strong> cùng <strong>Chính sách bồi thường theo % giá trị trang phục</strong> nếu phát sinh hư hại trong kỳ thuê.
+                Tôi đã đọc kỹ, hiểu rõ và đồng ý với{" "}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setPolicyModalOpen(true);
+                  }}
+                  className="font-semibold text-lotus underline underline-offset-2 hover:text-oxblood"
+                >
+                  Hợp đồng cho thuê &amp; Chính sách bồi thường
+                </button>{" "}
+                (bao gồm quy định bảo quản, phạt trả trễ 10.000đ/ngày và bồi thường hư hại).
               </span>
             </label>
+
+            <RentalPolicyModal
+              open={policyModalOpen}
+              onClose={() => setPolicyModalOpen(false)}
+              onAccept={() => setAgreed(true)}
+            />
+
+            {unavailableIds.length > 0 && (
+              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-800">
+                <p className="font-semibold">Có trang phục hết đồ trong ngày {formatDate(startDate)} – {formatDate(endDate)}.</p>
+                <p className="mt-1">Vui lòng xóa món hết hàng ở danh sách bên trái hoặc quay lại bước chọn ngày để đổi lịch thuê.</p>
+                <Link
+                  href={`/booking/date-selection?${backParams.toString()}`}
+                  className="mt-2 inline-flex items-center gap-1 font-semibold text-red-700 underline"
+                >
+                  Đổi ngày thuê / kiểm tra lịch
+                </Link>
+              </div>
+            )}
 
             {errorMsg && <p className="mt-4 text-sm text-red-500">{errorMsg}</p>}
 
@@ -831,7 +999,14 @@ function BookingReviewInner() {
               </Link>
               <button
                 type="button"
-                disabled={!agreed || submitting || cartItems.length === 0 || (pickupMethod === "delivery" && !deliveryAddressId)}
+                disabled={
+                  !agreed ||
+                  submitting ||
+                  checkingAvail ||
+                  unavailableIds.length > 0 ||
+                  cartItems.length === 0 ||
+                  (pickupMethod === "delivery" && !deliveryAddressId)
+                }
                 onClick={handleConfirm}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-lotus px-6 py-4 text-xs font-semibold uppercase tracking-[0.18em] text-white shadow-sm transition hover:bg-oxblood disabled:opacity-40 disabled:cursor-not-allowed"
               >
