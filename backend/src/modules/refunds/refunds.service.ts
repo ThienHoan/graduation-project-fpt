@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import { BookingStatus, PaymentStatus, Prisma } from "@prisma/client";
+import { BookingStatus, InspectionStatus, PaymentStatus, Prisma } from "@prisma/client";
 import { ok } from "../../common/api-response";
 import { PrismaService } from "../../prisma/prisma.service";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -310,6 +310,27 @@ export class RefundsService {
       if (!refund) throw new NotFoundException("Refund not found.");
       if (!MUTABLE_REFUND_STATUSES.includes(refund.status)) {
         throw new BadRequestException(`Không thể duyệt hoàn cọc ở trạng thái: ${refund.status}.`);
+      }
+      const disputedSession = await tx.inspectionSession?.findFirst?.({
+        where: { bookingId: refund.bookingId, status: InspectionStatus.disputed },
+        select: { id: true },
+      });
+      if (disputedSession) {
+        throw new ConflictException(
+          "Đơn thuê đang có biên bản kiểm tra bị tranh chấp. Vui lòng xử lý xong tranh chấp trước khi duyệt hoàn tiền.",
+        );
+      }
+      const openComplaint = await tx.bookingComplaint?.findFirst?.({
+        where: {
+          bookingId: refund.bookingId,
+          status: { in: ["open", "awaiting_return", "under_review"] },
+        },
+        select: { id: true },
+      });
+      if (openComplaint) {
+        throw new ConflictException(
+          "Đơn thuê đang có khiếu nại chưa xử lý xong. Vui lòng xử lý khiếu nại trước khi duyệt hoàn tiền.",
+        );
       }
       const isBankTransfer = refund.refund_method === "bank_transfer";
       if (isBankTransfer) {

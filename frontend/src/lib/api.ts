@@ -453,6 +453,31 @@ export type BookingResponse = {
   items: BookingItem[];
   accessories?: BookingAccessoryItem[];
   handover?: BookingHandover | null;
+  returnEvidence?: {
+    images: string[];
+    customerSubmittedAt: string | null;
+    carrierName: string | null;
+    trackingCode: string | null;
+    note: string | null;
+    receivedAt: string | null;
+  } | null;
+  deliveredAt?: string | null;
+  confirmedAt?: string | null;
+  complaints?: Array<{
+    id: string;
+    category: string;
+    status: string;
+    resolutionOption: string;
+    faultParty: string;
+    resolvedNote: string | null;
+    createdAt: string | null;
+  }>;
+  inspectionSummaries?: Array<{
+    id: string;
+    status: string;
+    completedAt: string | null;
+    penaltyTotal: number;
+  }>;
 };
 
 export type AvailabilityResponse = {
@@ -655,6 +680,146 @@ export async function markBookingReturned(id: string, note?: string) {
   return apiRequest<BookingResponse>(`/bookings/${id}/mark-returned`, {
     method: "PATCH",
     body: JSON.stringify(note ? { note } : {}),
+  });
+}
+
+export type SubmitReturnEvidencePayload = {
+  returnImages: string[];
+  carrierName?: string;
+  trackingCode?: string;
+  note?: string;
+};
+
+export async function submitBookingReturnEvidence(id: string, payload: SubmitReturnEvidencePayload) {
+  return apiRequest<BookingResponse>(`/bookings/${id}/submit-return`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export type ComplaintCategory =
+  | "delivery_mismatch"
+  | "delivery_damage"
+  | "not_liked"
+  | "penalty_dispute"
+  | "refund_issue"
+  | "other";
+
+export type ComplaintResolutionOption = "exchange" | "return_refund" | "penalty_review" | "none";
+
+export type BookingComplaintResponse = {
+  id: string;
+  bookingId: string;
+  customerId: string;
+  customerName: string | null;
+  customerPhone: string | null;
+  inspectionSessionId: string | null;
+  category: ComplaintCategory;
+  faultParty: "shop" | "customer" | "carrier" | "pending";
+  resolutionOption: ComplaintResolutionOption;
+  status: "open" | "awaiting_return" | "under_review" | "resolved" | "rejected";
+  description: string;
+  evidenceImages: string[];
+  deadlineAt: string | null;
+  resolvedBy: string | null;
+  resolverName: string | null;
+  resolvedNote: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  bookingSummary?: {
+    id: string;
+    status: string;
+    pickupMethod: string;
+    rentalTotal: number;
+    depositTotal: number;
+    shippingFee: number;
+    penaltyTotal: number;
+    totalPaid?: number;
+    refundIfShopFault?: number;
+    refundIfCustomerFault?: number;
+    deliveredAt?: string | null;
+  confirmedAt?: string | null;
+    conditionBeforeRental?: string | null;
+    items?: Array<{
+      id: string;
+      garmentName: string;
+      sizeLabel: string | null;
+      assetCode: string | null;
+      imageUrl: string | null;
+      depositAmount: number;
+    }>;
+    layer1HandoverImages?: string[];
+    layer2ReturnEvidence?: {
+      images: string[];
+      customerSubmittedAt: string | null;
+      carrierName: string | null;
+      trackingCode: string | null;
+      note: string | null;
+    } | null;
+    layer3Inspections?: Array<{
+      id: string;
+      status: string;
+      garmentName: string;
+      assetCode: string | null;
+      completedAt: string | null;
+      photos: Array<{ id: string; imageUrl: string; photoType: string; note: string | null }>;
+      findings: Array<{ id: string; findingType: string; severity: string; description: string | null; penaltyAmount: number }>;
+    }>;
+    refunds?: Array<{
+      id: string;
+      amount: number;
+      status: string;
+      refundMethod: string;
+      bankName: string | null;
+      bankAccountNumber: string | null;
+      bankAccountHolder: string | null;
+      proofImageUrl: string | null;
+      reason: string | null;
+      createdAt: string | null;
+    }>;
+    returnImages: string[];
+  } | null;
+};
+
+export type CreateBookingComplaintPayload = {
+  category: ComplaintCategory;
+  resolutionOption?: ComplaintResolutionOption;
+  inspectionSessionId?: string;
+  description: string;
+  evidenceImages?: string[];
+};
+
+export type ResolveBookingComplaintPayload = {
+  action: "approve_exchange" | "approve_return_refund" | "mark_awaiting_return" | "adjust_penalty" | "resolve_note_only" | "reject";
+  faultParty: "shop" | "customer" | "carrier";
+  adjustedPenaltyTotal?: number;
+  resolvedNote: string;
+};
+
+export async function createBookingComplaint(bookingId: string, payload: CreateBookingComplaintPayload) {
+  return apiRequest<BookingComplaintResponse>(`/bookings/${bookingId}/complaints`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getBookingComplaints(bookingId: string) {
+  return apiRequest<BookingComplaintResponse[]>(`/bookings/${bookingId}/complaints`);
+}
+
+export async function getStaffComplaints(params?: { status?: string; q?: string }) {
+  const sp = new URLSearchParams();
+  if (params?.status) sp.set("status", params.status);
+  if (params?.q) sp.set("q", params.q);
+  const qs = sp.toString();
+  return apiRequest<BookingComplaintResponse[]>(`/bookings/staff/complaints${qs ? `?${qs}` : ""}`);
+}
+
+export async function resolveStaffComplaint(complaintId: string, payload: ResolveBookingComplaintPayload) {
+  return apiRequest<BookingComplaintResponse>(`/bookings/staff/complaints/${complaintId}/resolve`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
   });
 }
 
@@ -900,6 +1065,13 @@ export type InspectionSessionResponse = {
   aiComparisonResult?: AiInspectionComparisonResult | null;
   aiComparedAt?: string | null;
   handoverImages?: string[];
+  customerReturnEvidence?: {
+    images: string[];
+    customerSubmittedAt: string | null;
+    carrierName: string | null;
+    trackingCode: string | null;
+    note: string | null;
+  } | null;
   conditionBeforeRental?: string | null;
   createdAt: string;
   completedAt: string | null;

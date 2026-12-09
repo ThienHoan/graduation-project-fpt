@@ -5,6 +5,7 @@ import { uploadFile, deleteUploadedFile } from "@/lib/upload";
 import { useRouter } from "next/navigation";
 import { ManagerPortalShell } from "@/components/heritage/ui";
 import { Pagination } from "@/components/common/pagination";
+import { ManagerComplaintsTab } from "@/components/dashboard/manager-complaints-tab";
 import {
   CheckCircle2,
   AlertCircle,
@@ -294,7 +295,8 @@ type Tab =
   | "damaged"
   | "finance"
   | "refunds"
-  | "rejected-handovers";
+  | "rejected-handovers"
+  | "complaints";
 
 const VALID_TABS: Tab[] = [
   "overview",
@@ -302,6 +304,7 @@ const VALID_TABS: Tab[] = [
   "inventory",
   "inspection-log",
   "penalty-review",
+  "complaints",
   "damage-fee-policy",
   "laundry",
   "damaged",
@@ -316,6 +319,10 @@ function tabFromHash(): Tab {
 }
 
 const TAB_META: Record<Tab, { title: string; subtitle: string }> = {
+  complaints: {
+    title: "Khiếu Nại & Tranh Chấp",
+    subtitle: "Xử lý khiếu nại giao nhận 30 phút, đổi trả và tranh chấp kiểm tra.",
+  },
   overview: {
     title: "Tổng Quan Vận Hành",
     subtitle:
@@ -1801,6 +1808,18 @@ export default function ManagerDashboardPage() {
                 res.message ?? "Lỗi khi xử lý từ chối bàn giao.",
               );
             }
+          }}
+        />
+      ) : tab === "complaints" ? (
+        <ManagerComplaintsTab
+          onToast={showToast}
+          onViewInspection={(bId, sId) => {
+            setInspectingBookingId(bId);
+            setInspectingSessionId(sId ?? null);
+          }}
+          onResolved={() => {
+            void refreshBookings();
+            void refreshAllAssets();
           }}
         />
       ) : (
@@ -7089,21 +7108,36 @@ function RejectedHandoversTab({
             </div>
 
             <div className="mb-4">
-              <label className="block text-sm font-medium text-ink mb-1">
-                Lý do/Ghi chú xử lý
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-sm font-medium text-ink">
+                  Lý do/Ghi chú xử lý
+                </label>
+                <span className="text-xs text-stone-400">{reason.trim().length}/1000</span>
+              </div>
               <textarea
                 className="w-full rounded-lg border border-sand p-3 text-sm focus:border-lotus outline-none"
                 rows={3}
+                maxLength={1000}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Nhập ghi chú hoặc lý do xử lý..."
               />
             </div>
 
-            <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-              Đơn sẽ bị <strong>huỷ toàn bộ</strong> và hoàn lại tiền khách đã thanh toán theo
-              chính sách. Bước này không còn tùy chọn thay thế sản phẩm.
+            <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 space-y-1">
+              <p>
+                Đơn sẽ bị <strong>huỷ toàn bộ</strong> và tạo phiếu hoàn tiền theo chính sách:
+              </p>
+              {selectedBooking.pickupMethod === "delivery" && selectedBooking.handover?.conditionBeforeRental === "GOOD" ? (
+                <p className="font-semibold">
+                  • Hàng nguyên vẹn (Khách đổi ý): Hoàn tiền thuê + tiền cọc, <u>KHÔNG hoàn phí vận chuyển giao đi</u> (
+                  {Number(selectedBooking.shippingFee ?? 0).toLocaleString("vi-VN")}đ).
+                </p>
+              ) : (
+                <p className="font-semibold">
+                  • Hàng lỗi / Nhận tại shop: Hoàn 100% toàn bộ số tiền đã thanh toán (bao gồm cả phí ship nếu có).
+                </p>
+              )}
             </div>
 
             <div className="flex justify-end gap-3 pt-4 border-t border-sand">
@@ -7406,10 +7440,63 @@ function PenaltyReviewTab({
                         </div>
                       </div>
 
-                      {/* Ảnh chụp biên bản */}
+                      {/* Ảnh bàn giao (Lớp 1) & Ảnh khách gửi trả (Lớp 2) */}
+                      {item.handoverImages && item.handoverImages.length > 0 && (
+                        <div>
+                          <p className="text-xs font-semibold text-jade mb-2">
+                            Ảnh bàn giao lúc đi (Lớp 1):
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {item.handoverImages.map((url, idx) => (
+                              <button
+                                key={`pr-l1-${idx}-${url}`}
+                                type="button"
+                                onClick={() => setViewingPhotoUrl(url)}
+                                className="group relative h-16 w-16 overflow-hidden rounded-lg border border-jade/40 transition hover:border-jade hover:opacity-90"
+                              >
+                                <img src={url} alt={`Bàn giao ${idx + 1}`} className="h-full w-full object-cover" />
+                                <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition group-hover:opacity-100">
+                                  <Eye className="h-4 w-4 text-white" />
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {item.customerReturnEvidence && item.customerReturnEvidence.images.length > 0 && (
+                        <div>
+                          <p className="text-xs font-semibold text-emerald-800 mb-1">
+                            Ảnh khách chụp trước khi gửi trả (Lớp 2):
+                          </p>
+                          {(item.customerReturnEvidence.carrierName || item.customerReturnEvidence.trackingCode) && (
+                            <p className="text-[11px] text-emerald-700 mb-2">
+                              {item.customerReturnEvidence.carrierName ?? "Vận chuyển"}
+                              {item.customerReturnEvidence.trackingCode ? ` · ${item.customerReturnEvidence.trackingCode}` : ""}
+                            </p>
+                          )}
+                          <div className="flex flex-wrap gap-2">
+                            {item.customerReturnEvidence.images.map((url, idx) => (
+                              <button
+                                key={`pr-l2-${idx}-${url}`}
+                                type="button"
+                                onClick={() => setViewingPhotoUrl(url)}
+                                className="group relative h-16 w-16 overflow-hidden rounded-lg border border-emerald-400 transition hover:border-emerald-600 hover:opacity-90"
+                              >
+                                <img src={url} alt={`Khách gửi trả ${idx + 1}`} className="h-full w-full object-cover" />
+                                <span className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition group-hover:opacity-100">
+                                  <Eye className="h-4 w-4 text-white" />
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Ảnh chụp biên bản (Lớp 3) */}
                       {item.photos && item.photos.length > 0 && (
                         <div>
-                          <p className="text-xs font-semibold text-stone-600 mb-2">Ảnh chứng cứ kiểm tra:</p>
+                          <p className="text-xs font-semibold text-stone-600 mb-2">Ảnh chứng cứ kiểm tra tại shop (Lớp 3):</p>
                           <div className="flex flex-wrap gap-2">
                             {item.photos.map((ph) => (
                               <button

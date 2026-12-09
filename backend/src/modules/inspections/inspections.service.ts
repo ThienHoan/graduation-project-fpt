@@ -2262,6 +2262,7 @@ export class InspectionsService {
         include: {
           customer: { include: { profile: true } },
           items: { include: { garment_sizes: { include: { garments: true } }, garmentAsset: true } },
+          deliveryRecords: { where: { method: "return" }, orderBy: { createdAt: "desc" } },
         },
       },
       garmentAsset: {
@@ -2541,6 +2542,20 @@ export class InspectionsService {
       aiComparisonResult: session.aiComparisonResult ?? null,
       aiComparedAt: session.aiComparedAt ? session.aiComparedAt.toISOString() : null,
       handoverImages,
+      customerReturnEvidence: (() => {
+        const returnRecords = (session.booking?.deliveryRecords ?? []).filter((r: any) => r.method === "return");
+        const record =
+          returnRecords.find((r: any) => Array.isArray(r.returnImages) && r.returnImages.length > 0) ??
+          returnRecords[0];
+        if (!record) return null;
+        return {
+          images: Array.isArray(record.returnImages) ? record.returnImages : [],
+          customerSubmittedAt: record.customerSubmittedAt ? record.customerSubmittedAt.toISOString() : null,
+          carrierName: record.carrierName ?? null,
+          trackingCode: record.trackingCode ?? null,
+          note: record.note ?? null,
+        };
+      })(),
       conditionBeforeRental: session.booking?.conditionBeforeRental ?? null,
       createdAt: session.createdAt?.toISOString() ?? new Date().toISOString(),
       completedAt: session.completedAt?.toISOString() ?? null,
@@ -2679,7 +2694,9 @@ export class InspectionsService {
           description: f.description,
           penaltyAmount: Number(f.penaltyAmount),
           // isStaffDraft=true: hàng bị gạch ngang, không tính vào tổng quyết toán cọc
-          isStaffDraft: hasManagerApproval && f.findingType.startsWith("[Staff"),
+          isStaffDraft:
+            hasManagerApproval &&
+            (f.findingType.startsWith("[Staff") || f.findingType.startsWith("[Duyệt trước tranh chấp]")),
         }));
       })(),
       note: session.note,

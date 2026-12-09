@@ -27,6 +27,7 @@ import { BookingsService } from "./bookings.service";
 import { BookingsExportService } from "./bookings-export.service";
 import { BookingIncidentsService } from "./booking-incidents.service";
 import { BookingChangeRequestsService } from "./booking-change-requests.service";
+import { BookingComplaintsService } from "./booking-complaints.service";
 
 @Module({
   imports: [AuthModule, NotificationsModule, LocationsModule, PricingModule, RealtimeModule, VouchersModule, InspectionsModule, GarmentsModule, forwardRef(() => PaymentsModule)],
@@ -36,6 +37,7 @@ import { BookingChangeRequestsService } from "./booking-change-requests.service"
     BookingsExportService,
     BookingIncidentsService,
     BookingChangeRequestsService,
+    BookingComplaintsService,
     BookingAutomationService,
     BookingExtensionsService,
     BookingsScheduler,
@@ -55,6 +57,7 @@ import { BookingChangeRequestsService } from "./booking-change-requests.service"
     BookingsExportService,
     BookingIncidentsService,
     BookingChangeRequestsService,
+    BookingComplaintsService,
     BookingExtensionsService,
     BookingPickupReminderBuilder,
     BookingReturnReminderBuilder,

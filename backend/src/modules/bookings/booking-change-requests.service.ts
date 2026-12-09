@@ -20,6 +20,8 @@ import { VouchersService } from "../vouchers/vouchers.service";
 import { rankAssetCandidates } from "./booking-auto-assign";
 import { allocateGarmentLines, quoteChange } from "./booking-change-pricing";
 import {
+  COMPLAINT_EXCHANGE_BOOKING_STATUSES,
+  COMPLAINT_EXCHANGE_REASONS,
   INCIDENT_HOLD_MINUTES,
   INCIDENT_MANAGER_HOLD_MINUTES,
   OPEN_INCIDENT_STATUSES,
@@ -277,7 +279,17 @@ export class BookingChangeRequestsService {
     const incidents = await this.prisma.bookingIncident.findMany({
       where: {
         status: { in: [...OPEN_INCIDENT_STATUSES] },
-        booking: { customerId: user.id, status: { in: PRE_HANDOVER_STATUSES } },
+        booking: {
+          customerId: user.id,
+          status: { in: [...PRE_HANDOVER_STATUSES, ...COMPLAINT_EXCHANGE_BOOKING_STATUSES] },
+        },
+        OR: [
+          { booking: { status: { in: PRE_HANDOVER_STATUSES } } },
+          {
+            reason: { in: [...COMPLAINT_EXCHANGE_REASONS] },
+            booking: { status: { in: COMPLAINT_EXCHANGE_BOOKING_STATUSES } },
+          },
+        ],
       },
       include: {
         booking: {
@@ -364,6 +376,25 @@ export class BookingChangeRequestsService {
   }
 
   // ── §7.2 Tạo báo giá + giữ chỗ 30 phút ─────────────────────────────────
+  private async canChangeBookingStatus(
+    client: { bookingIncident?: { findFirst?: (args: any) => Promise<{ id: string } | null> } },
+    bookingId: string,
+    status: BookingStatus,
+  ): Promise<boolean> {
+    if (PRE_HANDOVER_STATUSES.includes(status)) return true;
+    if (!COMPLAINT_EXCHANGE_BOOKING_STATUSES.includes(status)) return false;
+    if (typeof client.bookingIncident?.findFirst !== "function") return false;
+    const complaintIncident = await client.bookingIncident.findFirst({
+      where: {
+        bookingId,
+        status: { in: [...OPEN_INCIDENT_STATUSES] },
+        reason: { in: [...COMPLAINT_EXCHANGE_REASONS] },
+      },
+      select: { id: true },
+    });
+    return Boolean(complaintIncident);
+  }
+
   async createChangeRequest(
     user: AuthenticatedUser,
     bookingId: string,
@@ -376,8 +407,8 @@ export class BookingChangeRequestsService {
     } = {},
   ) {
     const booking = await this.loadOwnedBooking(user, bookingId);
-    if (!PRE_HANDOVER_STATUSES.includes(booking.status)) {
-      throw new BadRequestException("Chỉ đổi mẫu/bỏ món trước khi bàn giao.");
+    if (!(await this.canChangeBookingStatus(this.prisma, bookingId, booking.status))) {
+      throw new BadRequestException("Chỉ đổi mẫu/bỏ món trước khi bàn giao hoặc theo khiếu nại được duyệt.");
     }
     if (dto.incidents.length === 0) throw new BadRequestException("Chưa chọn món bị sự cố.");
 
@@ -761,7 +792,7 @@ export class BookingChangeRequestsService {
 
       const current = await tx.booking.findUnique({ where: { id: bookingId }, select: { status: true } });
       if (!current) throw new NotFoundException("Booking not found.");
-      if (!PRE_HANDOVER_STATUSES.includes(current.status)) {
+      if (!(await this.canChangeBookingStatus(tx, bookingId, current.status))) {
         throw new ConflictException("Đơn vừa thay đổi trạng thái, vui lòng thử lại.");
       }
       const stillPending = await tx.bookingChangeRequest.findFirst({
@@ -1020,8 +1051,8 @@ export class BookingChangeRequestsService {
       throw new ForbiddenException("Chỉ khách của đơn được xác nhận thay đổi.");
     }
     const booking = await this.loadOwnedBooking(user, bookingId);
-    if (!PRE_HANDOVER_STATUSES.includes(booking.status)) {
-      throw new BadRequestException("Chỉ áp dụng đổi mẫu/bỏ món trước khi bàn giao.");
+    if (!(await this.canChangeBookingStatus(this.prisma, bookingId, booking.status))) {
+      throw new BadRequestException("Chỉ áp dụng đổi mẫu/bỏ món trước khi bàn giao hoặc theo khiếu nại được duyệt.");
     }
 
     const request = await this.prisma.bookingChangeRequest.findFirst({
@@ -1180,7 +1211,7 @@ export class BookingChangeRequestsService {
 
     const current = await tx.booking.findUnique({ where: { id: bookingId } });
     if (!current) throw new NotFoundException("Booking not found.");
-    if (!PRE_HANDOVER_STATUSES.includes(current.status)) {
+    if (!(await this.canChangeBookingStatus(tx, bookingId, current.status))) {
       throw new ConflictException("Đơn vừa thay đổi trạng thái, vui lòng thử lại.");
     }
 
@@ -1239,8 +1270,11 @@ export class BookingChangeRequestsService {
     // giao được (handover yêu cầu mọi asset ở trạng thái `reserved`). Asset cũ bị
     // thay/bỏ cũng phải nhả về kho — đọc trước khi cập nhật dòng để còn quyền sở
     // hữu vật lý của đơn trên asset cũ.
+    const isDeliveryComplaintExchange = COMPLAINT_EXCHANGE_BOOKING_STATUSES.includes(current.status);
     const holdsPhysicalAssets =
-      current.status === BookingStatus.preparing || current.status === BookingStatus.ready_for_pickup;
+      current.status === BookingStatus.preparing ||
+      current.status === BookingStatus.ready_for_pickup ||
+      isDeliveryComplaintExchange;
     const previousItems = holdsPhysicalAssets
       ? await tx.bookingItem.findMany({ where: { bookingId }, select: { id: true, garmentAssetId: true } })
       : [];
@@ -1285,15 +1319,22 @@ export class BookingChangeRequestsService {
       }
     }
 
-    // Nhả giữ chỗ asset cũ TRƯỚC khi đổi/xoá dòng: lúc này assignment vẫn còn
-    // nên `releaseBookingAsset` xác định được đơn đang sở hữu vật lý asset đó.
+    // Nhả giữ chỗ asset cũ TRƯỚC khi đổi/xoá dòng: nếu đơn đang giao/đang thuê thì
+    // chuyển asset cũ sang `inspection_pending` chờ thu hồi kiểm tra thay vì thả `available` ngay.
     if (holdsPhysicalAssets) {
       const replacedItemIds = new Set(replacements.map((row) => row.itemId));
       const removedItemIds = new Set(removedGarmentItemIds);
       for (const row of previousItems) {
         if (!row.garmentAssetId) continue;
         if (!replacedItemIds.has(row.id) && !removedItemIds.has(row.id)) continue;
-        await releaseBookingAsset(tx, bookingId, row.garmentAssetId);
+        if (isDeliveryComplaintExchange) {
+          await tx.garmentAsset.updateMany({
+            where: { id: row.garmentAssetId },
+            data: { status: AssetStatus.inspection_pending },
+          });
+        } else {
+          await releaseBookingAsset(tx, bookingId, row.garmentAssetId);
+        }
       }
     }
 
@@ -1372,6 +1413,10 @@ export class BookingChangeRequestsService {
     // `paymentDueAt` thêm 30′ để cron hủy-đơn-quá-hạn không hủy ngay giữa lúc áp dụng.
     const awaitingPaymentWindow =
       current.status === "awaiting_payment" ? { paymentDueAt: new Date(Date.now() + INCIDENT_HOLD_MINUTES * 60_000) } : {};
+    const complaintResetFields =
+      isDeliveryComplaintExchange
+        ? { status: BookingStatus.delivering, handoverStatus: null }
+        : {};
 
     // Cập nhật tổng đơn + clamp voucher.
     const claimed = await tx.booking.updateMany({
@@ -1382,6 +1427,7 @@ export class BookingChangeRequestsService {
         rentalTotal: new Prisma.Decimal(newRentalTotal),
         depositTotal: new Prisma.Decimal(newDepositTotal),
         ...awaitingPaymentWindow,
+        ...complaintResetFields,
       },
     });
     if (claimed.count !== 1) throw new ConflictException("Đơn vừa được xử lý bởi thao tác khác.");

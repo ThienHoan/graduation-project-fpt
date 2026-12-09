@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { StaffChatNavBadge } from "@/components/chat/staff-chat-nav-badge";
 import { ManagerReviewsNavBadge } from "@/components/dashboard/manager-reviews-nav-badge";
+import { ManagerComplaintsNavBadge } from "@/components/dashboard/manager-complaints-nav-badge";
 import type { ManagerNavKey } from "@/components/heritage/ui";
 
 export interface NavItemConfig {
@@ -40,7 +41,7 @@ export interface NavItemConfig {
   label: string;
   icon: LucideIcon;
   href: string;
-  badge?: "reviews" | "chat";
+  badge?: "reviews" | "chat" | "complaints";
 }
 
 export interface NavGroupConfig {
@@ -58,6 +59,7 @@ export const MANAGER_NAV_GROUPS: NavGroupConfig[] = [
     items: [
       { key: "assets", label: "Gán tài sản", icon: ArrowLeftRight, href: "/dashboard/manager#assets" },
       { key: "incidents", label: "Sự cố đổi mẫu", icon: AlertTriangle, href: "/dashboard/manager/incidents" },
+      { key: "complaints", label: "Khiếu nại & Tranh chấp", icon: ShieldCheck, href: "/dashboard/manager#complaints", badge: "complaints" },
       { key: "rejected-handovers", label: "Từ chối bàn giao", icon: XCircle, href: "/dashboard/manager#rejected-handovers" },
     ],
   },
@@ -323,9 +325,10 @@ export function ManagerSidebar({
 
   const activeFlyoutGroup = MANAGER_NAV_GROUPS.find((g) => g.id === flyoutGroupId);
 
-  const renderBadge = (badge?: "reviews" | "chat") => {
+  const renderBadge = (badge?: "reviews" | "chat" | "complaints") => {
     if (badge === "reviews") return <ManagerReviewsNavBadge />;
     if (badge === "chat") return <StaffChatNavBadge />;
+    if (badge === "complaints") return <ManagerComplaintsNavBadge />;
     return null;
   };
 

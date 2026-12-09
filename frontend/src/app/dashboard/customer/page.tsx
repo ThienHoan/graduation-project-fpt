@@ -36,6 +36,8 @@ import { CustomerExtensionHistoryModal } from "@/components/customer/customer-ex
 import { BookingStatusStepper } from "@/components/customer/booking-status-stepper";
 import { ConfirmModal } from "@/components/heritage/ui";
 import { HandoverSummary } from "@/components/customer/handover-summary";
+import { CustomerReturnEvidenceModal } from "@/components/bookings/customer-return-evidence-modal";
+import { CustomerComplaintModal } from "@/components/bookings/customer-complaint-modal";
 import { useRealtimeInvalidation } from "@/lib/use-realtime-invalidation";
 import { HeritageMascot } from "@/components/mascot";
 import {
@@ -238,6 +240,8 @@ export default function CustomerDashboardPage() {
   const [refundMap, setRefundMap] = useState<Record<string, CustomerRefundResponse | null>>({});
   // Sự cố đang mở của từng đơn (mục 4.4) → banner nhắc khách xử lý.
   const [incidentBookingIds, setIncidentBookingIds] = useState<string[]>([]);
+  const [returnEvidenceBooking, setReturnEvidenceBooking] = useState<BookingResponse | null>(null);
+  const [complaintBooking, setComplaintBooking] = useState<BookingResponse | null>(null);
 
   // Delivery tracking
   const [deliveryTrack, setDeliveryTrack] = useState<DeliveryTrackData | null>(null);
@@ -1130,8 +1134,84 @@ export default function CustomerDashboardPage() {
                       </div>
                     )}
 
+                    {/* Awaiting Return Complaint Banner */}
+                    {(activeBooking.complaints ?? []).some((c) => c.status === "awaiting_return") && (
+                      <div className="rounded-xl border border-blue-300 bg-blue-50/90 p-4 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-blue-900">
+                              Yêu cầu trả hàng &amp; hoàn tiền đã được Quản lý chấp thuận
+                            </p>
+                            <p className="mt-0.5 text-blue-800">
+                              Vui lòng chụp ít nhất 2 ảnh hiện trạng đồ + gói hàng niêm phong và gửi trả về shop để hoàn tất hoàn tiền.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setReturnEvidenceBooking(activeBooking)}
+                            className="rounded-full bg-blue-700 px-3.5 py-2 font-semibold text-white hover:bg-blue-800"
+                          >
+                            Chụp ảnh &amp; Gửi trả ngay
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Handover summary component */}
                     <HandoverSummary handover={activeBooking.handover} compact />
+
+                    {/* Nhắc mốc thời gian khiếu nại 30p (giao tận nơi) & 24h (tranh chấp phạt) */}
+                    {(() => {
+                      const nowMs = Date.now();
+                      const complaints = activeBooking.complaints ?? [];
+                      const hasDeliveryComplaint = complaints.some((c) =>
+                        ["delivery_mismatch", "delivery_damage", "not_liked"].includes(c.category),
+                      );
+                      let deliveryMinsLeft: number | null = null;
+                      if (
+                        activeBooking.pickupMethod === "delivery" &&
+                        activeBooking.status === "renting" &&
+                        !hasDeliveryComplaint
+                      ) {
+                        const anchor = activeBooking.confirmedAt ?? activeBooking.deliveredAt;
+                        if (anchor) {
+                          const diff = Math.ceil((new Date(anchor).getTime() + 30 * 60 * 1000 - nowMs) / 60000);
+                          if (diff > 0) deliveryMinsLeft = diff;
+                        }
+                      }
+
+                      const disputedCategories = new Set(
+                        complaints.filter((c) => c.category === "penalty_dispute").map((c) => c.id),
+                      );
+                      let penaltyMinsLeft: number | null = null;
+                      if (disputedCategories.size === 0) {
+                        for (const s of activeBooking.inspectionSummaries ?? []) {
+                          if (s.status !== "completed" || s.penaltyTotal <= 0 || !s.completedAt) continue;
+                          const diff = Math.ceil((new Date(s.completedAt).getTime() + 24 * 60 * 60 * 1000 - nowMs) / 60000);
+                          if (diff > 0 && (penaltyMinsLeft === null || diff > penaltyMinsLeft)) {
+                            penaltyMinsLeft = diff;
+                          }
+                        }
+                      }
+
+                      if (deliveryMinsLeft === null && penaltyMinsLeft === null) return null;
+                      return (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          {deliveryMinsLeft !== null && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-medium text-emerald-800">
+                              <Clock className="h-3.5 w-3.5" />
+                              Còn {deliveryMinsLeft} phút để gửi khiếu nại / đổi trả giao tận nơi (mốc 30p)
+                            </span>
+                          )}
+                          {penaltyMinsLeft !== null && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 font-medium text-indigo-800">
+                              <Clock className="h-3.5 w-3.5" />
+                              Còn {Math.floor(penaltyMinsLeft / 60)}g {penaltyMinsLeft % 60}p để tranh chấp biên bản phạt (mốc 24h)
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {/* Action Buttons with clear primary/secondary hierarchy */}
                     <div className="flex flex-wrap items-center gap-3 border-t border-sand/80 pt-5">
@@ -1157,13 +1237,34 @@ export default function CustomerDashboardPage() {
 
                       <button
                         type="button"
-                        disabled={sendingBookingId === activeBooking.id}
-                        onClick={() => void handleSendBookingCard(activeBooking.id, "complaint")}
-                        className="inline-flex items-center gap-2 rounded-full border border-sand bg-white px-4 py-2 text-xs font-semibold text-stone-700 shadow-2xs transition hover:border-oxblood hover:text-oxblood hover:bg-rose-50/50 disabled:opacity-40 active:scale-[0.98]"
+                        onClick={() => setComplaintBooking(activeBooking)}
+                        className="inline-flex items-center gap-2 rounded-full border border-sand bg-white px-4 py-2 text-xs font-semibold text-stone-700 shadow-2xs transition hover:border-oxblood hover:text-oxblood hover:bg-rose-50/50 active:scale-[0.98]"
                       >
                         <AlertCircle className="h-3.5 w-3.5 text-oxblood" />
-                        <span>{sendingBookingId === activeBooking.id ? "Đang gửi..." : "Khiếu nại"}</span>
+                        <span>Khiếu nại / Đổi trả</span>
                       </button>
+
+                      {(activeBooking.status === "renting" ||
+                        activeBooking.status === "overdue" ||
+                        (activeBooking.status === "delivering" &&
+                          (activeBooking.complaints ?? []).some(
+                            (c) => c.status === "open" || c.status === "awaiting_return" || c.status === "under_review",
+                          ))) && (
+                        <button
+                          type="button"
+                          onClick={() => setReturnEvidenceBooking(activeBooking)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50/70 px-4 py-2 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:bg-emerald-100 active:scale-[0.98]"
+                        >
+                          <PackageOpen className="h-3.5 w-3.5 text-emerald-700" />
+                          <span>
+                            {activeBooking.returnEvidence?.images?.length
+                              ? `Ảnh gửi trả (${activeBooking.returnEvidence.images.length})`
+                              : activeBooking.pickupMethod === "delivery"
+                                ? "Chụp ảnh gửi trả"
+                                : "Chụp ảnh gửi trả (Nếu ship)"}
+                          </span>
+                        </button>
+                      )}
 
                       {(activeBooking.status === "completed" || activeBooking.status === "returned") && (
                         <button
@@ -2136,6 +2237,13 @@ export default function CustomerDashboardPage() {
                           </div>
                         )}
 
+                        {session.status === "disputed" && (
+                          <div className="mt-3 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50/90 p-3 text-xs text-red-900">
+                            <ShieldAlert className="h-4 w-4 shrink-0 text-red-600" />
+                            <span>Biên bản đang ở trạng thái <strong>Tranh chấp</strong>. Quản lý đang đối chiếu 3 lớp ảnh để thẩm định lại mức phạt cho quý khách.</span>
+                          </div>
+                        )}
+
                         {/* Integrity score */}
                         {session.aiComparisonResult?.conditionScore !== undefined && session.aiComparisonResult?.conditionScore !== null && (() => {
                           const score = Math.max(0, Math.min(100, Number(session.aiComparisonResult.conditionScore) || 0));
@@ -2172,9 +2280,29 @@ export default function CustomerDashboardPage() {
 
                         {/* Findings table */}
                         <div className="mt-4">
-                          <span className="text-xs font-semibold uppercase tracking-wider text-stone-500 block mb-2">
-                            Ghi nhận hư tổn / hao mòn ({session.findings?.length ?? 0})
-                          </span>
+                          {(() => {
+                            const mgrFindings = (session.findings ?? []).filter((item) =>
+                              item.findingType?.startsWith("[Quản lý"),
+                            );
+                            const totalRows = session.findings?.length ?? 0;
+                            const hasHistory = mgrFindings.length > 0 && totalRows > mgrFindings.length;
+                            return (
+                              <div className="mb-2 space-y-1">
+                                <span className="text-xs font-semibold uppercase tracking-wider text-stone-500 block">
+                                  Ghi nhận hư tổn / hao mòn (
+                                  {hasHistory
+                                    ? `${mgrFindings.length} mục chính thức · ${totalRows} dòng lịch sử`
+                                    : totalRows}
+                                  )
+                                </span>
+                                {hasHistory && (
+                                  <p className="text-[11px] text-stone-500">
+                                    Bảng hiển thị cả lịch sử đề xuất cũ (gạch ngang) và quyết định chính thức của Quản lý. Phí khấu trừ thực tế chỉ tính theo dòng chính thức, không cộng dồn.
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })()}
                           {(!session.findings || session.findings.length === 0) ? (
                             <p className="text-xs text-emerald-700 bg-emerald-50/70 p-2.5 rounded-lg border border-emerald-100">
                               ✓ Không phát hiện lỗi hoặc hư hỏng nào. Trang phục đạt chuẩn tốt.
@@ -2194,19 +2322,26 @@ export default function CustomerDashboardPage() {
                                   {session.findings.map((f, fIdx) => {
                                     const hasManagerFinding = session.findings.some((item) => item.findingType?.startsWith("[Quản lý"));
                                     const isStaffProposal = f.findingType?.startsWith("[Staff");
+                                    const isPriorApproval = f.findingType?.startsWith("[Duyệt trước tranh chấp]");
                                     const isManagerApproval = f.findingType?.startsWith("[Quản lý phê duyệt]");
                                     const isManagerReject = f.findingType?.startsWith("[Quản lý từ chối]");
+                                    const isSuperseded = (isStaffProposal || isPriorApproval) && hasManagerFinding;
                                     const cleanType = (f.findingType || "Hao mòn")
-                                      .replace(/^\[(Staff thẩm định|Staff đề xuất|Quản lý phê duyệt|Quản lý từ chối phạt)\]\s*/i, "")
+                                      .replace(/^\[(Staff thẩm định|Staff đề xuất|Duyệt trước tranh chấp|Quản lý phê duyệt|Quản lý từ chối phạt)\]\s*/i, "")
                                       .trim();
 
                                     return (
-                                      <tr key={f.id || fIdx} className={`hover:bg-stone-50/50 ${isStaffProposal && hasManagerFinding ? "opacity-75 bg-stone-50/40" : ""}`}>
+                                      <tr key={f.id || fIdx} className={`hover:bg-stone-50/50 ${isSuperseded ? "opacity-75 bg-stone-50/40" : ""}`}>
                                         <td className="px-3 py-2 font-medium text-ink">
-                                          <div>{cleanType}</div>
+                                          <div className={isPriorApproval ? "line-through text-stone-400" : ""}>{cleanType}</div>
                                           {isStaffProposal && (
                                             <span className="inline-block rounded bg-stone-200/80 px-1.5 py-0.5 text-[10px] font-medium text-stone-600">
                                               Nhân viên thẩm định (Đề xuất)
+                                            </span>
+                                          )}
+                                          {isPriorApproval && (
+                                            <span className="inline-block rounded bg-amber-100/80 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                                              Duyệt trước tranh chấp (Đã thay thế)
                                             </span>
                                           )}
                                           {isManagerApproval && (
@@ -2235,19 +2370,19 @@ export default function CustomerDashboardPage() {
                                         </td>
                                         <td className="px-3 py-2 text-right">
                                           <div>
-                                            <span className={`font-semibold tabular-nums ${isStaffProposal && hasManagerFinding
+                                            <span className={`font-semibold tabular-nums ${isSuperseded
                                               ? "line-through text-stone-400 text-xs"
                                               : "text-amber-700"
                                               }`}>
                                               {formatVND(f.penaltyAmount || 0)}
                                             </span>
-                                            {Number(f.penaltyAmount) > 0 && garmentValue > 0 && (!isStaffProposal || !hasManagerFinding) && (
+                                            {Number(f.penaltyAmount) > 0 && garmentValue > 0 && !isSuperseded && (
                                               <p className="text-[10px] text-stone-500 font-normal mt-0.5">
                                                 ~{Math.round(Number(f.penaltyAmount) / garmentValue * 100)}% giá trị áo
                                               </p>
                                             )}
-                                            {isStaffProposal && hasManagerFinding && (
-                                              <p className="text-[10px] text-stone-400">Mức đề xuất cũ</p>
+                                            {isSuperseded && (
+                                              <p className="text-[10px] text-stone-400">Mức cũ đã thay thế</p>
                                             )}
                                             {isManagerApproval && (
                                               <p className="text-[10px] text-emerald-700 font-semibold">Khấu trừ thực tế</p>
@@ -2262,6 +2397,27 @@ export default function CustomerDashboardPage() {
                             </div>
                           )}
                         </div>
+
+                        {/* Ảnh khách chụp trước khi gửi trả (Lớp 2) */}
+                        {session.customerReturnEvidence && session.customerReturnEvidence.images.length > 0 && (
+                          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-emerald-900 block mb-2">
+                              Ảnh bạn đã chụp trước khi gửi trả (Lớp 2 — {session.customerReturnEvidence.images.length} ảnh)
+                            </span>
+                            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                              {session.customerReturnEvidence.images.map((url, idx) => (
+                                <button
+                                  key={`cust-l2-${idx}-${url}`}
+                                  type="button"
+                                  onClick={() => setCustomerLightboxUrl(url)}
+                                  className="aspect-square overflow-hidden rounded-lg border border-emerald-300 bg-white"
+                                >
+                                  <img src={url} alt={`Ảnh gửi trả ${idx + 1}`} className="h-full w-full object-cover" />
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
 
                         {/* Actual photos */}
                         {session.photos && session.photos.length > 0 && (
@@ -2372,6 +2528,29 @@ export default function CustomerDashboardPage() {
         </div>,
         document.body
       )}
+
+      <CustomerReturnEvidenceModal
+        booking={returnEvidenceBooking}
+        onClose={() => setReturnEvidenceBooking(null)}
+        onSubmitted={(updated, message) => {
+          setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+          showToast("success", message);
+        }}
+        onError={(message) => showToast("error", message)}
+      />
+
+      <CustomerComplaintModal
+        booking={complaintBooking}
+        onClose={() => setComplaintBooking(null)}
+        onCreated={(message) => {
+          showToast("success", message);
+          void refreshBookings();
+        }}
+        onOpenChatComplaint={(bookingId) => {
+          void handleSendBookingCard(bookingId, "complaint");
+        }}
+        onError={(message) => showToast("error", message)}
+      />
     </div>
   );
 }

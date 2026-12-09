@@ -54,6 +54,7 @@ export async function ensureCancellationRefunds(
   bookingId: string,
   actorId?: string,
   reason?: string,
+  options?: { excludeShippingFee?: boolean },
 ): Promise<SettlementRefundResult> {
   // Lock the booking row when PostgreSQL is available. This serializes
   // cancellation/reconciliation callers without an in-memory process lock.
@@ -76,6 +77,15 @@ export async function ensureCancellationRefunds(
   }
 
   const paidPayments = booking.payments.filter((payment) => payment.status === PaymentStatus.paid);
+  const totalPaid = paidPayments.reduce((sum, p) => sum.plus(p.amount), new Prisma.Decimal(0));
+  const shippingFeeToExclude = options?.excludeShippingFee
+    ? Prisma.Decimal.max(new Prisma.Decimal(0), new Prisma.Decimal(booking.shippingFee ?? 0))
+    : new Prisma.Decimal(0);
+  const alreadyCoveredTotal = booking.refunds.reduce((sum, r) => sum.plus(r.amount), new Prisma.Decimal(0));
+  let remainingRefundCap = options?.excludeShippingFee
+    ? Prisma.Decimal.max(new Prisma.Decimal(0), totalPaid.minus(shippingFeeToExclude).minus(alreadyCoveredTotal))
+    : null;
+
   let unlinkedCovered = booking.refunds
     .filter((refund) => refund.paymentId === null)
     .reduce((sum, refund) => sum.plus(refund.amount), new Prisma.Decimal(0));
@@ -86,6 +96,7 @@ export async function ensureCancellationRefunds(
   // payment, then create distinct intents for every uncovered payment. This
   // keeps a second payment visible and independently refundable.
   for (const payment of paidPayments) {
+    if (remainingRefundCap !== null && remainingRefundCap.lte(0)) break;
     const linkedCovered = booking.refunds
       .filter((refund) => refund.paymentId === payment.id)
       .reduce((sum, refund) => sum.plus(refund.amount), new Prisma.Decimal(0));
@@ -93,7 +104,11 @@ export async function ensureCancellationRefunds(
     const remainingBeforeUnlinked = Prisma.Decimal.max(new Prisma.Decimal(0), paymentAmount.minus(linkedCovered));
     const legacyAllocation = Prisma.Decimal.min(remainingBeforeUnlinked, unlinkedCovered);
     unlinkedCovered = unlinkedCovered.minus(legacyAllocation);
-    const uncovered = remainingBeforeUnlinked.minus(legacyAllocation);
+    let uncovered = remainingBeforeUnlinked.minus(legacyAllocation);
+    if (remainingRefundCap !== null) {
+      uncovered = Prisma.Decimal.min(uncovered, remainingRefundCap);
+      remainingRefundCap = remainingRefundCap.minus(uncovered);
+    }
     if (uncovered.lte(0)) continue;
 
     const refund = await tx.refund.create({
@@ -116,7 +131,7 @@ export async function ensureCancellationRefunds(
         refundId: refund.id,
         transactionType: "refund_cancellation_intent",
         amount: new Prisma.Decimal(0),
-        note: "booking_cancellation_full_collected",
+        note: options?.excludeShippingFee ? "booking_cancellation_exclude_shipping" : "booking_cancellation_full_collected",
       },
     });
     refundIds.push(refund.id);

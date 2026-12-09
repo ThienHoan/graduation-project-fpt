@@ -56,7 +56,7 @@ import {
 
 type BookingStepKey = (typeof bookingFlowSteps)[number]["key"];
 export type StaffNavKey = "overview" | "pending" | "all" | "refunds" | "map" | "inspection" | "chat" | "reviews";
-export type ManagerNavKey = "overview" | "inventory" | "accessories" | "inspection-log" | "penalty-review" | "damage-fee-policy" | "laundry" | "damaged" | "finance" | "assets" | "reviews" | "refunds" | "chat" | "pricing" | "rejected-handovers" | "vouchers" | "product-stats" | "faq" | "customer-care" | "incidents";
+export type ManagerNavKey = "overview" | "inventory" | "accessories" | "inspection-log" | "penalty-review" | "damage-fee-policy" | "laundry" | "damaged" | "finance" | "assets" | "reviews" | "refunds" | "chat" | "pricing" | "rejected-handovers" | "vouchers" | "product-stats" | "faq" | "customer-care" | "incidents" | "complaints";
 export type AdminNavKey = "overview" | "roles" | "security" | "config" | "notification-config" | "exports" | "logs";
 
 export function BookingFlowShell({

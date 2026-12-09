@@ -1,6 +1,6 @@
 import { readStoredAccessToken } from "./auth";
 
-export type UploadPurpose = "catalog" | "accessories" | "reviews" | "handover" | "refund-proof";
+export type UploadPurpose = "catalog" | "accessories" | "reviews" | "handover" | "refund-proof" | "complaint" | "return-evidence";
 
 /** Upload to the Next.js security boundary with the current backend-issued token. */
 export async function uploadFile(file: File, purpose: UploadPurpose) {

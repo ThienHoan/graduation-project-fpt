@@ -1,8 +1,9 @@
 import { BadRequestException } from "@nestjs/common";
 
-export type EvidencePurpose = "handover" | "refund-proof";
+export type EvidencePurpose = "handover" | "refund-proof" | "complaint" | "return-evidence";
 
 const IMAGE_EXTENSIONS = "(?:jpg|png|webp)";
+const COMPLAINT_MEDIA_EXTENSIONS = "(?:jpg|png|webp|mp4|webm|mov)";
 
 function configuredOrigin() {
   const value = process.env.SUPABASE_URL?.trim();
@@ -57,7 +58,8 @@ export function assertOwnedEvidenceUrl(
   }
 
   const escapedOwner = options.ownerId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`^${options.purpose}/${escapedOwner}/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.${IMAGE_EXTENSIONS}$`, "i");
+  const allowedExtensions = options.purpose === "complaint" ? COMPLAINT_MEDIA_EXTENSIONS : IMAGE_EXTENSIONS;
+  const pattern = new RegExp(`^${options.purpose}/${escapedOwner}/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.${allowedExtensions}$`, "i");
   if (!pattern.test(objectPath)) {
     throw new BadRequestException("URL bằng chứng không thuộc phiên tải lên của bạn.");
   }

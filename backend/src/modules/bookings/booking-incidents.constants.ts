@@ -43,3 +43,12 @@ export const INCIDENT_ELIGIBLE_STATUSES: BookingStatus[] = PRE_HANDOVER_STATUSES
 
 /** Trạng thái sự cố được coi là "đang mở" (chặn tạo trùng qua partial unique index). */
 export const OPEN_INCIDENT_STATUSES = ["open", "awaiting_customer", "needs_manager"] as const;
+
+/** Mã lý do sự cố sinh ra từ khiếu nại giao tận nơi được Quản lý duyệt đổi mẫu. */
+export const COMPLAINT_EXCHANGE_REASONS = ["complaint_shop_fault", "complaint_exchange"] as const;
+
+/** Trạng thái đơn cho phép đổi mẫu khi phát sinh từ khiếu nại giao nhận. */
+export const COMPLAINT_EXCHANGE_BOOKING_STATUSES: BookingStatus[] = [
+  BookingStatus.delivering,
+  BookingStatus.renting,
+];
