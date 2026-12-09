@@ -126,6 +126,8 @@ const INCIDENT_REASON_TEXT: Record<string, string> = {
   asset_conflict: "bị trùng lịch với đơn khác",
   no_asset_available: "không còn chiếc cùng size",
   accessory_unavailable: "không còn phụ kiện thay thế",
+  complaint_shop_fault: "khiếu nại giao nhận (lỗi cửa hàng)",
+  complaint_exchange: "đổi mẫu từ khiếu nại giao tận nơi",
 };
 
 const INCIDENT_RESOLUTION_TEXT: Record<string, string> = {

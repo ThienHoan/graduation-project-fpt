@@ -100,7 +100,7 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   overdue: { label: "Quá hạn", color: "bg-red-200 text-red-800" },
 };
 
-type ItemInspectionState = "missing_asset" | "not_started" | "in_progress" | "pending_manager_approval" | "completed";
+type ItemInspectionState = "missing_asset" | "not_started" | "in_progress" | "pending_manager_approval" | "completed" | "disputed";
 
 type AccInspectionState = "missing_asset" | "not_started" | "good" | "laundry" | "maintenance" | "damaged" | "lost";
 
@@ -129,6 +129,7 @@ const ITEM_STATE_META: Record<ItemInspectionState, { label: string; color: strin
   not_started: { label: "Chưa kiểm tra", color: "bg-stone-100 text-stone-600", icon: Circle },
   in_progress: { label: "Đang kiểm tra", color: "bg-lotus/10 text-lotus", icon: Clock },
   pending_manager_approval: { label: "Chờ Quản lý duyệt", color: "bg-amber-100 text-amber-800 border border-amber-300", icon: ShieldAlert },
+  disputed: { label: "Đang tranh chấp", color: "bg-red-100 text-red-800 border border-red-300", icon: AlertTriangle },
   completed: { label: "Đã kiểm tra", color: "bg-jade/10 text-jade", icon: CheckCircle2 },
 };
 
@@ -562,13 +563,14 @@ function getSessionForItem(item: BookingItem) {
 
 function getActiveSessionForItem(item: BookingItem) {
   const session = getSessionForItem(item);
-  return session && session.status !== "completed" ? session : null;
+  return session && session.status !== "completed" && session.status !== "disputed" ? session : null;
 }
 
 function getItemInspectionState(item: BookingItem): ItemInspectionState {
   if (!item.garmentAssetId) return "missing_asset";
   const session = getSessionForItem(item);
   if (session?.status === "completed") return "completed";
+  if (session?.status === "disputed") return "disputed";
   if (session?.status === "pending_manager_approval") return "pending_manager_approval";
   if (session) return "in_progress";
   return "not_started";
@@ -2113,6 +2115,11 @@ async function handleComplete(finalAssetStatus: string) {
                           Đã kiểm tra xong
                         </span>
                       )}
+                      {selectedItemSession?.status === "disputed" && (
+                        <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-semibold text-red-800">
+                          Đang tranh chấp
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-stone-500">
                       Đơn {booking.id.slice(0, 8).toUpperCase()} · Khách hàng: {booking.customerName ?? "—"}
@@ -2172,6 +2179,14 @@ async function handleComplete(finalAssetStatus: string) {
                       Đã hoàn tất kiểm tra hiện vật và quyết toán cọc. Bạn có thể xuất lại biên bản bằng nút trên thanh công cụ phía trên.
                     </p>
                   </>
+                ) : selectedItemSession?.status === "disputed" ? (
+                  <>
+                    <ShieldAlert className="mx-auto h-12 w-12 text-red-600" />
+                    <h3 className="mt-4 text-2xl font-bold text-ink">Biên bản đang bị khách tranh chấp</h3>
+                    <p className="mt-2 text-stone-500">
+                      Khách hàng đã gửi khiếu nại cho biên bản này. Mọi thao tác chỉnh sửa đã tạm khóa để Quản lý đối chiếu 3 lớp ảnh và thẩm định lại.
+                    </p>
+                  </>
                 ) : (
                   <>
                     <ClipboardCheck className="mx-auto h-12 w-12 text-stone-300" />
@@ -2217,6 +2232,64 @@ async function handleComplete(finalAssetStatus: string) {
                       </div>
                     )}
                   </>
+                )}
+
+                {/* Luôn hiển thị bằng chứng Lớp 2 (ảnh khách chụp trước khi gửi trả) kể cả khi chưa tạo phiên hoặc đã khóa */}
+                {(booking.returnEvidence?.images?.length ||
+                  selectedItemSession?.customerReturnEvidence?.images?.length ||
+                  booking.pickupMethod === "delivery") && (
+                  <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-left">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-950">
+                        Ảnh khách chụp trước khi gửi trả (Lớp 2 — Đối chiếu vận chuyển)
+                      </h4>
+                      {(selectedItemSession?.customerReturnEvidence?.carrierName ??
+                        booking.returnEvidence?.carrierName ??
+                        selectedItemSession?.customerReturnEvidence?.trackingCode ??
+                        booking.returnEvidence?.trackingCode) && (
+                        <span className="rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">
+                          {selectedItemSession?.customerReturnEvidence?.carrierName ??
+                            booking.returnEvidence?.carrierName ??
+                            "Vận chuyển"}
+                          {(selectedItemSession?.customerReturnEvidence?.trackingCode ??
+                            booking.returnEvidence?.trackingCode)
+                            ? ` · ${
+                                selectedItemSession?.customerReturnEvidence?.trackingCode ??
+                                booking.returnEvidence?.trackingCode
+                              }`
+                            : ""}
+                        </span>
+                      )}
+                    </div>
+                    {(() => {
+                      const layer2Imgs =
+                        selectedItemSession?.customerReturnEvidence?.images?.length
+                          ? selectedItemSession.customerReturnEvidence.images
+                          : booking.returnEvidence?.images ?? [];
+                      if (layer2Imgs.length === 0) {
+                        return (
+                          <p className="text-xs text-stone-500">
+                            Khách hàng chưa tải lên ảnh chụp đóng gói gửi trả (Lớp 2) cho đơn giao tận nơi này.
+                          </p>
+                        );
+                      }
+                      return (
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                          {layer2Imgs.map((url: string, idx: number) => (
+                            <button
+                              key={`pre-l2-${url}-${idx}`}
+                              type="button"
+                              onClick={() => setLightboxUrl(url)}
+                              className="aspect-square overflow-hidden rounded-lg border border-emerald-300 bg-white"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={url} alt={`Lớp 2 ${idx + 1}`} className="h-full w-full object-cover" />
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </div>
                 )}
               </section>
             ) : activeSession ? (
@@ -3007,6 +3080,56 @@ async function handleComplete(finalAssetStatus: string) {
                   <div className={`grid transition-all duration-300 ease-in-out ${sectionOpen.aiComparison ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
                   <div className="overflow-hidden">
                   <div className="p-6">
+
+                  {/* Bằng chứng Lớp 2: Ảnh khách chụp trước khi đóng gói gửi trả (Độc lập, KHÔNG đưa vào AI) */}
+                  {((activeSession.customerReturnEvidence && activeSession.customerReturnEvidence.images.length > 0) ||
+                    booking?.pickupMethod === "delivery") && (
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-2xs">
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/70 pb-2.5">
+                        <div>
+                          <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-950">
+                            Ảnh khách chụp trước khi gửi trả (Lớp 2 — Đối chiếu vận chuyển)
+                          </h3>
+                          <p className="mt-0.5 text-[11px] text-emerald-800">
+                            Chỉ dùng để phân định lỗi khách hàng vs lỗi đơn vị vận chuyển (không trộn vào dữ liệu so sánh AI).
+                          </p>
+                        </div>
+                        {(activeSession.customerReturnEvidence?.carrierName || activeSession.customerReturnEvidence?.trackingCode) && (
+                          <span className="rounded-full border border-emerald-300 bg-white px-3 py-1 text-[11px] font-semibold text-emerald-900">
+                            {activeSession.customerReturnEvidence?.carrierName ?? "Vận chuyển"}
+                            {activeSession.customerReturnEvidence?.trackingCode ? ` · ${activeSession.customerReturnEvidence.trackingCode}` : ""}
+                          </span>
+                        )}
+                      </div>
+                      {activeSession.customerReturnEvidence && activeSession.customerReturnEvidence.images.length > 0 ? (
+                        <>
+                          <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5">
+                            {activeSession.customerReturnEvidence.images.map((url: string, idx: number) => (
+                              <button
+                                key={`return-ev-${url}-${idx}`}
+                                type="button"
+                                onClick={() => setLightboxUrl(url)}
+                                className="group relative aspect-square overflow-hidden rounded-lg border border-emerald-300 bg-white shadow-xs transition hover:opacity-90"
+                                title="Xem phóng to ảnh khách gửi trả"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={url} alt={`Ảnh khách gửi trả ${idx + 1}`} className="h-full w-full object-cover" />
+                              </button>
+                            ))}
+                          </div>
+                          {activeSession.customerReturnEvidence.note && (
+                            <p className="mt-2.5 text-xs text-emerald-900">
+                              <strong>Ghi chú của khách:</strong> {activeSession.customerReturnEvidence.note}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="rounded-lg border border-dashed border-emerald-300 bg-white/80 p-3 text-xs text-stone-500">
+                          Khách hàng chưa tải lên ảnh chụp đóng gói gửi trả (Lớp 2) trước khi hoàn trả đơn giao tận nơi này.
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {/* 2-Column Photo Comparison (Trước vs Sau) */}
                   <div className="grid gap-6 md:grid-cols-2">

@@ -21,10 +21,13 @@ import { MarkPaidDto } from "./dto/mark-paid.dto";
 import { ManagerCancelDto } from "./dto/manager-cancel.dto";
 import { MarkDeliveryDto } from "./dto/mark-delivery.dto";
 import { RecoverHandoverDto } from "./dto/recover-handover.dto";
+import { SubmitReturnDto } from "./dto/submit-return.dto";
 import { UpdateBookingStatusDto } from "./dto/update-booking-status.dto";
 import { BookingIncidentsService } from "./booking-incidents.service";
 import { BookingChangeRequestsService } from "./booking-change-requests.service";
+import { BookingComplaintsService } from "./booking-complaints.service";
 import { CreateChangeRequestDto } from "./dto/change-request.dto";
+import { CreateComplaintDto, ResolveComplaintDto } from "./dto/complaint.dto";
 import { ManagerIncidentActionDto } from "./dto/manager-incident-action.dto";
 
 interface RawResponse {
@@ -40,6 +43,7 @@ export class BookingsController {
     private readonly extensions: BookingExtensionsService,
     private readonly incidents: BookingIncidentsService,
     private readonly changeRequests: BookingChangeRequestsService,
+    private readonly complaints: BookingComplaintsService,
   ) {}
 
   @Post("check-availability")
@@ -277,6 +281,17 @@ export class BookingsController {
     return this.bookingsService.markReturned(id, dto, user.id);
   }
 
+  /** Khách gửi ảnh bằng chứng tình trạng đồ + gói hàng trước khi hoàn trả qua vận chuyển. */
+  @Post(":id/submit-return")
+  @UseGuards(JwtAuthGuard)
+  submitReturnEvidence(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: SubmitReturnDto,
+  ) {
+    return this.bookingsService.submitReturnEvidence(id, dto, user);
+  }
+
   // §13.2 Manager/Staff xem + xử lý sự cố (đặt TRƯỚC `staff/:id`).
   @Get("staff/incidents")
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -317,6 +332,24 @@ export class BookingsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles("manager_owner", "admin")
   findBookingsNeedingAssets() { return this.bookingsService.findBookingsNeedingAssets(); }
+
+  @Get("staff/complaints")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("staff", "manager_owner", "admin")
+  listStaffComplaints(@Query("status") status?: string, @Query("q") q?: string) {
+    return this.complaints.listForStaff({ status, q });
+  }
+
+  @Patch("staff/complaints/:complaintId/resolve")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("manager_owner", "admin")
+  resolveStaffComplaint(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("complaintId", ParseUUIDPipe) complaintId: string,
+    @Body() dto: ResolveComplaintDto,
+  ) {
+    return this.complaints.resolveComplaint(user, complaintId, dto);
+  }
 
   @Get("staff/:id")
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -456,5 +489,24 @@ export class BookingsController {
     @Param("incidentId", ParseUUIDPipe) incidentId: string,
   ) {
     return this.changeRequests.declineIncident(user, id, incidentId);
+  }
+
+  @Post(":id/complaints")
+  @UseGuards(JwtAuthGuard)
+  createComplaint(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: CreateComplaintDto,
+  ) {
+    return this.complaints.createComplaint(user, id, dto);
+  }
+
+  @Get(":id/complaints")
+  @UseGuards(JwtAuthGuard)
+  listComplaints(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.complaints.listForBooking(user, id);
   }
 }

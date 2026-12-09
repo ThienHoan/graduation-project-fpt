@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 type AppRole = "customer" | "staff" | "manager_owner" | "admin";
-type UploadPurpose = "catalog" | "accessories" | "reviews" | "handover" | "refund-proof";
+type UploadPurpose = "catalog" | "accessories" | "reviews" | "handover" | "refund-proof" | "complaint" | "return-evidence";
 type Identity = { id: string; role: AppRole; isActive: boolean };
 
 type UploadPolicy = {
@@ -56,6 +56,20 @@ function policies(): Record<UploadPurpose, UploadPolicy> {
     "refund-proof": {
       bucket: configuredBucket("SUPABASE_ASSETS_BUCKET", "products"),
       roles: ["manager_owner", "admin"],
+      maxBytes: MAX_IMAGE_BYTES,
+      allowVideo: false,
+      deletable: false,
+    },
+    complaint: {
+      bucket: configuredBucket("SUPABASE_ASSETS_BUCKET", "products"),
+      roles: ["customer", "staff", "manager_owner", "admin"],
+      maxBytes: MAX_VIDEO_BYTES,
+      allowVideo: true,
+      deletable: false,
+    },
+    "return-evidence": {
+      bucket: configuredBucket("SUPABASE_ASSETS_BUCKET", "products"),
+      roles: ["customer", "staff", "manager_owner", "admin"],
       maxBytes: MAX_IMAGE_BYTES,
       allowVideo: false,
       deletable: false,

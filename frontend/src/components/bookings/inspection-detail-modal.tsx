@@ -223,6 +223,11 @@ export function InspectionDetailModal({
                     Chờ Quản lý duyệt phạt
                   </span>
                 )}
+                {activeSession?.status === "disputed" && (
+                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800 border border-red-300">
+                    Đang tranh chấp (Chờ Quản lý thẩm định)
+                  </span>
+                )}
                 {activeSession?.status === "completed" && (
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 border border-emerald-300">
                     Đã hoàn tất
@@ -482,15 +487,28 @@ export function InspectionDetailModal({
               {/* Findings & Penalty breakdown */}
               {/* Findings table */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-semibold uppercase tracking-wider text-stone-600 flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4 text-amber-500" />
-                    <span>Các điểm bất thường &amp; Lỗi hư hại ghi nhận ({activeSession.findings.length})</span>
-                  </h4>
-                  {managerFindings.length > 0 && (
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 border border-emerald-300">
-                      Đã có phê duyệt của Quản lý
-                    </span>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-semibold uppercase tracking-wider text-stone-600 flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4 text-amber-500" />
+                      <span>
+                        Các điểm bất thường &amp; Lỗi hư hại ghi nhận (
+                        {managerFindings.length > 0 && activeSession.findings.length > managerFindings.length
+                          ? `${managerFindings.length} mục chính thức · ${activeSession.findings.length} dòng lịch sử`
+                          : activeSession.findings.length}
+                        )
+                      </span>
+                    </h4>
+                    {managerFindings.length > 0 && (
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 border border-emerald-300">
+                        Đã có phê duyệt của Quản lý
+                      </span>
+                    )}
+                  </div>
+                  {managerFindings.length > 0 && activeSession.findings.length > managerFindings.length && (
+                    <p className="text-xs text-stone-500">
+                      Bảng lưu đầy đủ lịch sử thẩm định (đề xuất cũ bị gạch ngang và quyết định chính thức của Quản lý). Tổng tiền phạt chỉ tính theo dòng chính thức, không cộng dồn.
+                    </p>
                   )}
                 </div>
 
@@ -513,10 +531,11 @@ export function InspectionDetailModal({
                       <tbody className="divide-y divide-sand">
                         {activeSession.findings.map((finding) => {
                           const isStaffProposal = finding.findingType.startsWith("[Staff");
+                          const isPriorApproval = finding.findingType.startsWith("[Duyệt trước tranh chấp]");
                           const isManagerApproval = finding.findingType.startsWith("[Quản lý phê duyệt]");
                           const isManagerReject = finding.findingType.startsWith("[Quản lý từ chối]");
                           const displayTypeName = finding.findingType
-                            .replace(/^\[(Staff thẩm định|Staff đề xuất|Quản lý phê duyệt|Quản lý từ chối phạt)\]\s*/i, "")
+                            .replace(/^\[(Staff thẩm định|Staff đề xuất|Duyệt trước tranh chấp|Quản lý phê duyệt|Quản lý từ chối phạt)\]\s*/i, "")
                             .trim();
 
                           return (
@@ -527,17 +546,24 @@ export function InspectionDetailModal({
                                   ? "bg-emerald-50/40 hover:bg-emerald-50/70"
                                   : isManagerReject
                                   ? "bg-stone-50 hover:bg-stone-100/60"
-                                  : isStaffProposal && managerFindings.length > 0
-                                  ? "bg-mist/30 opacity-80"
+                                  : (isStaffProposal || isPriorApproval) && managerFindings.length > 0
+                                  ? "bg-mist/30 opacity-75"
                                   : "hover:bg-mist/30"
                               }`}
                             >
                               <td className="px-4 py-3">
                                 <div className="space-y-1">
-                                  <p className="font-semibold text-ink">{displayTypeName}</p>
+                                  <p className={`font-semibold ${isPriorApproval ? "line-through text-stone-400" : "text-ink"}`}>
+                                    {displayTypeName}
+                                  </p>
                                   {isStaffProposal && (
                                     <span className="inline-block rounded bg-stone-200/80 px-2 py-0.5 text-[10px] font-medium text-stone-700">
                                       Staff thẩm định (Đề xuất)
+                                    </span>
+                                  )}
+                                  {isPriorApproval && (
+                                    <span className="inline-block rounded bg-amber-100/80 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                                      Duyệt trước tranh chấp (Đã thay thế)
                                     </span>
                                   )}
                                   {isManagerApproval && (
@@ -607,6 +633,45 @@ export function InspectionDetailModal({
                 <div className="rounded-xl border border-sand bg-mist/30 p-3.5 text-xs text-stone-600 space-y-1">
                   <span className="font-semibold text-ink">Ghi chú &amp; Lịch sử phiên: </span>
                   <p className="text-stone-700">{activeSession.note}</p>
+                </div>
+              )}
+
+              {/* Ảnh khách chụp trước khi gửi trả (Lớp 2) */}
+              {activeSession.customerReturnEvidence && activeSession.customerReturnEvidence.images.length > 0 && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-950">
+                        Ảnh khách chụp trước khi gửi trả (Lớp 2 — Đối chiếu vận chuyển)
+                      </h4>
+                      <p className="text-[11px] text-emerald-800">
+                        Bằng chứng tình trạng trang phục &amp; gói hàng trước khi khách giao cho đơn vị vận chuyển.
+                      </p>
+                    </div>
+                    {(activeSession.customerReturnEvidence.carrierName || activeSession.customerReturnEvidence.trackingCode) && (
+                      <span className="rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900">
+                        {activeSession.customerReturnEvidence.carrierName ?? "Vận chuyển"}
+                        {activeSession.customerReturnEvidence.trackingCode ? ` · ${activeSession.customerReturnEvidence.trackingCode}` : ""}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                    {activeSession.customerReturnEvidence.images.map((url, idx) => (
+                      <button
+                        key={`modal-l2-${url}-${idx}`}
+                        type="button"
+                        onClick={() => setLightboxImage(url)}
+                        className="aspect-square overflow-hidden rounded-lg border border-emerald-300 bg-white"
+                      >
+                        <img src={url} alt={`Ảnh khách gửi trả ${idx + 1}`} className="h-full w-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                  {activeSession.customerReturnEvidence.note && (
+                    <p className="text-xs text-emerald-900">
+                      <strong>Ghi chú của khách:</strong> {activeSession.customerReturnEvidence.note}
+                    </p>
+                  )}
                 </div>
               )}
 

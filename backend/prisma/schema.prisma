@@ -35,6 +35,8 @@ model UserAccount {
   customerReviews                                        Review[]                @relation("CustomerReviews")
   staffReportedReviews                                   Review[]                @relation("StaffReportedReviews")
   staffRepliedReviews                                    Review[]                @relation("StaffRepliedReviews")
+  customerComplaints                                     BookingComplaint[]      @relation("CustomerComplaints")
+  resolvedComplaints                                     BookingComplaint[]      @relation("ResolvedComplaints")
   tryonRequests                                          TryonRequest[]
   voucher_usages                                         voucher_usages[]
   wishlists                                              CustomerWishlist[]
@@ -224,6 +226,7 @@ model Booking {
   incidents             BookingIncident[]
   changeRequests        BookingChangeRequest[]
   adjustments           BookingAdjustment[]
+  complaints            BookingComplaint[]
 
   @@map("bookings")
 }
@@ -265,15 +268,19 @@ model BookingStatusHistory {
 }
 
 model DeliveryRecord {
-  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bookingId       String    @map("booking_id") @db.Uuid
-  method          String
-  addressSnapshot String?   @map("address_snapshot")
-  deliveredAt     DateTime? @map("delivered_at") @db.Timestamptz(6)
-  receivedAt      DateTime? @map("received_at") @db.Timestamptz(6)
-  note            String?
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  booking         Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId           String    @map("booking_id") @db.Uuid
+  method              String
+  addressSnapshot     String?   @map("address_snapshot")
+  deliveredAt         DateTime? @map("delivered_at") @db.Timestamptz(6)
+  receivedAt          DateTime? @map("received_at") @db.Timestamptz(6)
+  note                String?
+  returnImages        Json?     @map("return_images")
+  customerSubmittedAt DateTime? @map("customer_submitted_at") @db.Timestamptz(6)
+  carrierName         String?   @map("carrier_name")
+  trackingCode        String?   @map("tracking_code")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  booking             Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
   @@map("delivery_records")
 }
@@ -394,6 +401,7 @@ model InspectionSession {
   aiComparedAt         DateTime?           @map("ai_compared_at") @db.Timestamptz(6)
   findings             InspectionFinding[]
   photos               InspectionPhoto[]
+  complaints           BookingComplaint[]
   booking              Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   garmentAsset         GarmentAsset        @relation(fields: [garmentAssetId], references: [id])
   inspector            UserAccount?        @relation("InspectedBy", fields: [inspectedBy], references: [id])
@@ -1265,5 +1273,39 @@ model BookingAdjustment {
   @@index([bookingId, status])
   @@index([status])
   @@map("booking_adjustments")
+}
+
+/// Khiếu nại giao nhận, đổi trả do không ưng ý, hoặc tranh chấp biên bản kiểm tra.
+model BookingComplaint {
+  id                  String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bookingId           String             @map("booking_id") @db.Uuid
+  customerId          String             @map("customer_id") @db.Uuid
+  inspectionSessionId String?            @map("inspection_session_id") @db.Uuid
+  /// delivery_mismatch | delivery_damage | not_liked | penalty_dispute | refund_issue | other
+  category            String
+  /// shop | customer | carrier | pending
+  faultParty          String             @default("pending") @map("fault_party")
+  /// exchange | return_refund | penalty_review | none
+  resolutionOption    String             @default("none") @map("resolution_option")
+  /// open | awaiting_return | under_review | resolved | rejected
+  status              String             @default("open")
+  description         String
+  evidenceImages      Json?              @map("evidence_images")
+  deadlineAt          DateTime?          @map("deadline_at") @db.Timestamptz(6)
+  resolvedBy          String?            @map("resolved_by") @db.Uuid
+  resolvedNote        String?            @map("resolved_note")
+  resolvedAt          DateTime?          @map("resolved_at") @db.Timestamptz(6)
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime           @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  booking           Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer          UserAccount        @relation("CustomerComplaints", fields: [customerId], references: [id], onDelete: Cascade)
+  resolver          UserAccount?       @relation("ResolvedComplaints", fields: [resolvedBy], references: [id], onDelete: SetNull)
+  inspectionSession InspectionSession? @relation(fields: [inspectionSessionId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId, status])
+  @@index([status, createdAt])
+  @@index([customerId, createdAt])
+  @@map("booking_complaints")
 }
 

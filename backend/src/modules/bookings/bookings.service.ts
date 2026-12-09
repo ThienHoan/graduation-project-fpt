@@ -22,6 +22,7 @@ import type { MarkPaidDto } from "./dto/mark-paid.dto";
 import type { ManagerCancelDto } from "./dto/manager-cancel.dto";
 import type { RecoverHandoverDto } from "./dto/recover-handover.dto";
 import type { MarkDeliveryDto } from "./dto/mark-delivery.dto";
+import type { SubmitReturnDto } from "./dto/submit-return.dto";
 import type { AuthenticatedUser } from "../auth/auth-user";
 import { loadSizeInventory, parseRentalDateRange, sizeAvailability, sizeAvailabilityCalendar, vietnamToday, loadAccessoryInventory, accessoryAvailability, RENTABLE_ASSET_STATUSES } from "./booking-inventory";
 import { AUTO_ASSIGN_LEAD_DAYS, AUTO_ASSIGNABLE_STATUSES, rankAssetCandidates } from "./booking-auto-assign";
@@ -875,6 +876,8 @@ export class BookingsService {
           },
         },
         deliveryRecords: { orderBy: { createdAt: "desc" } },
+        complaints: { orderBy: { createdAt: "desc" } },
+        inspections: { select: { id: true, status: true, completedAt: true, findings: { select: { id: true, penaltyAmount: true } } } },
       },
     });
     return ok(bookings.map((b) => this.serializeBooking(b)));
@@ -904,6 +907,8 @@ export class BookingsService {
           },
         },
         deliveryRecords: { orderBy: { createdAt: "desc" } },
+        complaints: { orderBy: { createdAt: "desc" } },
+        inspections: { select: { id: true, status: true, completedAt: true, findings: { select: { id: true, penaltyAmount: true } } } },
       },
     });
     if (!booking) throw new NotFoundException("Booking not found.");
@@ -1100,6 +1105,8 @@ export class BookingsService {
         payments: { where: { status: PaymentStatus.paid }, take: 1 },
         deliveryAddress: true,
         deliveryRecords: { orderBy: { createdAt: "desc" } },
+        complaints: { orderBy: { createdAt: "desc" } },
+        inspections: { select: { id: true, status: true, completedAt: true, findings: { select: { id: true, penaltyAmount: true } } } },
       },
     });
     if (!booking) throw new NotFoundException("Booking not found.");
@@ -1516,11 +1523,21 @@ export class BookingsService {
   async findReturnQueue(search?: string) {
     const bookings = await this.prisma.booking.findMany({
       where: {
-        status: { in: RETURN_QUEUE_STATUSES },
+        OR: [
+          { status: { in: RETURN_QUEUE_STATUSES } },
+          {
+            status: BookingStatus.delivering,
+            complaints: { some: { status: { in: ["awaiting_return", "under_review"] } } },
+          },
+        ],
         ...(search?.trim() ? {
-          OR: [
-            { customer: { profile: { fullName: { contains: search.trim(), mode: "insensitive" as const } } } },
-            { customer: { email: { contains: search.trim(), mode: "insensitive" as const } } },
+          AND: [
+            {
+              OR: [
+                { customer: { profile: { fullName: { contains: search.trim(), mode: "insensitive" as const } } } },
+                { customer: { email: { contains: search.trim(), mode: "insensitive" as const } } },
+              ],
+            },
           ],
         } : {}),
       },
@@ -1749,26 +1766,62 @@ export class BookingsService {
     const updated = await this.prisma.runSerializable(async (tx) => {
       const booking = await tx.booking.findUnique({
         where: { id },
-        include: { deliveryAddress: true, deliveryRecords: { orderBy: { createdAt: "desc" } }, items: true },
+        include: {
+          deliveryAddress: true,
+          deliveryRecords: { orderBy: { createdAt: "desc" } },
+          items: { include: { garmentAsset: true } },
+          complaints: { where: { status: { in: ["awaiting_return", "under_review"] } }, select: { id: true } },
+        },
       });
       if (!booking) throw new NotFoundException("Booking not found.");
-      if (booking.status !== BookingStatus.renting && booking.status !== BookingStatus.overdue) {
+      const isDeliveringComplaintReturn =
+        booking.status === BookingStatus.delivering && booking.complaints.length > 0;
+      if (
+        booking.status !== BookingStatus.renting &&
+        booking.status !== BookingStatus.overdue &&
+        !isDeliveringComplaintReturn
+      ) {
         throw new ConflictException("Đơn không ở trạng thái có thể ghi nhận trả đồ.");
       }
       const deliverySnapshot = readBookingDeliverySnapshot(booking);
-      await transitionBookingAssets(tx, id, AssetStatus.rented, AssetStatus.inspection_pending);
+      if (isDeliveringComplaintReturn) {
+        const assetIds = booking.items
+          .map((item) => item.garmentAssetId)
+          .filter((assetId): assetId is string => Boolean(assetId));
+        if (assetIds.length > 0) {
+          await tx.garmentAsset.updateMany({
+            where: { id: { in: assetIds }, status: { in: [AssetStatus.reserved, AssetStatus.rented] } },
+            data: { status: AssetStatus.inspection_pending },
+          });
+        }
+      } else {
+        await transitionBookingAssets(tx, id, AssetStatus.rented, AssetStatus.inspection_pending);
+      }
       const claimed = await tx.booking.updateMany({ where: { id, status: booking.status }, data: { status: BookingStatus.returned } });
       if (claimed.count !== 1) throw new ConflictException("Booking status was already changed by another request.");
       await this.applyOverdueFeeTx(tx, id);
-      await tx.deliveryRecord.create({
-        data: {
-          bookingId: id,
-          method: "return",
-          addressSnapshot: deliverySnapshot ? JSON.stringify(deliverySnapshot) : null,
-          receivedAt: new Date(),
-          note: dto.note?.trim() || null,
-        },
-      });
+      const existingPendingReturn = booking.deliveryRecords.find(
+        (record) => record.method === "return" && !record.receivedAt,
+      );
+      if (existingPendingReturn) {
+        await tx.deliveryRecord.update({
+          where: { id: existingPendingReturn.id },
+          data: {
+            receivedAt: new Date(),
+            note: dto.note?.trim() || existingPendingReturn.note,
+          },
+        });
+      } else {
+        await tx.deliveryRecord.create({
+          data: {
+            bookingId: id,
+            method: "return",
+            addressSnapshot: deliverySnapshot ? JSON.stringify(deliverySnapshot) : null,
+            receivedAt: new Date(),
+            note: dto.note?.trim() || null,
+          },
+        });
+      }
       await tx.bookingStatusHistory.create({ data: { bookingId: id, fromStatus: booking.status, toStatus: BookingStatus.returned, changedBy: actorId, note: dto.note?.trim() || "Đã nhận lại trang phục." } });
       return tx.booking.findUniqueOrThrow({ where: { id }, include: { items: true, deliveryAddress: true, deliveryRecords: { orderBy: { createdAt: "desc" } } } });
     });
@@ -1779,6 +1832,118 @@ export class BookingsService {
       status: updated.status,
     });
     this.realtime.assetChanged({ bookingId: updated.id });
+    return ok(this.serializeBooking(updated));
+  }
+
+  /**
+   * Khách hàng gửi bằng chứng ảnh trang phục + gói hàng trước khi gửi trả qua vận chuyển (Lớp 2).
+   * Tách biệt với ảnh kiểm tra tại shop (Lớp 3) để phân định lỗi khách hay lỗi vận chuyển.
+   */
+  async submitReturnEvidence(
+    bookingId: string,
+    dto: SubmitReturnDto,
+    actor: Pick<AuthenticatedUser, "id" | "role">,
+  ) {
+    const returnImages = assertOwnedEvidenceUrls(dto.returnImages, {
+      purpose: "return-evidence",
+      ownerId: actor.id,
+    });
+
+    const updated = await this.prisma.runSerializable(async (tx) => {
+      const booking = await tx.booking.findUnique({
+        where: { id: bookingId },
+        include: {
+          deliveryAddress: true,
+          deliveryRecords: { orderBy: { createdAt: "desc" } },
+          items: { include: { garment_sizes: { include: { garments: true } }, garmentAsset: true } },
+          complaints: { where: { status: { in: ["open", "awaiting_return", "under_review"] } }, select: { id: true, status: true } },
+        },
+      });
+      if (!booking) throw new NotFoundException("Booking not found.");
+      if (actor.role === AppRole.customer && booking.customerId !== actor.id) {
+        throw new ForbiddenException("Bạn không có quyền thao tác trên đơn thuê này.");
+      }
+
+      const canSubmit =
+        booking.status === BookingStatus.renting ||
+        booking.status === BookingStatus.overdue ||
+        (booking.status === BookingStatus.delivering && booking.complaints.length > 0);
+      if (!canSubmit) {
+        throw new BadRequestException(
+          "Chỉ có thể gửi ảnh trả hàng khi đơn đang thuê, quá hạn hoặc đang chờ hoàn trả do khiếu nại.",
+        );
+      }
+
+      const existingPendingReturn = booking.deliveryRecords.find(
+        (record) => record.method === "return" && !record.receivedAt,
+      );
+      const deliverySnapshot = readBookingDeliverySnapshot(booking);
+      const now = new Date();
+
+      if (existingPendingReturn) {
+        await tx.deliveryRecord.update({
+          where: { id: existingPendingReturn.id },
+          data: {
+            returnImages,
+            customerSubmittedAt: now,
+            carrierName: dto.carrierName?.trim() || null,
+            trackingCode: dto.trackingCode?.trim() || null,
+            note: dto.note?.trim() || existingPendingReturn.note,
+          },
+        });
+      } else {
+        await tx.deliveryRecord.create({
+          data: {
+            bookingId,
+            method: "return",
+            addressSnapshot: deliverySnapshot ? JSON.stringify(deliverySnapshot) : null,
+            returnImages,
+            customerSubmittedAt: now,
+            carrierName: dto.carrierName?.trim() || null,
+            trackingCode: dto.trackingCode?.trim() || null,
+            note: dto.note?.trim() || "Khách đã gửi ảnh bằng chứng trước khi hoàn trả.",
+          },
+        });
+      }
+
+      const awaitingReturnIds = booking.complaints
+        .filter((c) => c.status === "awaiting_return")
+        .map((c) => c.id);
+      if (awaitingReturnIds.length > 0) {
+        await tx.bookingComplaint.updateMany({
+          where: { id: { in: awaitingReturnIds } },
+          data: { status: "under_review", updatedAt: now },
+        });
+      }
+
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId,
+          fromStatus: booking.status,
+          toStatus: booking.status,
+          changedBy: actor.id,
+          note: `Khách gửi ${returnImages.length} ảnh bằng chứng trả đồ${dto.trackingCode ? ` (Mã vận đơn: ${dto.trackingCode.trim()})` : ""}.`,
+        },
+      });
+
+      return tx.booking.findUniqueOrThrow({
+        where: { id: bookingId },
+        include: {
+          items: { include: { garment_sizes: { include: { garments: true } }, garmentAsset: true } },
+          payments: true,
+          deliveryAddress: true,
+          deliveryRecords: { orderBy: { createdAt: "desc" } },
+          complaints: { orderBy: { createdAt: "desc" } },
+        },
+      });
+    });
+
+    this.realtime.bookingChanged({ id: updated.id, bookingId: updated.id, status: updated.status });
+    this.realtime.bookingChangedForCustomer(updated.customerId, {
+      id: updated.id,
+      bookingId: updated.id,
+      status: updated.status,
+    });
     return ok(this.serializeBooking(updated));
   }
 
@@ -2931,7 +3096,9 @@ export class BookingsService {
       // Thiếu bước void + hoàn toàn bộ tiền đã thu là nguyên nhân phiếu hoàn cọc
       // bị thiếu đúng phần cọc/credit của đơn đã đổi mẫu.
       await voidPendingCredits(tx, id);
-      await ensureCancellationRefunds(tx, id, actor.id, dto.reason);
+      const excludeShippingFee =
+        booking.pickupMethod === "delivery" && booking.conditionBeforeRental === "GOOD";
+      await ensureCancellationRefunds(tx, id, actor.id, dto.reason, { excludeShippingFee });
 
       const nextStatus = BookingStatus.cancelled;
       const claimed = await tx.booking.updateMany({
@@ -3592,6 +3759,41 @@ export class BookingsService {
         (booking.payments ?? []).find((p: any) => p.status === PaymentStatus.paid)?.paymentMethod ?? null,
       createdAt: booking.createdAt.toISOString(),
       handover: this.serializeHandover(booking),
+      returnEvidence: (() => {
+        const returnRecords = (booking.deliveryRecords ?? []).filter((r: any) => r.method === "return");
+        const record =
+          returnRecords.find((r: any) => Array.isArray(r.returnImages) && r.returnImages.length > 0) ??
+          returnRecords[0];
+        if (!record) return null;
+        return {
+          images: Array.isArray(record.returnImages) ? record.returnImages : [],
+          customerSubmittedAt: record.customerSubmittedAt ? new Date(record.customerSubmittedAt).toISOString() : null,
+          carrierName: record.carrierName ?? null,
+          trackingCode: record.trackingCode ?? null,
+          note: record.note ?? null,
+          receivedAt: record.receivedAt ? new Date(record.receivedAt).toISOString() : null,
+        };
+      })(),
+      deliveredAt: (() => {
+        const record = (booking.deliveryRecords ?? []).find((r: any) => r.method === "delivery" && r.deliveredAt);
+        return record?.deliveredAt ? new Date(record.deliveredAt).toISOString() : null;
+      })(),
+      confirmedAt: booking.confirmedAt ? new Date(booking.confirmedAt).toISOString() : null,
+      complaints: (booking.complaints ?? []).map((c: any) => ({
+        id: c.id,
+        category: c.category,
+        status: c.status,
+        resolutionOption: c.resolutionOption,
+        faultParty: c.faultParty,
+        resolvedNote: c.resolvedNote ?? null,
+        createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : null,
+      })),
+      inspectionSummaries: (booking.inspections ?? []).map((s: any) => ({
+        id: s.id,
+        status: s.status,
+        completedAt: s.completedAt ? new Date(s.completedAt).toISOString() : null,
+        penaltyTotal: (s.findings ?? []).reduce((sum: number, f: any) => sum + Number(f.penaltyAmount ?? 0), 0),
+      })),
       items: (booking.items ?? []).map((item: any) => ({
         id: item.id,
         garmentSizeId: item.garment_size_id,
