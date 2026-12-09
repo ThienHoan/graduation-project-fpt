@@ -73,16 +73,15 @@ export async function apiRequest<T>(path: string, init?: ApiRequestOptions): Pro
         if (sentToken) {
           clearAuthSession();
           notifySessionExpired("Phiên đăng nhập đã hết hạn hoặc bị đăng xuất. Vui lòng đăng nhập lại.");
-          return {
-            success: false,
-            error: payload?.error ?? "UNAUTHORIZED",
-            message: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
-          };
         }
         return {
           success: false,
           error: payload?.error ?? "UNAUTHORIZED",
-          message: "Vui lòng đăng nhập để thực hiện thao tác này.",
+          message:
+            payload?.message ??
+            (sentToken
+              ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
+              : "Vui lòng đăng nhập để thực hiện thao tác này."),
         };
       }
     }
@@ -3816,32 +3815,32 @@ export type IncidentSuggestionAccessory = {
 
 export type IncidentSuggestion =
   | {
-      incidentId: string;
-      itemKind: "garment";
+    incidentId: string;
+    itemKind: "garment";
+    garmentId: string;
+    options: Array<{
       garmentId: string;
-      options: Array<{
-        garmentId: string;
-        sizeId: string;
-        sizeLabel: string | null;
-        name: string;
-        imageUrl: string | null;
-        available: number;
-        /** Giá thuê 1 ngày của size (trước giảm giá). */
-        dailyPrice: number;
-        /** Tiền thuê cả kỳ của size. */
-        rentalTotal: number;
-        /** Tiền cọc của size. */
-        depositAmount: number;
-        accessories: IncidentSuggestionAccessory[];
-      }>;
-    }
-  | {
-      incidentId: string;
-      itemKind: "accessory";
-      accessoryId: string;
+      sizeId: string;
+      sizeLabel: string | null;
       name: string;
-      options: IncidentSuggestionAccessory[];
-    };
+      imageUrl: string | null;
+      available: number;
+      /** Giá thuê 1 ngày của size (trước giảm giá). */
+      dailyPrice: number;
+      /** Tiền thuê cả kỳ của size. */
+      rentalTotal: number;
+      /** Tiền cọc của size. */
+      depositAmount: number;
+      accessories: IncidentSuggestionAccessory[];
+    }>;
+  }
+  | {
+    incidentId: string;
+    itemKind: "accessory";
+    accessoryId: string;
+    name: string;
+    options: IncidentSuggestionAccessory[];
+  };
 
 export type BookingIncidentGarmentItem = {
   id: string;
