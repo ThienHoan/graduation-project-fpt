@@ -6,6 +6,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { BookingFlowShell } from "@/components/heritage/ui";
 import { CustomerNavbar } from "@/components/customer/navbar";
 import { CustomerFooter } from "@/components/customer/footer";
+import { AuthRequiredBanner, useStoredAuthState } from "@/components/auth/auth-required-banner";
 import { checkAvailability, checkAccessoryAvailability, getGarmentAccessories, type GarmentAccessoryLink } from "@/lib/api";
 import { RentalDateCalendar } from "@/components/customer/rental-date-calendar";
 import { getCart, removeFromCart, getCartSummary, type CartItem } from "@/lib/cart";
@@ -83,6 +84,7 @@ type AccAvail = {
 function BookingDateSelectionInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { isAuthenticated, expiredNotice } = useStoredAuthState();
 
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const today = todayIso();
@@ -363,6 +365,24 @@ function BookingDateSelectionInner() {
       title="Chọn ngày thuê"
       description="Tất cả món trong giỏ sẽ được thuê chung 1 khoảng ngày cho cùng 1 dịp. Nếu bạn cần thuê cho nhiều dịp khác nhau, vui lòng tạo các đơn riêng."
     >
+      {!isAuthenticated && (
+        <div className="mb-6">
+          <AuthRequiredBanner
+            compact
+            expired={Boolean(expiredNotice)}
+            title={expiredNotice ? "Phiên đăng nhập đã hết hạn" : "Bạn chưa đăng nhập"}
+            description={
+              expiredNotice ??
+              "Bạn vẫn có thể chọn ngày và kiểm tra lịch trống, nhưng cần đăng nhập tài khoản để hoàn tất đặt đơn ở bước cuối."
+            }
+            nextHref={
+              startDate && endDate
+                ? `/booking/date-selection?startDate=${startDate}&endDate=${endDate}`
+                : "/booking/date-selection"
+            }
+          />
+        </div>
+      )}
       <div className="grid gap-8 xl:grid-cols-12">
         {/* Cart items list */}
         <section className="xl:col-span-5">

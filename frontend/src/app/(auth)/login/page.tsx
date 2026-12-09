@@ -56,6 +56,10 @@ function LoginPageContent() {
       return "Tài khoản mới đã được tạo. Bạn có thể đăng nhập ngay.";
     }
 
+    if (searchParams.get("expired") === "1") {
+      return "Phiên đăng nhập của bạn đã hết hạn hoặc bị đăng xuất. Vui lòng đăng nhập lại để tiếp tục.";
+    }
+
     return null;
   }, [searchParams]);
 

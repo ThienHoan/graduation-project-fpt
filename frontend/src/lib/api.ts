@@ -1,4 +1,4 @@
-import { readStoredAccessToken } from "./auth";
+import { clearAuthSession, notifySessionExpired, readStoredAccessToken } from "./auth";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 
@@ -43,6 +43,7 @@ function buildHeaders(init?: ApiRequestOptions) {
 }
 
 export async function apiRequest<T>(path: string, init?: ApiRequestOptions): Promise<ApiResponse<T>> {
+  const sentToken = init?.authToken === undefined ? readStoredAccessToken() : init.authToken;
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -60,6 +61,32 @@ export async function apiRequest<T>(path: string, init?: ApiRequestOptions): Pro
   const payload = (await response.json().catch(() => null)) as ApiResponse<T> | null;
 
   if (!response.ok) {
+    if (response.status === 401) {
+      const isPublicAuthAction =
+        path.startsWith("/auth/login") ||
+        path.startsWith("/auth/register") ||
+        path.startsWith("/auth/google") ||
+        path.startsWith("/auth/forgot-password") ||
+        path.startsWith("/auth/reset-password");
+
+      if (!isPublicAuthAction) {
+        if (sentToken) {
+          clearAuthSession();
+          notifySessionExpired("Phiên đăng nhập đã hết hạn hoặc bị đăng xuất. Vui lòng đăng nhập lại.");
+          return {
+            success: false,
+            error: payload?.error ?? "UNAUTHORIZED",
+            message: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+          };
+        }
+        return {
+          success: false,
+          error: payload?.error ?? "UNAUTHORIZED",
+          message: "Vui lòng đăng nhập để thực hiện thao tác này.",
+        };
+      }
+    }
+
     return {
       success: false,
       error: payload?.error ?? "REQUEST_FAILED",

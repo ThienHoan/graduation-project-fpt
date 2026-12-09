@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { BookingFlowShell } from "@/components/heritage/ui";
 import { CustomerNavbar } from "@/components/customer/navbar";
 import { CustomerFooter } from "@/components/customer/footer";
+import { AuthRequiredBanner, useStoredAuthState } from "@/components/auth/auth-required-banner";
 import { apiRequest, getShippingFee, getStoreInfo, normalizePickupMethod, type PickupMethod, type ShippingFeeEstimate, type StoreInfo } from "@/lib/api";
 import { getBookingDraft, saveBookingDraft } from "@/lib/booking-draft";
 import { logisticsMethods } from "@/lib/heritage-mock-data";
@@ -67,6 +68,8 @@ function BookingLogisticsInner() {
 
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [addressLoading, setAddressLoading] = useState(false);
+  const [addressAuthError, setAddressAuthError] = useState(false);
+  const { isAuthenticated, expiredNotice } = useStoredAuthState();
   const [selectedAddressId, setSelectedAddressId] = useState<string>(
     searchParams.get("deliveryAddressId") || draft.deliveryAddressId || "",
   );
@@ -96,7 +99,14 @@ function BookingLogisticsInner() {
 
   const loadAddresses = useCallback(async () => {
     setAddressLoading(true);
+    setAddressAuthError(false);
     const result = await apiRequest<CustomerAddress[]>("/users/me/addresses");
+    if (!result.success && result.error === "UNAUTHORIZED") {
+      setAddressAuthError(true);
+      setAddresses([]);
+      setAddressLoading(false);
+      return;
+    }
     const list = result.success && result.data ? result.data : [];
     setAddresses(list);
     setAddressLoading(false);
@@ -176,12 +186,28 @@ function BookingLogisticsInner() {
     );
   }
 
+  const logisticsReturnHref = `/booking/logistics?${backParams.toString()}`;
+
   return (
     <BookingFlowShell
       currentStep="logistics"
       title="Phương thức vận chuyển"
       description="Xác nhận cách nhận đồ và địa điểm bàn giao trước khi sang bước kiểm tra đơn."
     >
+      {!isAuthenticated && pickupMethod !== "delivery" && (
+        <div className="mx-auto mb-6 max-w-6xl">
+          <AuthRequiredBanner
+            compact
+            expired={Boolean(expiredNotice)}
+            title={expiredNotice ? "Phiên đăng nhập đã hết hạn" : "Bạn chưa đăng nhập"}
+            description={
+              expiredNotice ??
+              "Bạn cần đăng nhập tài khoản khách hàng trước khi xác nhận đặt đơn (ngày thuê và lựa chọn vận chuyển vẫn được giữ nguyên)."
+            }
+            nextHref={logisticsReturnHref}
+          />
+        </div>
+      )}
       <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[1.4fr_0.8fr]">
         <div className="space-y-8">
           <section className="rounded-xl border border-sand bg-white p-6 shadow-md">
@@ -231,6 +257,20 @@ function BookingLogisticsInner() {
               <h2 className="mb-4 font-display text-3xl text-lotus">Địa chỉ giao nhận</h2>
               {addressLoading ? (
                 <p className="text-sm text-stone-500">Đang tải địa chỉ...</p>
+              ) : addressAuthError || (!isAuthenticated && addresses.length === 0) ? (
+                <AuthRequiredBanner
+                  expired={Boolean(expiredNotice)}
+                  title={
+                    expiredNotice
+                      ? "Phiên đăng nhập đã hết hạn"
+                      : "Cần đăng nhập để chọn địa chỉ giao tận nơi"
+                  }
+                  description={
+                    expiredNotice ??
+                    "Vui lòng đăng nhập tài khoản để tải sổ địa chỉ giao hàng và tính phí vận chuyển. Ngày thuê bạn đã chọn vẫn được giữ nguyên."
+                  }
+                  nextHref={logisticsReturnHref}
+                />
               ) : addresses.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-sand p-8 text-center bg-mist/30">
                   <MapPinOff className="mx-auto h-10 w-10 text-stone-300" />

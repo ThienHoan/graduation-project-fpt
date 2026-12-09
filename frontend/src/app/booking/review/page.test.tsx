@@ -59,6 +59,7 @@ vi.mock("@/components/customer/footer", () => ({
 }));
 
 import { checkAvailability, createBooking, createPaymentLink, getRentalQuote } from "@/lib/api";
+import { storeAuthSession } from "@/lib/auth";
 import { getCart, clearCart } from "@/lib/cart";
 import BookingReviewPage from "./page";
 
@@ -93,6 +94,10 @@ describe("BookingReviewPage", () => {
 
   it("submits booking after agreeing to terms and conditions", async () => {
     const user = userEvent.setup();
+    storeAuthSession({
+      accessToken: "valid-token",
+      user: { id: "u-1", email: "khach@example.com", role: "customer", isActive: true, fullName: "Khách", phone: null },
+    });
     mockedGetCart.mockReturnValue([
       {
         garmentId: "g-1",
@@ -143,6 +148,10 @@ describe("BookingReviewPage", () => {
 
   it("keeps the created QR booking payable when the PayOS link cannot be opened (network drop)", async () => {
     const user = userEvent.setup();
+    storeAuthSession({
+      accessToken: "valid-token",
+      user: { id: "u-1", email: "khach@example.com", role: "customer", isActive: true, fullName: "Khách", phone: null },
+    });
     mockedGetCart.mockReturnValue([
       {
         garmentId: "g-1",
@@ -268,5 +277,29 @@ describe("BookingReviewPage", () => {
     });
     await user.click(screen.getByRole("checkbox"));
     expect(screen.getByRole("button", { name: /Xác nhận đặt lịch/i })).toBeDisabled();
+  });
+
+  it("warns user and blocks submission when logged out or session expired", async () => {
+    const user = userEvent.setup();
+    mockedGetCart.mockReturnValue([
+      {
+        garmentId: "g-1",
+        garmentSizeId: "s-1",
+        name: "Áo Tấc Cung Đình",
+        sizeLabel: "L",
+        dailyPrice: 200000,
+        depositAmount: 500000,
+        imageUrl: "/img/ao-tac.jpg",
+      },
+    ]);
+
+    render(<BookingReviewPage />);
+
+    expect(screen.getAllByText(/Vui lòng đăng nhập để xác nhận đặt lịch/i).length).toBeGreaterThanOrEqual(1);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: /Xác nhận đặt lịch/i }));
+
+    expect(mockedCreateBooking).not.toHaveBeenCalled();
+    expect(screen.getByText(/Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập/i)).toBeInTheDocument();
   });
 });

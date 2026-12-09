@@ -16,6 +16,12 @@ export type AuthSession = {
 };
 
 export const AUTH_SESSION_STORAGE_KEY = "co_phuc_auth_session";
+export const AUTH_SESSION_EXPIRED_EVENT = "auth:session-expired";
+export const AUTH_SESSION_CHANGED_EVENT = "auth:session-changed";
+export const AUTH_EXPIRED_FLAG_KEY = "co_phuc_auth_expired";
+
+const DEFAULT_EXPIRED_MESSAGE =
+  "Phiên đăng nhập của bạn đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.";
 
 const LEGACY_ACCESS_TOKEN_KEY = "access_token";
 const LEGACY_ROLE_KEY = "user_role";
@@ -147,12 +153,71 @@ function clearAuthStorage(storage: Storage) {
   storage.removeItem(LEGACY_ROLE_KEY);
 }
 
+export function isJwtExpired(token: string, nowMs = Date.now()): boolean {
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const json = typeof atob === "function"
+      ? atob(padded)
+      : Buffer.from(padded, "base64").toString("utf8");
+    const payload = JSON.parse(json) as { exp?: unknown };
+    return typeof payload.exp === "number" && payload.exp * 1000 <= nowMs;
+  } catch {
+    return false;
+  }
+}
+
+export function notifySessionExpired(reason = DEFAULT_EXPIRED_MESSAGE): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(AUTH_EXPIRED_FLAG_KEY, reason);
+    window.dispatchEvent(new CustomEvent(AUTH_SESSION_EXPIRED_EVENT, { detail: { message: reason } }));
+  } catch {
+    // Ignore storage/event errors
+  }
+}
+
+export function readSessionExpiredNotice(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage.getItem(AUTH_EXPIRED_FLAG_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearSessionExpiredNotice(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(AUTH_EXPIRED_FLAG_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
 export function readStoredSession(): AuthSession | null {
   if (typeof window === "undefined") {
     return null;
   }
 
-  return readSessionFromStorage(window.localStorage) ?? readSessionFromStorage(window.sessionStorage) ?? readLegacySession(window.localStorage);
+  const session =
+    readSessionFromStorage(window.localStorage) ??
+    readSessionFromStorage(window.sessionStorage) ??
+    readLegacySession(window.localStorage);
+
+  if (!session) return null;
+
+  if (isJwtExpired(session.accessToken)) {
+    clearAuthStorage(window.localStorage);
+    clearAuthStorage(window.sessionStorage);
+    notifySessionExpired(DEFAULT_EXPIRED_MESSAGE);
+    window.dispatchEvent(new CustomEvent(AUTH_SESSION_CHANGED_EVENT));
+    return null;
+  }
+
+  return session;
 }
 
 export function readStoredAccessToken() {
@@ -181,6 +246,8 @@ export function storeAuthSession(session: AuthSession) {
     targetStorage.setItem(LEGACY_ACCESS_TOKEN_KEY, normalizedSession.accessToken);
     targetStorage.setItem(LEGACY_ROLE_KEY, normalizedSession.user.role);
   }
+  clearSessionExpiredNotice();
+  window.dispatchEvent(new CustomEvent(AUTH_SESSION_CHANGED_EVENT));
 }
 
 export function clearAuthSession() {
@@ -190,4 +257,5 @@ export function clearAuthSession() {
 
   clearAuthStorage(window.localStorage);
   clearAuthStorage(window.sessionStorage);
+  window.dispatchEvent(new CustomEvent(AUTH_SESSION_CHANGED_EVENT));
 }

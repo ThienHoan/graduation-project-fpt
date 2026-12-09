@@ -31,7 +31,7 @@ export const QUICK_RENTAL_TERMS: readonly string[] = [
   "Không tự ý giặt máy, không ủi nhiệt độ cao, không dùng chất tẩy rửa mạnh hoặc phơi trực tiếp dưới nắng gắt.",
   "Tránh để trang phục tiếp xúc nước hoa nồng độ cao, rượu bia, dầu mỡ, son phấn hoặc hoá chất làm ố/biến dạng vải.",
   "Không tự ý cắt sửa form dáng, may vá, bấm kim hoặc đính kèm phụ kiện sắc nhọn lên vải tơ tằm/gấm thêu.",
-  "Kiểm tra đúng mẫu, size, phụ kiện khi bàn giao; với đơn giao tận nơi vui lòng quay video mở hộp và báo lỗi trong 30 phút.",
+  "Kiểm tra đúng mẫu, size, phụ kiện khi bàn giao; với đơn giao tận nơi vui lòng quay video mở hộp và báo lỗi trong 30 phút để được đổi miễn phí ship hoặc hoàn tiền nếu lỗi từ shop.",
   "Trả đồ đúng hạn ngày kết thúc thuê (trước 20:00 tại showroom). Sau 00:00 ngày kế tiếp hệ thống tự chuyển Quá hạn và tính 10.000đ/ngày.",
   "Phí bồi thường hư hỏng/mất đồ tính theo Bảng định mức lỗi hoặc % giá trị sản phẩm. Nếu phạt vượt tiền cọc, khách hàng thanh toán phần chênh lệch.",
 ];
@@ -123,7 +123,9 @@ export const RENTAL_CONTRACT_SECTIONS: readonly PolicyClause[] = [
     summary: "Trách nhiệm đối chiếu hiện trạng trước khi sử dụng để làm căn cứ hoàn cọc.",
     items: [
       "Khi nhận đồ tại showroom (khung giờ hoạt động 08:00 – 20:00), nhân viên Bên A và Bên B cùng kiểm tra đúng mẫu, size, mã tài sản, đủ phụ kiện đi kèm và chụp ảnh lưu biên bản bàn giao.",
-      "Đối với đơn giao tận nơi, Bên B có trách nhiệm quay video quá trình mở hộp (unboxing) kiểm tra số lượng và tình trạng trang phục ngay khi nhận hàng. Mọi lỗi phát sinh từ trước phải được thông báo cho Bên A trong vòng 30 phút kể từ lúc nhận để được ghi nhận miễn trừ trách nhiệm.",
+      "Đối với đơn giao tận nơi, Bên B có trách nhiệm kiểm tra sản phẩm ngay khi nhận và quay video quá trình mở hộp (unboxing). Mọi lỗi phát sinh từ trước phải được thông báo cho Bên A trong vòng 30 phút kể từ lúc nhận để được ghi nhận miễn trừ trách nhiệm.",
+      "Trường hợp lỗi từ cửa hàng (giao sai mẫu, sai size, rách/bẩn, thiếu phụ kiện): Bên A hỗ trợ đổi sang mẫu/size tương đương miễn phí vận chuyển 2 chiều (nếu còn lịch trống) hoặc cho phép từ chối nhận và hủy đơn hoàn 100% tổng số tiền đã thanh toán (bao gồm cả phí vận chuyển).",
+      "Trường hợp Bên B không ưng ý / đổi ý ngay lúc kiểm tra nhận hàng (sản phẩm nguyên vẹn, đúng mô tả, chưa qua sử dụng): Bên B có thể yêu cầu đổi sang mẫu/size khác còn lịch trống (Bên B chịu phí vận chuyển đổi và phần chênh lệch giá/cọc nếu có) hoặc từ chối nhận ngay tại thời điểm bàn giao để được hoàn 100% tiền thuê và tiền cọc (không hoàn phí vận chuyển giao đi). Sau khi đã xác nhận nhận hàng, quá 30 phút kể từ lúc nhận hoặc trang phục đã có dấu hiệu sử dụng, đơn hàng chuyển sang thời hạn thuê bình thường và không áp dụng hoàn hủy.",
       "Biên bản bàn giao đã xác nhận cùng hình ảnh hiện trạng là căn cứ pháp lý để đối chiếu khi thu hồi và kiểm tra trả đồ.",
     ],
   },
@@ -147,7 +149,7 @@ export const RENTAL_CONTRACT_SECTIONS: readonly PolicyClause[] = [
     items: [
       "Bên B được quyền tự hủy đơn trên hệ thống khi đơn đang ở một trong các trạng thái: Nháp, Chờ xác nhận, Đã xác nhận, hoặc Chờ thanh toán (trước khi đơn chuyển sang Đã thanh toán / Đang chuẩn bị).",
       "Nếu trước giờ bàn giao phát sinh sự cố khách quan với tài sản đã đặt (hư hỏng, bảo trì đột xuất, thất lạc), Bên A sẽ chủ động thay thế chiếc khác cùng mẫu/size hoặc đề xuất đổi sang mẫu tương đương / bỏ món bị sự cố.",
-      "Khi đơn được hủy hợp lệ (do khách tự hủy, cửa hàng từ chối, quá hạn giữ chỗ hoặc hủy do sự cố không khắc phục được), nếu Bên B đã thanh toán tiền trước đó, hệ thống ghi nhận hoàn trả 100% tổng số tiền đã thực thu.",
+      "Khi đơn được hủy hợp lệ (do khách tự hủy trước khi chuẩn bị hàng, cửa hàng từ chối, quá hạn giữ chỗ, hủy do sự cố không khắc phục được hoặc từ chối nhận khi giao sai/lỗi từ cửa hàng), nếu Bên B đã thanh toán tiền trước đó, hệ thống ghi nhận hoàn trả 100% tổng số tiền đã thực thu. Riêng trường hợp từ chối nhận đơn giao tận nơi do thay đổi nhu cầu cá nhân khi hàng đúng mô tả và nguyên vẹn, Bên A hoàn trả 100% tiền thuê cùng tiền cọc và không hoàn phí vận chuyển đã phát sinh.",
     ],
   },
   {

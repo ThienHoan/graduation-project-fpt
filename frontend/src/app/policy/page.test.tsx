@@ -56,6 +56,8 @@ describe("RentalPolicyPage", () => {
     expect(screen.getByText("30.000đ")).toBeInTheDocument();
     expect(screen.getByText("Hư hỏng không phục hồi / mất đồ")).toBeInTheDocument();
     expect(screen.getByText("100% giá trị sản phẩm")).toBeInTheDocument();
+    expect(screen.getByText(/Trường hợp lỗi từ cửa hàng/i)).toBeInTheDocument();
+    expect(screen.getByText(/không ưng ý \/ đổi ý ngay lúc kiểm tra nhận hàng/i)).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByText("Khu đô thị FPT City, Đà Nẵng")).toBeInTheDocument();

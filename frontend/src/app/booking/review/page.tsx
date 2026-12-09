@@ -7,6 +7,8 @@ import { BookingFlowShell } from "@/components/heritage/ui";
 import { CustomerNavbar } from "@/components/customer/navbar";
 import { CustomerFooter } from "@/components/customer/footer";
 import { RentalPolicyModal } from "@/components/customer/rental-policy-modal";
+import { AuthRequiredBanner, useStoredAuthState } from "@/components/auth/auth-required-banner";
+import { readStoredSession } from "@/lib/auth";
 import { DEFAULT_STORE_CONTACT, QUICK_RENTAL_TERMS } from "@/lib/rental-policy";
 import {
   checkAvailability,
@@ -110,6 +112,7 @@ function BookingReviewInner() {
   const [policyModalOpen, setPolicyModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { isAuthenticated, expiredNotice } = useStoredAuthState();
   const [deliveryAddress, setDeliveryAddress] = useState<CustomerAddress | null>(null);
   const [addressLoading, setAddressLoading] = useState(false);
   const isDelivery = pickupMethod === "delivery";
@@ -344,6 +347,12 @@ function BookingReviewInner() {
   }, [deliveryAddressId, pickupMethod]);
 
   async function handleConfirm() {
+    if (!readStoredSession()?.accessToken) {
+      setErrorMsg(
+        "Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập. Vui lòng đăng nhập lại trước khi xác nhận đặt lịch (giỏ hàng và lịch thuê vẫn được giữ nguyên).",
+      );
+      return;
+    }
     if (cartItems.length === 0 || !startDate || !endDate || invalidPickupMethod || !pickupMethod) {
       setErrorMsg("Phương thức nhận đồ không hợp lệ. Vui lòng quay lại bước vận chuyển.");
       return;
@@ -458,12 +467,31 @@ function BookingReviewInner() {
     );
   }
 
+  const reviewReturnHref = `/booking/review?${backParams.toString()}`;
+
   return (
     <BookingFlowShell
       currentStep="review"
       title="Kiểm tra đơn hàng"
       description="Rà lại các món, thời gian thuê, phương thức nhận đồ và các khoản thanh toán trước khi xác nhận booking."
     >
+      {!isAuthenticated && (
+        <div className="mb-6">
+          <AuthRequiredBanner
+            expired={Boolean(expiredNotice)}
+            title={
+              expiredNotice
+                ? "Phiên đăng nhập đã hết hạn"
+                : "Vui lòng đăng nhập để xác nhận đặt lịch"
+            }
+            description={
+              expiredNotice ??
+              "Bạn chưa đăng nhập hoặc đã bị tự động đăng xuất. Toàn bộ giỏ hàng, ngày thuê và thông tin vận chuyển vẫn được giữ nguyên — hãy đăng nhập lại để hoàn tất đơn."
+            }
+            nextHref={reviewReturnHref}
+          />
+        </div>
+      )}
       <div className="grid gap-8 xl:grid-cols-12 xl:items-start">
         <div className="space-y-8 xl:col-span-7">
           <section className="rounded-xl border border-sand bg-white p-6 shadow-sm">
@@ -984,6 +1012,18 @@ function BookingReviewInner() {
                 >
                   Đổi ngày thuê / kiểm tra lịch
                 </Link>
+              </div>
+            )}
+
+            {!isAuthenticated && (
+              <div className="mt-4">
+                <AuthRequiredBanner
+                  compact
+                  expired={Boolean(expiredNotice)}
+                  title={expiredNotice ? "Phiên đã hết hạn" : "Cần đăng nhập trước khi đặt"}
+                  description="Đăng nhập để gắn đơn vào tài khoản của bạn và giữ ưu đãi thành viên."
+                  nextHref={reviewReturnHref}
+                />
               </div>
             )}
 

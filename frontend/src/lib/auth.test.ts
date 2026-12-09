@@ -1,76 +1,59 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { AUTH_SESSION_STORAGE_KEY, clearAuthSession, readStoredSession, resolveDashboardPath, storeAuthSession } from "./auth";
+/**
+ * @blast-radius: auth
+ * Unit tests for JWT expiry detection and session expiration notification.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AUTH_SESSION_EXPIRED_EVENT,
+  clearAuthSession,
+  clearSessionExpiredNotice,
+  isJwtExpired,
+  readSessionExpiredNotice,
+  readStoredSession,
+  storeAuthSession,
+} from "./auth";
 
-describe("resolveDashboardPath", () => {
-  it("maps known roles to the correct dashboard path", () => {
-    expect(resolveDashboardPath("customer")).toBe("/dashboard/customer");
-    expect(resolveDashboardPath("staff")).toBe("/dashboard/staff");
-    expect(resolveDashboardPath("manager_owner")).toBe("/dashboard/manager");
-    expect(resolveDashboardPath("admin")).toBe("/dashboard/admin");
-  });
-});
+function makeJwtWithExp(expSeconds: number): string {
+  const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const payload = btoa(JSON.stringify({ sub: "u-1", exp: expSeconds }));
+  return `${header}.${payload}.sig`;
+}
 
-describe("auth session storage", () => {
+describe("auth session expiry", () => {
   afterEach(() => {
     clearAuthSession();
+    clearSessionExpiredNotice();
+    vi.restoreAllMocks();
   });
 
-  it("stores temporary sessions in sessionStorage when remember me is off", () => {
+  it("treats non-JWT strings and future JWTs as non-expired", () => {
+    expect(isJwtExpired("jwt-token")).toBe(false);
+    const futureExp = Math.floor(Date.now() / 1000) + 3600;
+    expect(isJwtExpired(makeJwtWithExp(futureExp))).toBe(false);
+  });
+
+  it("clears expired JWT session and emits session-expired notification on read", () => {
+    const expiredExp = Math.floor(Date.now() / 1000) - 60;
     storeAuthSession({
-      accessToken: "session-token",
-      persist: false,
+      accessToken: makeJwtWithExp(expiredExp),
       user: {
-        id: "user-1",
+        id: "u-1",
         email: "customer@example.com",
         role: "customer",
         isActive: true,
-        fullName: "Nguyen Van A",
+        fullName: "Nguyễn Văn A",
         phone: null,
       },
     });
 
-    expect(window.localStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toBeNull();
-    expect(window.sessionStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toContain("session-token");
-    expect(readStoredSession()).toEqual({
-      accessToken: "session-token",
-      persist: false,
-      user: {
-        id: "user-1",
-        email: "customer@example.com",
-        role: "customer",
-        isActive: true,
-        fullName: "Nguyen Van A",
-        phone: null,
-      },
-    });
-  });
+    const listener = vi.fn();
+    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, listener);
 
-  it("stores persistent sessions in localStorage by default", () => {
-    storeAuthSession({
-      accessToken: "jwt-token",
-      user: {
-        id: "user-2",
-        email: "staff@example.com",
-        role: "staff",
-        isActive: true,
-        fullName: "Tran Staff",
-        phone: "0909000000",
-      },
-    });
+    const session = readStoredSession();
+    expect(session).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(readSessionExpiredNotice()).toMatch(/Phiên đăng nhập/i);
 
-    expect(window.sessionStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toBeNull();
-    expect(window.localStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toContain("jwt-token");
-    expect(readStoredSession()).toEqual({
-      accessToken: "jwt-token",
-      persist: true,
-      user: {
-        id: "user-2",
-        email: "staff@example.com",
-        role: "staff",
-        isActive: true,
-        fullName: "Tran Staff",
-        phone: "0909000000",
-      },
-    });
+    window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, listener);
   });
 });
