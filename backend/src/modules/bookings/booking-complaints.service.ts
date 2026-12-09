@@ -569,6 +569,38 @@ export class BookingComplaintsService {
               note: `Điều chỉnh phạt sau tranh chấp (${dto.faultParty}): ${oldBookingPenalty.toLocaleString("vi-VN")}đ -> ${newBookingPenalty.toLocaleString("vi-VN")}đ`,
             },
           });
+
+          // Đồng bộ bảng `penalties` (FinancialService tính tổng doanh thu phạt từ bảng này)
+          if (penaltyDelta < 0 && tx.penalty?.findMany) {
+            let remainingToReduce = Math.abs(penaltyDelta);
+            const existingPenalties = await tx.penalty.findMany({
+              where: { bookingId: booking.id },
+              orderBy: { createdAt: "desc" },
+            });
+            for (const p of existingPenalties as Array<{ id: string; amount: unknown; reason: string }>) {
+              if (remainingToReduce <= 0) break;
+              const currentAmt = Number(p.amount ?? 0);
+              if (currentAmt <= 0) continue;
+              const deduct = Math.min(currentAmt, remainingToReduce);
+              remainingToReduce -= deduct;
+              await tx.penalty.update({
+                where: { id: p.id },
+                data: {
+                  amount: new Prisma.Decimal(currentAmt - deduct),
+                  reason: `${p.reason} [Điều chỉnh tranh chấp: -${deduct.toLocaleString("vi-VN")}đ]`,
+                },
+              });
+            }
+          } else if (penaltyDelta > 0 && tx.penalty?.create) {
+            await tx.penalty.create({
+              data: {
+                bookingId: booking.id,
+                amount: new Prisma.Decimal(penaltyDelta),
+                reason: `[Điều chỉnh tăng phạt sau tranh chấp] ${dto.resolvedNote.trim()}`,
+                createdBy: actor.id,
+              },
+            });
+          }
         }
 
         // Đồng bộ lại phiếu hoàn cọc đang pending (hoặc tạo phiếu hoàn bù nếu phiếu cũ đã giải ngân)
