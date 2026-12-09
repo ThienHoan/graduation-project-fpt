@@ -26,6 +26,7 @@ function createHarness(overrides?: {
   const createdIncidents: Array<Record<string, unknown>> = [];
   const createdFindings: Array<Record<string, unknown>> = [];
   const createdFinancialTx: Array<Record<string, unknown>> = [];
+  const updatedPenalties: Array<Record<string, unknown>> = [];
 
   let booking: any = overrides?.booking ?? {
     id: BOOKING_ID,
@@ -138,6 +139,14 @@ function createHarness(overrides?: {
       }),
     },
     payment: { findFirst: vi.fn().mockResolvedValue(null) },
+    penalty: {
+      findMany: vi.fn().mockResolvedValue([{ id: "pen-1", amount: new Prisma.Decimal(150000), reason: "Phạt ban đầu" }]),
+      update: vi.fn().mockImplementation(async ({ data }: any) => {
+        updatedPenalties.push(data);
+        return { id: "pen-1", ...data };
+      }),
+      create: vi.fn().mockResolvedValue({ id: "pen-new" }),
+    },
     financialTransaction: {
       create: vi.fn().mockImplementation(async ({ data }: any) => {
         createdFinancialTx.push(data);
@@ -169,6 +178,7 @@ function createHarness(overrides?: {
     createdIncidents,
     createdFindings,
     createdFinancialTx,
+    updatedPenalties,
   };
 }
 
@@ -436,7 +446,7 @@ describe("BookingComplaintsService & Shipping Exclusion Logic", () => {
   });
 
   it("syncs pending Refund.amount and records FinancialTransaction when adjust_penalty waives penalty", async () => {
-    const { service, updatedBookings, updatedRefunds, createdFindings, createdFinancialTx } = createHarness({
+    const { service, updatedBookings, updatedRefunds, createdFindings, createdFinancialTx, updatedPenalties } = createHarness({
       booking: {
         id: BOOKING_ID,
         customerId: CUSTOMER_ID,
@@ -480,6 +490,7 @@ describe("BookingComplaintsService & Shipping Exclusion Logic", () => {
       findingType: "[Quản lý từ chối phạt] Miễn phạt sau tranh chấp (Hoàn 100% cọc)",
     });
     expect(Number(createdFindings[0].penaltyAmount)).toBe(0);
+    expect(Number(updatedPenalties[0].amount)).toBe(0);
   });
 
   it("creates BookingIncident with full snapshot when approve_exchange is resolved", async () => {
