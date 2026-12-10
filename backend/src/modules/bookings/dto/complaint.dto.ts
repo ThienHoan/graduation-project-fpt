@@ -76,6 +76,10 @@ export class ResolveComplaintDto {
   faultParty!: "shop" | "customer" | "carrier";
 
   @IsOptional()
+  @IsUUID("4", { message: "bookingItemId phải là UUID hợp lệ." })
+  bookingItemId?: string;
+
+  @IsOptional()
   @IsNumber()
   @Min(0)
   adjustedPenaltyTotal?: number;

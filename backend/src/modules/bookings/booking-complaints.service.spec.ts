@@ -546,12 +546,209 @@ describe("BookingComplaintsService & Shipping Exclusion Logic", () => {
       reason: "complaint_shop_fault",
       status: "awaiting_customer",
       snapshot: expect.objectContaining({
+        name: "Áo Tấc",
         garmentName: "Áo Tấc",
         sizeLabel: "M",
         freeTwoWayShipping: true,
         complaintId: COMPLAINT_ID,
       }),
     });
+  });
+
+  it("picks specified bookingItemId and computes multi-day lineRental on approve_exchange", async () => {
+    const { service, createdIncidents } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.delivering,
+        pickupMethod: "delivery",
+        rentalStartDate: new Date("2026-12-10T00:00:00.000Z"),
+        rentalEndDate: new Date("2026-12-12T00:00:00.000Z"),
+        items: [
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            garmentId: "garment-1",
+            garment_size_id: "size-1",
+            garmentAssetId: "asset-1",
+            dailyPrice: new Prisma.Decimal(100000),
+            depositAmount: new Prisma.Decimal(300000),
+            garmentAsset: { assetCode: "AO-01" },
+            garment_sizes: { size_label: "S", garments: { name: "Áo 1", images: [] } },
+          },
+          {
+            id: "22222222-2222-4222-8222-222222222222",
+            garmentId: "garment-2",
+            garment_size_id: "size-2",
+            garmentAssetId: "asset-2",
+            dailyPrice: new Prisma.Decimal(200000),
+            depositAmount: new Prisma.Decimal(500000),
+            garmentAsset: { assetCode: "AO-02" },
+            garment_sizes: { size_label: "L", garments: { name: "Áo 2", images: [] } },
+          },
+        ],
+        deliveryRecords: [],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        category: "delivery_mismatch",
+        status: "open",
+        resolutionOption: "exchange",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    await service.resolveComplaint(
+      { id: MANAGER_ID, role: AppRole.manager_owner },
+      COMPLAINT_ID,
+      {
+        action: "approve_exchange",
+        faultParty: "shop",
+        bookingItemId: "22222222-2222-4222-8222-222222222222",
+        resolvedNote: "Đổi bộ thứ 2 bị nhầm size",
+      },
+    );
+
+    expect(createdIncidents[0]).toMatchObject({
+      bookingItemId: "22222222-2222-4222-8222-222222222222",
+      snapshot: expect.objectContaining({
+        name: "Áo 2",
+        garmentName: "Áo 2",
+        lineRental: 600000,
+      }),
+    });
+  });
+
+  it("blocks approve_return_refund while booking is still delivering", async () => {
+    const { service } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.delivering,
+        pickupMethod: "delivery",
+        shippingFee: new Prisma.Decimal(35000),
+        items: [],
+        deliveryRecords: [],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        category: "delivery_damage",
+        status: "open",
+        resolutionOption: "return_refund",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    await expect(
+      service.resolveComplaint(
+        { id: MANAGER_ID, role: AppRole.manager_owner },
+        COMPLAINT_ID,
+        {
+          action: "approve_return_refund",
+          faultParty: "shop",
+          resolvedNote: "Chưa nhận lại hàng đã đòi hoàn",
+        },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("preserves overdue fee when adjust_penalty waives garment inspection penalty", async () => {
+    const { service, tx, updatedBookings, updatedRefunds, updatedPenalties } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.refund_pending,
+        pickupMethod: "delivery",
+        depositTotal: new Prisma.Decimal(500000),
+        penaltyTotal: new Prisma.Decimal(170000),
+        pendingRefund: { id: "ref-pending", amount: new Prisma.Decimal(330000), status: "pending" },
+        items: [],
+        deliveryRecords: [],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        inspectionSessionId: SESSION_ID,
+        category: "penalty_dispute",
+        status: "open",
+        resolutionOption: "penalty_review",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    tx.inspectionFinding.findMany.mockResolvedValue([
+      { id: "f-1", findingType: "Rách gấu", penaltyAmount: new Prisma.Decimal(150000) },
+    ]);
+    tx.penalty.findMany.mockResolvedValue([
+      { id: "pen-overdue", amount: new Prisma.Decimal(20000), reason: "Phí quá hạn trả đồ (10.000đ/ngày)" },
+      { id: "pen-garment", amount: new Prisma.Decimal(150000), reason: "Phạt kiểm tra áo" },
+    ]);
+
+    await service.resolveComplaint(
+      { id: MANAGER_ID, role: AppRole.manager_owner },
+      COMPLAINT_ID,
+      {
+        action: "adjust_penalty",
+        faultParty: "carrier",
+        resolvedNote: "Miễn phạt hư hại áo, vẫn giữ 20k phí quá hạn",
+      },
+    );
+
+    expect(Number(updatedBookings[0].penaltyTotal)).toBe(20000);
+    expect(Number(updatedRefunds[0].amount)).toBe(480000);
+    expect(updatedPenalties).toHaveLength(1);
+    expect(Number(updatedPenalties[0].amount)).toBe(0);
+  });
+
+  it("normalizes faultParty to customer when rejecting complaint", async () => {
+    const { service } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.renting,
+        pickupMethod: "delivery",
+        items: [],
+        deliveryRecords: [],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        category: "not_liked",
+        status: "open",
+        resolutionOption: "return_refund",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    const res = await service.resolveComplaint(
+      { id: MANAGER_ID, role: AppRole.manager_owner },
+      COMPLAINT_ID,
+      {
+        action: "reject",
+        faultParty: "shop",
+        resolvedNote: "Không đủ căn cứ đổi trả",
+      },
+    );
+
+    expect(res.data?.status).toBe("rejected");
+    expect(res.data?.faultParty).toBe("customer");
   });
 
   it("blocks a second penalty_dispute on the same inspectionSessionId even after rejection", async () => {
@@ -594,5 +791,100 @@ describe("BookingComplaintsService & Shipping Exclusion Logic", () => {
         },
       ),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("notifies managers on create and customer on resolve with localized templates", async () => {
+    const notifications = {
+      notifyRoles: vi.fn().mockResolvedValue({ success: true }),
+      notifyUser: vi.fn().mockResolvedValue({ success: true }),
+    };
+    const { tx } = createHarness();
+    const prisma: any = {
+      runSerializable: vi.fn().mockImplementation(async (fn: any) => fn(tx)),
+      userAccount: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+    const realtime: any = {
+      bookingChanged: vi.fn(),
+      bookingChangedForCustomer: vi.fn(),
+      refundChanged: vi.fn(),
+    };
+    const service = new BookingComplaintsService(prisma, realtime, notifications as any);
+
+    await service.createComplaint(
+      { id: CUSTOMER_ID, role: AppRole.customer },
+      BOOKING_ID,
+      {
+        category: "not_liked",
+        resolutionOption: "return_refund",
+        description: "Áo không hợp với buổi chụp ảnh",
+        evidenceImages: [evidenceUrl(CUSTOMER_ID)],
+      },
+    );
+
+    expect(notifications.notifyRoles).toHaveBeenCalledWith(
+      expect.objectContaining({
+        roles: [AppRole.manager_owner, AppRole.admin],
+        templateKey: "booking.complaint.created",
+        linkUrl: "/dashboard/manager#complaints",
+        data: expect.objectContaining({
+          customerName: "Khach A",
+          categoryLabel: "Không ưng ý / đổi ý",
+          ctaLabel: "Mở trang xử lý khiếu nại",
+          html: expect.stringContaining("Mở trang xử lý khiếu nại"),
+        }),
+      }),
+    );
+
+    const { tx: txResolve } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.renting,
+        pickupMethod: "delivery",
+        items: [],
+        deliveryRecords: [],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        category: "not_liked",
+        status: "open",
+        resolutionOption: "return_refund",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    const resolveService = new BookingComplaintsService(
+      { runSerializable: vi.fn().mockImplementation(async (fn: any) => fn(txResolve)) } as any,
+      realtime,
+      notifications as any,
+    );
+
+    await resolveService.resolveComplaint(
+      { id: MANAGER_ID, role: AppRole.manager_owner },
+      COMPLAINT_ID,
+      {
+        action: "mark_awaiting_return",
+        faultParty: "customer",
+        resolvedNote: "Đồng ý cho khách gửi trả hàng",
+      },
+    );
+
+    expect(notifications.notifyUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: CUSTOMER_ID,
+        templateKey: "booking.complaint.resolved",
+        linkUrl: "/dashboard/customer",
+        data: expect.objectContaining({
+          statusLabel: "Chờ gửi trả hàng",
+          resolvedNote: "Đồng ý cho khách gửi trả hàng",
+          ctaLabel: "Chụp ảnh & gửi trả hàng",
+          html: expect.stringContaining("Hướng dẫn gửi trả hàng (Lớp 2)"),
+        }),
+      }),
+    );
   });
 });

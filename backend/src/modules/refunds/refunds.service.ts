@@ -38,7 +38,7 @@ export class RefundsService {
     // Đơn đã huỷ/từ chối: số hoàn là toàn bộ tiền đã thực thu trừ phiếu hoàn đã
     // tạo — KHÔNG dùng cọc − phạt (sẽ thiếu tiền thuê + credit đã void khi huỷ).
     if (booking.status === BookingStatus.cancelled || booking.status === BookingStatus.rejected) {
-      const [paidPayments, coveringRefunds] = await Promise.all([
+      const [paidPayments, coveringRefunds, excludedShippingTx] = await Promise.all([
         this.prisma.payment.findMany({ where: { bookingId, status: PaymentStatus.paid }, select: { amount: true } }),
         this.prisma.refund.findMany({
           where: {
@@ -47,14 +47,25 @@ export class RefundsService {
           },
           select: { amount: true },
         }),
+        typeof (this.prisma as any).financialTransaction?.findFirst === "function"
+          ? this.prisma.financialTransaction.findFirst({
+              where: {
+                bookingId,
+                transactionType: "refund_cancellation_intent",
+                note: "booking_cancellation_exclude_shipping",
+              },
+              select: { id: true },
+            })
+          : Promise.resolve(null),
       ]);
       const paidTotal = paidPayments.reduce((sum, row) => sum + Number(row.amount), 0);
+      const excludedShipping = excludedShippingTx ? Math.max(0, Number(booking.shippingFee ?? 0)) : 0;
       const refundedTotal = coveringRefunds.reduce((sum, row) => sum + Number(row.amount), 0);
       return ok({
         bookingId,
         depositTotal,
         penaltyTotal,
-        refundAmount: Math.max(0, paidTotal - refundedTotal),
+        refundAmount: Math.max(0, paidTotal - excludedShipping - refundedTotal),
       });
     }
 

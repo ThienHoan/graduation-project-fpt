@@ -3067,6 +3067,32 @@ export class BookingChangeRequestsService {
       data: { status: "needs_manager", note: "Khách từ chối phương án đổi mẫu." },
     });
     if (updated.count !== 1) throw new ConflictException("Sự cố vừa được xử lý bởi thao tác khác.");
+
+    if (typeof this.prisma.bookingIncident.findUnique === "function") {
+      const incident = await this.prisma.bookingIncident.findUnique({
+        where: { id: incidentId },
+        select: { reason: true, snapshot: true },
+      });
+      const snapshot = (incident?.snapshot ?? {}) as Record<string, unknown>;
+      const complaintId = typeof snapshot.complaintId === "string" ? snapshot.complaintId : null;
+      if (
+        complaintId &&
+        incident?.reason &&
+        COMPLAINT_EXCHANGE_REASONS.includes(incident.reason as (typeof COMPLAINT_EXCHANGE_REASONS)[number]) &&
+        typeof this.prisma.bookingComplaint?.updateMany === "function"
+      ) {
+        await this.prisma.bookingComplaint.updateMany({
+          where: { id: complaintId, bookingId, status: "resolved" },
+          data: {
+            status: "open",
+            resolvedAt: null,
+            resolvedNote: "Khách đã từ chối đề xuất đổi mẫu, cần Quản lý xem xét lại phương án.",
+            updatedAt: new Date(),
+          },
+        });
+      }
+    }
+
     return ok({ id: incidentId, status: "needs_manager" });
   }
 
