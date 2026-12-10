@@ -1690,25 +1690,34 @@ export class BookingsService {
           where: { status: "accrued", direction: "credit" },
           select: { amount: true },
         },
+        financialTransactions: {
+          where: { transactionType: "refund_cancellation_intent", note: "booking_cancellation_exclude_shipping" },
+          select: { id: true },
+        },
       },
     });
-    return ok(bookings.map((b) => ({
-      ...this.serializeStaffBooking(b),
-      allAssignedAssetsInspected: this.hasCompletedInspectionForEveryAssignedAsset(b),
-      accruedCreditTotal: b.adjustments.reduce((sum, row) => sum + Number(row.amount), 0),
-      /**
-       * Đơn đã bị huỷ/từ chối và đang có phiếu hoàn: số hoàn là TOÀN BỘ tiền đã
-       * thực thu trừ các phiếu hoàn đã tạo (cùng công thức `ensureCancellationRefunds`
-       * và màn duyệt hoàn). Đơn hoàn cọc thường vẫn dùng cọc + credit − phạt.
-       */
-      cancellationRefund: b.status === BookingStatus.cancelled || b.status === BookingStatus.rejected
-        ? {
-          paidTotal: b.payments.reduce((sum, row) => sum + Number(row.amount), 0),
-          coveringRefundsTotal: b.refunds
-            .filter((r) => COVERING_REFUND_STATUSES.includes(r.status))
-            .reduce((sum, row) => sum + Number(row.amount), 0),
-        }
-        : null,
+    return ok(bookings.map((b) => {
+      const excludedShipping =
+        Array.isArray((b as any).financialTransactions) && (b as any).financialTransactions.length > 0
+          ? Math.max(0, Number(b.shippingFee ?? 0))
+          : 0;
+      return {
+        ...this.serializeStaffBooking(b),
+        allAssignedAssetsInspected: this.hasCompletedInspectionForEveryAssignedAsset(b),
+        accruedCreditTotal: b.adjustments.reduce((sum, row) => sum + Number(row.amount), 0),
+        /**
+         * Đơn đã bị huỷ/từ chối và đang có phiếu hoàn: số hoàn là TOÀN BỘ tiền đã
+         * thực thu (trừ phí ship nếu hoàn do lỗi khách) trừ các phiếu hoàn đã tạo.
+         * Đơn hoàn cọc thường vẫn dùng cọc + credit − phạt.
+         */
+        cancellationRefund: b.status === BookingStatus.cancelled || b.status === BookingStatus.rejected
+          ? {
+            paidTotal: Math.max(0, b.payments.reduce((sum, row) => sum + Number(row.amount), 0) - excludedShipping),
+            coveringRefundsTotal: b.refunds
+              .filter((r) => COVERING_REFUND_STATUSES.includes(r.status))
+              .reduce((sum, row) => sum + Number(row.amount), 0),
+          }
+          : null,
       refunds: b.refunds.map((r) => ({
         id: r.id, amount: Number(r.amount), status: r.status,
         refundMethod: r.refund_method,
@@ -1718,7 +1727,8 @@ export class BookingsService {
         bankDetailsComplete: Boolean(r.bank_name?.trim() && r.bank_account_number?.trim() && r.bank_account_holder?.trim()),
         createdAt: r.createdAt.toISOString(), updatedAt: r.updated_at.toISOString(),
       })),
-    })));
+      };
+    }));
   }
 
   async markDelivered(id: string, dto: MarkDeliveryDto, actorId: string) {

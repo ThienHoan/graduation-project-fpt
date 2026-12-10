@@ -727,4 +727,113 @@ describe("NotificationsService", () => {
     expect(firstSendMail).toHaveBeenCalledTimes(1);
     expect(fallbackSendMail).toHaveBeenCalledTimes(1);
   });
+
+  it("gửi email booking.complaint.created với tiêu đề, nội dung tiếng Việt và ctaLabel riêng", async () => {
+    const sendMailMock = vi.fn().mockResolvedValue(undefined);
+    const nodemailer = await import("nodemailer");
+    vi.mocked(nodemailer.createTransport).mockReturnValueOnce({ sendMail: sendMailMock } as any);
+
+    const prisma = {
+      systemSetting: { findUnique: vi.fn().mockResolvedValue(null) },
+      auditLog: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      notification: { create: vi.fn().mockResolvedValue({ id: "notif-1", title: "", body: "", createdAt: new Date() }) },
+      userAccount: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "manager-1",
+          email: "manager@example.com",
+          profile: { fullName: "Quản lý" },
+        }),
+      },
+    };
+    const configService = {
+      get: vi.fn((key: string) => {
+        if (key === "SMTP_EMAIL") return "mailer@example.com";
+        if (key === "SMTP_PASSWORD") return "mailer-password";
+        if (key === "FRONTEND_URL") return "https://cophuc.vn";
+        return undefined;
+      }),
+    };
+
+    const service = new NotificationsService(prisma as never, configService as never, realtimeMock);
+    await service.notifyUser({
+      userId: "manager-1",
+      templateKey: "booking.complaint.created",
+      linkUrl: "/dashboard/manager#complaints",
+      data: {
+        bookingCode: "ABCD1234",
+        customerName: "Nguyễn Văn A",
+        categoryLabel: "Giao sai mẫu / size / thiếu phụ kiện",
+        resolutionLabel: "Đổi sang mẫu / size khác",
+        description: "Áo bị <script>alert(1)</script> chật vai",
+        ctaLabel: "Mở trang xử lý khiếu nại",
+      },
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(sendMailMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "manager@example.com",
+        subject: "[Khiếu nại mới] Đơn ABCD1234 — Giao sai mẫu / size / thiếu phụ kiện",
+      }),
+    );
+    const html = sendMailMock.mock.calls[0][0].html as string;
+    expect(html).toContain("Có khiếu nại mới cho đơn ABCD1234");
+    expect(html).toContain("Nguyễn Văn A");
+    expect(html).toContain("Mở trang xử lý khiếu nại");
+    expect(html).toContain("https://cophuc.vn/dashboard/manager#complaints");
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("booking.complaint.created");
+  });
+
+  it("gửi email booking.complaint.resolved cho khách với brand HTML khi truyền data.html", async () => {
+    const sendMailMock = vi.fn().mockResolvedValue(undefined);
+    const nodemailer = await import("nodemailer");
+    vi.mocked(nodemailer.createTransport).mockReturnValueOnce({ sendMail: sendMailMock } as any);
+
+    const prisma = {
+      systemSetting: { findUnique: vi.fn().mockResolvedValue(null) },
+      auditLog: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+      notification: { create: vi.fn().mockResolvedValue({ id: "notif-2", title: "", body: "", createdAt: new Date() }) },
+      userAccount: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "cust-1",
+          email: "customer@example.com",
+          profile: { fullName: "Trần Thị B" },
+        }),
+      },
+    };
+    const configService = {
+      get: vi.fn((key: string) => {
+        if (key === "SMTP_EMAIL") return "mailer@example.com";
+        if (key === "SMTP_PASSWORD") return "mailer-password";
+        return undefined;
+      }),
+    };
+
+    const service = new NotificationsService(prisma as never, configService as never, realtimeMock);
+    await service.notifyUser({
+      userId: "cust-1",
+      templateKey: "booking.complaint.resolved",
+      linkUrl: "/dashboard/customer",
+      data: {
+        bookingCode: "ABCD1234",
+        categoryLabel: "Không ưng ý / đổi ý",
+        statusLabel: "Chờ gửi trả hàng",
+        actionLabel: "Chấp thuận trả hàng",
+        resolvedNote: "Vui lòng gửi trả trong 24h",
+        html: "<div>Brand Complaint Resolved HTML</div>",
+      },
+    });
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(sendMailMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "customer@example.com",
+        subject: "Cập nhật khiếu nại đơn ABCD1234 — Chờ gửi trả hàng",
+        html: "<div>Brand Complaint Resolved HTML</div>",
+      }),
+    );
+  });
 });

@@ -219,6 +219,20 @@ const DEFAULT_TEMPLATES: NotificationTemplateMap = {
     channels: ["inApp"],
     enabled: true,
   },
+  "booking.complaint.created": {
+    subject: "[Khiếu nại mới] Đơn {{bookingCode}} — {{categoryLabel}}",
+    title: "Có khiếu nại mới cho đơn {{bookingCode}}",
+    body: "Khách hàng {{customerName}} vừa gửi khiếu nại cho đơn {{bookingCode}}.\nLoại vấn đề: {{categoryLabel}}\nPhương án đề xuất: {{resolutionLabel}}\nNội dung: {{description}}",
+    channels: ["inApp", "email"],
+    enabled: true,
+  },
+  "booking.complaint.resolved": {
+    subject: "Cập nhật khiếu nại đơn {{bookingCode}} — {{statusLabel}}",
+    title: "Kết quả xử lý khiếu nại · Đơn {{bookingCode}}",
+    body: "Khiếu nại ({{categoryLabel}}) của bạn cho đơn {{bookingCode}} đã được cập nhật trạng thái: {{statusLabel}}.\nHướng xử lý: {{actionLabel}}\nGhi chú từ cửa hàng: {{resolvedNote}}",
+    channels: ["inApp", "email"],
+    enabled: true,
+  },
   "booking.incident_action_required": {
     subject: "Trang phục trong đơn thuê của bạn cần thay",
     title: "Cần xử lý trang phục trong đơn",
@@ -718,8 +732,9 @@ export class NotificationsService {
         ? data.html
         : this.wrapEmailHtml(
             title,
-            this.render(template.body, data).replace(/\n/g, "<br />"),
+            this.escapeHtml(this.render(template.body, data)).replace(/\n/g, "<br />"),
             typeof data.linkUrl === "string" ? data.linkUrl : null,
+            typeof data.ctaLabel === "string" ? data.ctaLabel : null,
           );
     const replyTo = settings.smtp.replyTo || undefined;
 
@@ -799,8 +814,9 @@ export class NotificationsService {
         ? data.html
         : this.wrapEmailHtml(
             title,
-            this.render(template.body, data).replace(/\n/g, "<br />"),
+            this.escapeHtml(this.render(template.body, data)).replace(/\n/g, "<br />"),
             typeof data.linkUrl === "string" ? data.linkUrl : null,
+            typeof data.ctaLabel === "string" ? data.ctaLabel : null,
           );
     const replyTo = settings.smtp.replyTo ? { email: settings.smtp.replyTo } : undefined;
 
@@ -918,8 +934,9 @@ export class NotificationsService {
           ? data.html
           : this.wrapEmailHtml(
               this.render(template.title, data),
-              this.render(template.body, data).replace(/\n/g, "<br />"),
+              this.escapeHtml(this.render(template.body, data)).replace(/\n/g, "<br />"),
               typeof data.linkUrl === "string" ? data.linkUrl : null,
+              typeof data.ctaLabel === "string" ? data.ctaLabel : null,
             ),
       replyTo: settings.smtp.replyTo ?? undefined,
     };
@@ -1280,12 +1297,16 @@ export class NotificationsService {
     return (this.configService.get<string>("FRONTEND_URL") ?? "http://localhost:3000").split(",")[0]!.trim().replace(/\/+$/, "");
   }
 
-  private wrapEmailHtml(title: string, body: string, linkUrl?: string | null) {
+  private wrapEmailHtml(title: string, body: string, linkUrl?: string | null, ctaLabel?: string | null) {
     const safeLink = this.safeLinkUrl(linkUrl);
     const href = safeLink ? this.escapeHtml(`${this.appBaseUrl()}${safeLink}`) : "";
+    const safeCtaText = this.escapeHtml(
+      ctaLabel && ctaLabel.trim().length > 0 ? ctaLabel.trim() : "Xem chi tiết đơn thuê",
+    );
+    const safeTitle = this.escapeHtml(title);
     const cta = safeLink
       ? `<tr><td style="background: #ffffff; padding: 0 40px 8px; text-align: center;">
-              <a href="${href}" style="display:inline-block; background:#8B0000; color:#ffffff; text-decoration:none; font-size:15px; font-weight:700; padding:14px 28px; border-radius:12px;">Xem chi tiết đơn thuê</a>
+              <a href="${href}" style="display:inline-block; background:#8B0000; color:#ffffff; text-decoration:none; font-size:15px; font-weight:700; padding:14px 28px; border-radius:12px;">${safeCtaText}</a>
             </td></tr>`
       : "";
     return `
@@ -1294,7 +1315,7 @@ export class NotificationsService {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title} — Cổ Phục ERP</title>
+  <title>${safeTitle} — Cổ Phục ERP</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f5f0eb; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; -webkit-font-smoothing: antialiased;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f5f0eb; padding: 32px 16px;">
@@ -1330,7 +1351,7 @@ export class NotificationsService {
           <!-- MAIN CONTENT -->
           <tr>
             <td style="background: #ffffff; padding: 32px 40px 24px;">
-              <h1 style="font-size: 22px; font-weight: 700; color: #1a1a2e; margin: 0 0 8px; line-height: 1.3;">${title}</h1>
+              <h1 style="font-size: 22px; font-weight: 700; color: #1a1a2e; margin: 0 0 8px; line-height: 1.3;">${safeTitle}</h1>
               <div style="width: 40px; height: 3px; background: #D4A017; border-radius: 2px; margin-bottom: 20px;"></div>
               <div style="font-size: 15px; line-height: 1.8; color: #4a4a5a;">${body}</div>
             </td>

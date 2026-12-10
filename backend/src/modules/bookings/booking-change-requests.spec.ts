@@ -1327,6 +1327,25 @@ describe("BookingChangeRequestsService.declineIncident — §7.4", () => {
     prisma.bookingIncident.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.declineIncident(customer, BOOKING_ID, INCIDENT_ID)).rejects.toBeInstanceOf(ConflictException);
   });
+
+  it("từ chối sự cố đổi mẫu từ khiếu nại → mở lại BookingComplaint về open", async () => {
+    const { service, prisma } = createHarness();
+    (prisma.bookingIncident as any).findUnique = vi.fn().mockResolvedValue({
+      reason: "complaint_shop_fault",
+      snapshot: { complaintId: "complaint-1" },
+    });
+    const complaintUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    (prisma as any).bookingComplaint = { updateMany: complaintUpdateMany };
+
+    const result = await service.declineIncident(customer, BOOKING_ID, INCIDENT_ID);
+    expect(result.data).toEqual({ id: INCIDENT_ID, status: "needs_manager" });
+    expect(complaintUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "complaint-1", bookingId: BOOKING_ID, status: "resolved" },
+        data: expect.objectContaining({ status: "open", resolvedAt: null }),
+      }),
+    );
+  });
 });
 
 describe("BookingChangeRequestsService — thay phụ kiện cùng accessory_id (mục 4.4 / 1.5)", () => {

@@ -21,17 +21,32 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import { VouchersService } from "../vouchers/vouchers.service";
 import {
+  DELIVERY_COMPLAINT_CATEGORIES,
+  DELIVERY_COMPLAINT_WINDOW_MS,
+  MANAGER_ROLES,
+  OPEN_COMPLAINT_STATUSES,
+  PENALTY_DISPUTE_WINDOW_MS,
+  complaintActionLabel,
+  complaintCategoryLabel,
+  complaintResolutionLabel,
+  complaintStatusLabel,
+} from "./booking-complaints.constants";
+import {
+  buildComplaintCreatedEmail,
+  buildComplaintResolvedEmail,
+} from "./complaint-email.builder";
+import {
   closeOpenIncidentsTx,
   releaseBookingAssets,
   voidPendingCredits,
 } from "./booking-reservations";
 import type { CreateComplaintDto, ResolveComplaintDto } from "./dto/complaint.dto";
 
-export const DELIVERY_COMPLAINT_WINDOW_MS = 30 * 60 * 1000;
-export const PENALTY_DISPUTE_WINDOW_MS = 24 * 60 * 60 * 1000;
-export const OPEN_COMPLAINT_STATUSES = ["open", "awaiting_return", "under_review"] as const;
-const DELIVERY_COMPLAINT_CATEGORIES = new Set(["delivery_mismatch", "delivery_damage", "not_liked"]);
-const OPERATIONAL_ROLES: AppRole[] = [AppRole.staff, AppRole.manager_owner, AppRole.admin];
+export {
+  DELIVERY_COMPLAINT_WINDOW_MS,
+  PENALTY_DISPUTE_WINDOW_MS,
+  OPEN_COMPLAINT_STATUSES,
+};
 
 @Injectable()
 export class BookingComplaintsService {
@@ -233,7 +248,16 @@ export class BookingComplaintsService {
       return complaint;
     });
 
-    await this.notifyStaffComplaintCreated(bookingId, created.id, dto.category);
+    await this.notifyStaffComplaintCreated({
+      bookingId,
+      complaintId: created.id,
+      category: dto.category,
+      resolutionOption: created.resolutionOption,
+      customerName: created.customer?.profile?.fullName ?? created.customer?.email ?? "Khách hàng",
+      customerPhone: created.customer?.profile?.phone ?? null,
+      description: dto.description,
+      evidenceCount: evidenceImages.length,
+    });
     this.realtime.bookingChanged({ id: bookingId, bookingId });
     this.realtime.bookingChangedForCustomer(user.id, { id: bookingId, bookingId });
 
@@ -268,11 +292,24 @@ export class BookingComplaintsService {
     }
     if (query?.q?.trim()) {
       const search = query.q.trim();
-      where.OR = [
+      const cleanCode = search.replace(/^#/, "").trim();
+      const orConditions: Prisma.BookingComplaintWhereInput[] = [
         { description: { contains: search, mode: "insensitive" } },
         { customer: { email: { contains: search, mode: "insensitive" } } },
         { customer: { profile: { fullName: { contains: search, mode: "insensitive" } } } },
       ];
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanCode)) {
+        orConditions.push({ bookingId: { equals: cleanCode.toLowerCase() } });
+      } else if (/^[0-9a-f]{4,8}$/i.test(cleanCode) && typeof (this.prisma as any).$queryRaw === "function") {
+        const prefixPattern = `${cleanCode.toLowerCase()}%`;
+        const matchedBookings = await this.prisma.$queryRaw<Array<{ id: string }>>(
+          Prisma.sql`SELECT id::text AS id FROM bookings WHERE id::text ILIKE ${prefixPattern} LIMIT 50`,
+        );
+        if (matchedBookings.length > 0) {
+          orConditions.push({ bookingId: { in: matchedBookings.map((b) => b.id) } });
+        }
+      }
+      where.OR = orConditions;
     }
 
     const rows = await this.prisma.bookingComplaint.findMany({
@@ -347,7 +384,7 @@ export class BookingComplaintsService {
     }
 
     const now = new Date();
-    const resolved = await this.prisma.runSerializable(async (tx) => {
+    const { updated: resolved, adjustedPenaltyApplied } = await this.prisma.runSerializable(async (tx) => {
       const complaint = await tx.bookingComplaint.findUnique({
         where: { id: complaintId },
         include: {
@@ -374,6 +411,8 @@ export class BookingComplaintsService {
       const booking = complaint.booking;
       let nextComplaintStatus = "resolved";
       let nextResolutionOption = complaint.resolutionOption;
+      let nextFaultParty: "shop" | "customer" | "carrier" = dto.faultParty;
+      let adjustedPenaltyApplied: number | null = null;
 
       if (dto.action === "mark_awaiting_return") {
         nextComplaintStatus = "awaiting_return";
@@ -381,283 +420,28 @@ export class BookingComplaintsService {
       } else if (dto.action === "approve_exchange") {
         nextResolutionOption = "exchange";
         nextComplaintStatus = "resolved";
-
-        // Tái sử dụng luồng BookingIncident -> BookingChangeRequest để giữ chỗ & tính chênh lệch
-        const firstItem = booking.items[0];
-        if (firstItem) {
-          const dedupeKey = `complaint:${complaint.id}`;
-          const existingIncident = await tx.bookingIncident.findFirst({
-            where: { bookingId: booking.id, dedupeKey },
-            select: { id: true },
-          });
-          const dueAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-          if (existingIncident) {
-            await tx.bookingIncident.update({
-              where: { id: existingIncident.id },
-              data: { status: "awaiting_customer", note: dto.resolvedNote.trim(), dueAt },
-            });
-          } else {
-            await tx.bookingIncident.create({
-              data: {
-                bookingId: booking.id,
-                itemKind: "garment",
-                bookingItemId: firstItem.id,
-                dedupeKey,
-                reason: dto.faultParty === "shop" ? "complaint_shop_fault" : "complaint_exchange",
-                assetId: firstItem.garmentAssetId,
-                assetCode: firstItem.garmentAsset?.assetCode ?? null,
-                snapshot: {
-                  garmentId: firstItem.garmentId,
-                  garmentSizeId: firstItem.garment_size_id,
-                  garmentName: firstItem.garment_sizes?.garments?.name ?? "Trang phục",
-                  sizeLabel: firstItem.garment_sizes?.size_label ?? null,
-                  imageUrl: firstItem.garment_sizes?.garments?.images?.[0]?.imageUrl ?? null,
-                  lineRental: Number(firstItem.dailyPrice ?? 0),
-                  depositAmount: Number(firstItem.depositAmount ?? 0),
-                  complaintId: complaint.id,
-                  faultParty: dto.faultParty,
-                  freeTwoWayShipping: dto.faultParty === "shop",
-                  note: dto.resolvedNote.trim(),
-                },
-                status: "awaiting_customer",
-                dueAt,
-                note: dto.resolvedNote.trim(),
-              },
-            });
-          }
-        }
+        await this.applyExchangeResolutionTx(tx, { complaint, booking, dto, now });
       } else if (dto.action === "approve_return_refund") {
         nextResolutionOption = "return_refund";
         nextComplaintStatus = "resolved";
-
-        // Chốt chặn tài chính: nếu đồ đang ở tay khách (renting/overdue), BẮT BUỘC phải nhận lại hàng (returned) trước khi tạo Refund
-        if (booking.status === BookingStatus.renting || booking.status === BookingStatus.overdue) {
-          throw new BadRequestException(
-            "Hàng đang ở chỗ khách. Vui lòng chuyển khiếu nại sang 'Chờ gửi trả' và xác nhận đã nhận lại hàng trước khi hoàn tiền.",
-          );
-        }
-
-        if (booking.status !== BookingStatus.cancelled) {
-          // Nếu hàng vừa hoàn về (`returned`) hoặc là khiếu nại hư hỏng (`delivery_damage`),
-          // giữ tài sản ở `inspection_pending` để nhân viên kiểm tra hiện trạng trước khi cho thuê lại.
-          if (booking.status === BookingStatus.returned) {
-            const assetIds = booking.items
-              .map((item: any) => item.garmentAssetId)
-              .filter((assetId: unknown): assetId is string => typeof assetId === "string" && assetId.length > 0);
-            if (assetIds.length > 0) {
-              await tx.garmentAsset.updateMany({
-                where: { id: { in: assetIds }, status: { in: ["reserved", "rented"] } },
-                data: { status: "inspection_pending" },
-              });
-            }
-          } else {
-            await releaseBookingAssets(tx, booking.id);
-          }
-          await voidPendingCredits(tx, booking.id);
-          const excludeShippingFee =
-            booking.pickupMethod === "delivery" && dto.faultParty === "customer";
-          await ensureCancellationRefunds(tx, booking.id, actor.id, dto.resolvedNote.trim(), {
-            excludeShippingFee,
-          });
-          await tx.booking.update({
-            where: { id: booking.id },
-            data: { status: BookingStatus.cancelled },
-          });
-          await tx.bookingStatusHistory.create({
-            data: {
-              bookingId: booking.id,
-              fromStatus: booking.status,
-              toStatus: BookingStatus.cancelled,
-              changedBy: actor.id,
-              note: `Hủy & hoàn tiền theo khiếu nại (${dto.faultParty}): ${dto.resolvedNote.trim()}`,
-            },
-          });
-          await closeOpenIncidentsTx(tx, {
-            bookingId: booking.id,
-            reason: dto.resolvedNote.trim(),
-            actorId: actor.id,
-          });
-          await this.vouchers?.releaseForBooking(tx, booking.id);
-        }
+        await this.applyReturnRefundResolutionTx(tx, { complaint, booking, actorId: actor.id, dto });
       } else if (dto.action === "resolve_note_only") {
         nextComplaintStatus = "resolved";
       } else if (dto.action === "adjust_penalty") {
-        if (!complaint.inspectionSessionId) {
-          throw new BadRequestException("Khiếu nại này không gắn với biên bản kiểm tra nào.");
-        }
         nextResolutionOption = "penalty_review";
         nextComplaintStatus = "resolved";
-        const oldBookingPenalty = Number(booking.penaltyTotal ?? 0);
-        const sessionFindings = await tx.inspectionFinding?.findMany?.({
-          where: { inspectionSessionId: complaint.inspectionSessionId },
-          select: { id: true, findingType: true, penaltyAmount: true },
-        }) ?? [];
-        const hasManagerRejected = sessionFindings.some((f: any) =>
-          String(f.findingType ?? "").startsWith("[Quản lý từ chối phạt]"),
-        );
-        const managerApprovedFindings = sessionFindings.filter((f: any) =>
-          String(f.findingType ?? "").startsWith("[Quản lý"),
-        );
-        const officialFindings = managerApprovedFindings.length > 0 ? managerApprovedFindings : sessionFindings;
-        const findingsPenaltySum = hasManagerRejected
-          ? 0
-          : officialFindings.reduce((sum: number, f: any) => sum + Number(f.penaltyAmount ?? 0), 0);
-        const sessionCount = await tx.inspectionSession?.count?.({
-          where: { bookingId: booking.id },
-        }) ?? 1;
-        const oldSessionPenalty = sessionCount <= 1
-          ? oldBookingPenalty
-          : findingsPenaltySum > 0
-            ? Math.min(oldBookingPenalty, findingsPenaltySum)
-            : 0;
-        const newSessionPenalty =
-          dto.faultParty === "carrier" || dto.faultParty === "shop"
-            ? 0
-            : Math.max(0, dto.adjustedPenaltyTotal ?? oldSessionPenalty);
-        const penaltyDelta = newSessionPenalty - oldSessionPenalty;
-        const newBookingPenalty = Math.max(0, oldBookingPenalty + penaltyDelta);
-
-        await tx.inspectionSession.update({
-          where: { id: complaint.inspectionSessionId },
-          data: {
-            status: InspectionStatus.completed,
-            note: dto.resolvedNote.trim(),
-          },
+        adjustedPenaltyApplied = await this.applyPenaltyAdjustmentTx(tx, {
+          complaint,
+          booking,
+          actorId: actor.id,
+          dto,
+          now,
         });
-        await tx.booking.update({
-          where: { id: booking.id },
-          data: { penaltyTotal: new Prisma.Decimal(newBookingPenalty) },
-        });
-
-        // Lưu lịch sử các dòng cũ & ghi dòng kết luận chính thức mới vào inspection_findings
-        // để Biên bản thẩm định ở cả 3 role (Customer/Staff/Manager) hiển thị đúng "Quản lý từ chối phạt" / mức mới.
-        for (const f of sessionFindings as Array<{ id?: string; findingType?: string }>) {
-          if (!f.id) continue;
-          const ft = String(f.findingType ?? "");
-          if (ft.startsWith("[Quản lý")) {
-            const cleaned = ft.replace(/^\[Quản lý[^\]]*\]\s*/i, "").trim();
-            await tx.inspectionFinding?.update?.({
-              where: { id: f.id },
-              data: { findingType: `[Duyệt trước tranh chấp] ${cleaned}` },
-            });
-          } else if (!ft.startsWith("[Staff") && !ft.startsWith("[Duyệt trước tranh chấp]")) {
-            await tx.inspectionFinding?.update?.({
-              where: { id: f.id },
-              data: { findingType: `[Staff thẩm định] ${ft}` },
-            });
-          }
-        }
-        await tx.inspectionFinding?.create?.({
-          data: {
-            inspectionSessionId: complaint.inspectionSessionId,
-            findingType:
-              newSessionPenalty === 0
-                ? "[Quản lý từ chối phạt] Miễn phạt sau tranh chấp (Hoàn 100% cọc)"
-                : "[Quản lý phê duyệt] Điều chỉnh mức phạt sau tranh chấp",
-            severity: "low",
-            description: dto.resolvedNote.trim(),
-            penaltyAmount: new Prisma.Decimal(newSessionPenalty),
-          },
-        });
-
-        if (penaltyDelta !== 0) {
-          await tx.financialTransaction.create({
-            data: {
-              bookingId: booking.id,
-              transactionType: "penalty_adjustment",
-              amount: new Prisma.Decimal(penaltyDelta),
-              note: `Điều chỉnh phạt sau tranh chấp (${dto.faultParty}): ${oldBookingPenalty.toLocaleString("vi-VN")}đ -> ${newBookingPenalty.toLocaleString("vi-VN")}đ`,
-            },
-          });
-
-          // Đồng bộ bảng `penalties` (FinancialService tính tổng doanh thu phạt từ bảng này)
-          if (penaltyDelta < 0 && tx.penalty?.findMany) {
-            let remainingToReduce = Math.abs(penaltyDelta);
-            const existingPenalties = await tx.penalty.findMany({
-              where: { bookingId: booking.id },
-              orderBy: { createdAt: "desc" },
-            });
-            for (const p of existingPenalties as Array<{ id: string; amount: unknown; reason: string }>) {
-              if (remainingToReduce <= 0) break;
-              const currentAmt = Number(p.amount ?? 0);
-              if (currentAmt <= 0) continue;
-              const deduct = Math.min(currentAmt, remainingToReduce);
-              remainingToReduce -= deduct;
-              await tx.penalty.update({
-                where: { id: p.id },
-                data: {
-                  amount: new Prisma.Decimal(currentAmt - deduct),
-                  reason: `${p.reason} [Điều chỉnh tranh chấp: -${deduct.toLocaleString("vi-VN")}đ]`,
-                },
-              });
-            }
-          } else if (penaltyDelta > 0 && tx.penalty?.create) {
-            await tx.penalty.create({
-              data: {
-                bookingId: booking.id,
-                amount: new Prisma.Decimal(penaltyDelta),
-                reason: `[Điều chỉnh tăng phạt sau tranh chấp] ${dto.resolvedNote.trim()}`,
-                createdBy: actor.id,
-              },
-            });
-          }
-        }
-
-        // Đồng bộ lại phiếu hoàn cọc đang pending (hoặc tạo phiếu hoàn bù nếu phiếu cũ đã giải ngân)
-        const pendingRefund = await tx.refund.findFirst({
-          where: { bookingId: booking.id, status: "pending" },
-          orderBy: { createdAt: "desc" },
-        });
-        const credits = Number(await sumAccruedCredits(tx, booking.id));
-        const recalculatedRefund = Math.max(
-          0,
-          Number(booking.depositTotal ?? 0) + credits - newBookingPenalty,
-        );
-
-        if (pendingRefund) {
-          await tx.refund.update({
-            where: { id: pendingRefund.id },
-            data: {
-              amount: new Prisma.Decimal(recalculatedRefund),
-              reason: `Hoàn cọc sau thẩm định tranh chấp (${dto.faultParty}): ${dto.resolvedNote.trim()}`,
-              updated_at: now,
-            },
-          });
-        } else if (oldBookingPenalty > newBookingPenalty) {
-          const refundedTotal = await tx.refund.aggregate({
-            where: { bookingId: booking.id, status: { in: ["refunded", "refunding", "partially_refunded"] } },
-            _sum: { amount: true },
-          });
-          const alreadyRefunded = Number(refundedTotal._sum.amount ?? 0);
-          const diffToRefund = Math.max(0, recalculatedRefund - alreadyRefunded);
-          if (diffToRefund > 0) {
-            const paidPayment = await tx.payment.findFirst({
-              where: { bookingId: booking.id, status: "paid" },
-              orderBy: { createdAt: "asc" },
-            });
-            if (paidPayment) {
-              await tx.refund.create({
-                data: {
-                  bookingId: booking.id,
-                  paymentId: paidPayment.id,
-                  amount: new Prisma.Decimal(diffToRefund),
-                  status: "pending",
-                  refund_method: paidPayment.paymentMethod === "cash" ? "cash" : "bank_transfer",
-                  reason: `Hoàn bổ sung chênh lệch giảm phạt sau tranh chấp: ${dto.resolvedNote.trim()}`,
-                  processed_by: actor.id,
-                },
-              });
-              if (booking.status === BookingStatus.completed) {
-                await tx.booking.update({
-                  where: { id: booking.id },
-                  data: { status: BookingStatus.refund_pending },
-                });
-              }
-            }
-          }
-        }
       } else if (dto.action === "reject") {
         nextComplaintStatus = "rejected";
+        if (nextFaultParty === "shop") {
+          nextFaultParty = "customer";
+        }
         if (complaint.inspectionSessionId) {
           await tx.inspectionSession.update({
             where: { id: complaint.inspectionSessionId },
@@ -670,7 +454,7 @@ export class BookingComplaintsService {
         where: { id: complaintId },
         data: {
           status: nextComplaintStatus,
-          faultParty: dto.faultParty,
+          faultParty: nextFaultParty,
           resolutionOption: nextResolutionOption,
           resolvedBy: actor.id,
           resolvedNote: dto.resolvedNote.trim(),
@@ -683,7 +467,19 @@ export class BookingComplaintsService {
         },
       });
 
-      return updated;
+      return { updated, adjustedPenaltyApplied };
+    });
+
+    await this.notifyCustomerComplaintResolved({
+      customerId: resolved.customerId,
+      customerName: resolved.customer?.profile?.fullName ?? resolved.customer?.email ?? null,
+      bookingId: resolved.bookingId,
+      category: resolved.category,
+      status: resolved.status,
+      action: dto.action,
+      faultParty: resolved.faultParty,
+      resolvedNote: resolved.resolvedNote ?? dto.resolvedNote,
+      adjustedPenaltyTotal: adjustedPenaltyApplied,
     });
 
     this.realtime.bookingChanged({ id: resolved.bookingId, bookingId: resolved.bookingId });
@@ -696,14 +492,436 @@ export class BookingComplaintsService {
     return ok(this.serializeComplaint(resolved));
   }
 
-  private async notifyStaffComplaintCreated(bookingId: string, complaintId: string, category: string) {
+  private async applyExchangeResolutionTx(
+    tx: Prisma.TransactionClient,
+    input: { complaint: any; booking: any; dto: ResolveComplaintDto; now: Date },
+  ) {
+    const { complaint, booking, dto, now } = input;
+    // Tái sử dụng luồng BookingIncident -> BookingChangeRequest để giữ chỗ & tính chênh lệch
+    const targetItem = dto.bookingItemId
+      ? booking.items.find((item: any) => item.id === dto.bookingItemId)
+      : booking.items[0];
+    if (dto.bookingItemId && !targetItem) {
+      throw new BadRequestException("Không tìm thấy sản phẩm được chọn trong đơn thuê.");
+    }
+    if (!targetItem) return;
+
+    const dedupeKey = `complaint:${complaint.id}`;
+    const existingIncident = await tx.bookingIncident.findFirst({
+      where: { bookingId: booking.id, dedupeKey },
+      select: { id: true },
+    });
+    const dueAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const garmentName = targetItem.garment_sizes?.garments?.name ?? "Trang phục";
+    const days =
+      booking.rentalStartDate && booking.rentalEndDate
+        ? Math.max(
+            1,
+            Math.round(
+              (new Date(booking.rentalEndDate).getTime() - new Date(booking.rentalStartDate).getTime()) /
+                (24 * 60 * 60 * 1000),
+            ) + 1,
+          )
+        : 1;
+    const dailyPrice = Number(targetItem.dailyPrice ?? 0);
+    const snapshotPayload = {
+      garmentId: targetItem.garmentId,
+      garmentSizeId: targetItem.garment_size_id,
+      name: garmentName,
+      garmentName,
+      sizeLabel: targetItem.garment_sizes?.size_label ?? null,
+      imageUrl: targetItem.garment_sizes?.garments?.images?.[0]?.imageUrl ?? null,
+      dailyPrice,
+      lineRental: dailyPrice * days,
+      depositAmount: Number(targetItem.depositAmount ?? 0),
+      quantity: 1,
+      complaintId: complaint.id,
+      faultParty: dto.faultParty,
+      freeTwoWayShipping: dto.faultParty === "shop",
+      note: dto.resolvedNote.trim(),
+    };
+    if (existingIncident) {
+      await tx.bookingIncident.update({
+        where: { id: existingIncident.id },
+        data: {
+          bookingItemId: targetItem.id,
+          assetId: targetItem.garmentAssetId,
+          assetCode: targetItem.garmentAsset?.assetCode ?? null,
+          snapshot: snapshotPayload,
+          status: "awaiting_customer",
+          note: dto.resolvedNote.trim(),
+          dueAt,
+        },
+      });
+      return;
+    }
+
+    await tx.bookingIncident.create({
+      data: {
+        bookingId: booking.id,
+        itemKind: "garment",
+        bookingItemId: targetItem.id,
+        dedupeKey,
+        reason: dto.faultParty === "shop" ? "complaint_shop_fault" : "complaint_exchange",
+        assetId: targetItem.garmentAssetId,
+        assetCode: targetItem.garmentAsset?.assetCode ?? null,
+        snapshot: snapshotPayload,
+        status: "awaiting_customer",
+        dueAt,
+        note: dto.resolvedNote.trim(),
+      },
+    });
+  }
+
+  private async applyReturnRefundResolutionTx(
+    tx: Prisma.TransactionClient,
+    input: { complaint: any; booking: any; actorId: string; dto: ResolveComplaintDto },
+  ) {
+    const { complaint, booking, actorId, dto } = input;
+    // Chốt chặn tài chính: hàng đang giao hoặc đang ở tay khách thì BẮT BUỘC phải nhận lại hàng (returned) trước khi tạo Refund
+    if (
+      booking.status === BookingStatus.delivering ||
+      booking.status === BookingStatus.renting ||
+      booking.status === BookingStatus.overdue
+    ) {
+      throw new BadRequestException(
+        "Hàng chưa về lại cửa hàng. Vui lòng chuyển khiếu nại sang 'Chờ gửi trả' và xác nhận đã nhận lại hàng trước khi hoàn tiền.",
+      );
+    }
+    if (booking.status === BookingStatus.refund_pending || booking.status === BookingStatus.completed) {
+      throw new BadRequestException(
+        "Đơn hàng đã hoàn tất trả đồ/kiểm tra, không thể hủy và hoàn toàn bộ đơn qua thao tác này.",
+      );
+    }
+    if (booking.status === BookingStatus.cancelled) return;
+
+    // Nếu hàng vừa hoàn về (`returned`) hoặc là khiếu nại hư hỏng (`delivery_damage`),
+    // giữ tài sản ở `inspection_pending` để nhân viên kiểm tra hiện trạng trước khi cho thuê lại.
+    if (booking.status === BookingStatus.returned || complaint.category === "delivery_damage") {
+      const assetIds = booking.items
+        .map((item: any) => item.garmentAssetId)
+        .filter((assetId: unknown): assetId is string => typeof assetId === "string" && assetId.length > 0);
+      if (assetIds.length > 0) {
+        await tx.garmentAsset.updateMany({
+          where: { id: { in: assetIds }, status: { in: ["reserved", "rented"] } },
+          data: { status: "inspection_pending" },
+        });
+      }
+    } else {
+      await releaseBookingAssets(tx, booking.id);
+    }
+
+    await voidPendingCredits(tx, booking.id);
+    const excludeShippingFee = booking.pickupMethod === "delivery" && dto.faultParty === "customer";
+    await ensureCancellationRefunds(tx, booking.id, actorId, dto.resolvedNote.trim(), {
+      excludeShippingFee,
+    });
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: { status: BookingStatus.cancelled },
+    });
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: booking.status,
+        toStatus: BookingStatus.cancelled,
+        changedBy: actorId,
+        note: `Hủy & hoàn tiền theo khiếu nại (${dto.faultParty}): ${dto.resolvedNote.trim()}`,
+      },
+    });
+    await closeOpenIncidentsTx(tx, {
+      bookingId: booking.id,
+      reason: dto.resolvedNote.trim(),
+      actorId,
+    });
+    await this.vouchers?.releaseForBooking(tx, booking.id);
+  }
+
+  private async applyPenaltyAdjustmentTx(
+    tx: Prisma.TransactionClient,
+    input: { complaint: any; booking: any; actorId: string; dto: ResolveComplaintDto; now: Date },
+  ): Promise<number> {
+    const { complaint, booking, actorId, dto, now } = input;
+    if (!complaint.inspectionSessionId) {
+      throw new BadRequestException("Khiếu nại này không gắn với biên bản kiểm tra nào.");
+    }
+
+    const oldBookingPenalty = Number(booking.penaltyTotal ?? 0);
+    const sessionFindings =
+      (await tx.inspectionFinding?.findMany?.({
+        where: { inspectionSessionId: complaint.inspectionSessionId },
+        select: { id: true, findingType: true, penaltyAmount: true },
+      })) ?? [];
+    const hasManagerRejected = sessionFindings.some((f: any) =>
+      String(f.findingType ?? "").startsWith("[Quản lý từ chối phạt]"),
+    );
+    const managerApprovedFindings = sessionFindings.filter((f: any) =>
+      String(f.findingType ?? "").startsWith("[Quản lý"),
+    );
+    const officialFindings = managerApprovedFindings.length > 0 ? managerApprovedFindings : sessionFindings;
+    const findingsPenaltySum = hasManagerRejected
+      ? 0
+      : officialFindings.reduce((sum: number, f: any) => sum + Number(f.penaltyAmount ?? 0), 0);
+    const sessionCount =
+      (await tx.inspectionSession?.count?.({
+        where: { bookingId: booking.id },
+      })) ?? 1;
+    const allPenalties =
+      (await tx.penalty?.findMany?.({
+        where: { bookingId: booking.id },
+        orderBy: { createdAt: "desc" },
+      })) ?? [];
+    const isNonGarmentPenalty = (reason?: string | null) => {
+      const r = String(reason ?? "");
+      return r.startsWith("Phí quá hạn") || r.startsWith("Mất phụ kiện ") || r.startsWith("Hư hỏng phụ kiện ");
+    };
+    const nonGarmentPenaltySum = (allPenalties as Array<{ amount: unknown; reason?: string }>)
+      .filter((p) => isNonGarmentPenalty(p.reason))
+      .reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
+    const garmentPenaltyBaseline = Math.max(0, oldBookingPenalty - nonGarmentPenaltySum);
+    const oldSessionPenalty =
+      sessionCount <= 1
+        ? findingsPenaltySum > 0
+          ? Math.min(garmentPenaltyBaseline, findingsPenaltySum)
+          : garmentPenaltyBaseline
+        : findingsPenaltySum > 0
+          ? Math.min(garmentPenaltyBaseline, findingsPenaltySum)
+          : 0;
+    const newSessionPenalty =
+      dto.faultParty === "carrier" || dto.faultParty === "shop"
+        ? 0
+        : Math.max(0, dto.adjustedPenaltyTotal ?? oldSessionPenalty);
+    const penaltyDelta = newSessionPenalty - oldSessionPenalty;
+    const newBookingPenalty = Math.max(0, oldBookingPenalty + penaltyDelta);
+
+    await tx.inspectionSession.update({
+      where: { id: complaint.inspectionSessionId },
+      data: { status: InspectionStatus.completed, note: dto.resolvedNote.trim() },
+    });
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: { penaltyTotal: new Prisma.Decimal(newBookingPenalty) },
+    });
+
+    for (const f of sessionFindings as Array<{ id?: string; findingType?: string }>) {
+      if (!f.id) continue;
+      const ft = String(f.findingType ?? "");
+      if (ft.startsWith("[Quản lý")) {
+        const cleaned = ft.replace(/^\[Quản lý[^\]]*\]\s*/i, "").trim();
+        await tx.inspectionFinding?.update?.({
+          where: { id: f.id },
+          data: { findingType: `[Duyệt trước tranh chấp] ${cleaned}` },
+        });
+      } else if (!ft.startsWith("[Staff") && !ft.startsWith("[Duyệt trước tranh chấp]")) {
+        await tx.inspectionFinding?.update?.({
+          where: { id: f.id },
+          data: { findingType: `[Staff thẩm định] ${ft}` },
+        });
+      }
+    }
+    await tx.inspectionFinding?.create?.({
+      data: {
+        inspectionSessionId: complaint.inspectionSessionId,
+        findingType:
+          newSessionPenalty === 0
+            ? "[Quản lý từ chối phạt] Miễn phạt sau tranh chấp (Hoàn 100% cọc)"
+            : "[Quản lý phê duyệt] Điều chỉnh mức phạt sau tranh chấp",
+        severity: "low",
+        description: dto.resolvedNote.trim(),
+        penaltyAmount: new Prisma.Decimal(newSessionPenalty),
+      },
+    });
+
+    if (penaltyDelta !== 0) {
+      await tx.financialTransaction.create({
+        data: {
+          bookingId: booking.id,
+          transactionType: "penalty_adjustment",
+          amount: new Prisma.Decimal(penaltyDelta),
+          note: `Điều chỉnh phạt sau tranh chấp (${dto.faultParty}): ${oldBookingPenalty.toLocaleString("vi-VN")}đ -> ${newBookingPenalty.toLocaleString("vi-VN")}đ`,
+        },
+      });
+
+      if (penaltyDelta < 0 && typeof (tx as any).penalty?.update === "function") {
+        let remainingToReduce = Math.abs(penaltyDelta);
+        const sortedPenalties = [...(allPenalties as Array<{ id: string; amount: unknown; reason: string }>)].sort(
+          (a, b) => Number(isNonGarmentPenalty(a.reason)) - Number(isNonGarmentPenalty(b.reason)),
+        );
+        for (const p of sortedPenalties) {
+          if (remainingToReduce <= 0) break;
+          if (isNonGarmentPenalty(p.reason)) continue;
+          const currentAmt = Number(p.amount ?? 0);
+          if (currentAmt <= 0) continue;
+          const deduct = Math.min(currentAmt, remainingToReduce);
+          remainingToReduce -= deduct;
+          await tx.penalty.update({
+            where: { id: p.id },
+            data: {
+              amount: new Prisma.Decimal(currentAmt - deduct),
+              reason: `${p.reason} [Điều chỉnh tranh chấp: -${deduct.toLocaleString("vi-VN")}đ]`,
+            },
+          });
+        }
+      } else if (penaltyDelta > 0 && tx.penalty?.create) {
+        await tx.penalty.create({
+          data: {
+            bookingId: booking.id,
+            amount: new Prisma.Decimal(penaltyDelta),
+            reason: `[Điều chỉnh tăng phạt sau tranh chấp] ${dto.resolvedNote.trim()}`,
+            createdBy: actorId,
+          },
+        });
+      }
+    }
+
+    const pendingRefund = await tx.refund.findFirst({
+      where: { bookingId: booking.id, status: "pending" },
+      orderBy: { createdAt: "desc" },
+    });
+    const credits = Number(await sumAccruedCredits(tx, booking.id));
+    const recalculatedRefund = Math.max(0, Number(booking.depositTotal ?? 0) + credits - newBookingPenalty);
+
+    if (pendingRefund) {
+      await tx.refund.update({
+        where: { id: pendingRefund.id },
+        data: {
+          amount: new Prisma.Decimal(recalculatedRefund),
+          reason: `Hoàn cọc sau thẩm định tranh chấp (${dto.faultParty}): ${dto.resolvedNote.trim()}`,
+          updated_at: now,
+        },
+      });
+    } else if (oldBookingPenalty > newBookingPenalty) {
+      const refundedTotal = await tx.refund.aggregate({
+        where: { bookingId: booking.id, status: { in: ["refunded", "refunding", "partially_refunded"] } },
+        _sum: { amount: true },
+      });
+      const alreadyRefunded = Number(refundedTotal._sum.amount ?? 0);
+      const diffToRefund = Math.max(0, recalculatedRefund - alreadyRefunded);
+      if (diffToRefund > 0) {
+        const paidPayment = await tx.payment.findFirst({
+          where: { bookingId: booking.id, status: "paid" },
+          orderBy: { createdAt: "asc" },
+        });
+        if (paidPayment) {
+          await tx.refund.create({
+            data: {
+              bookingId: booking.id,
+              paymentId: paidPayment.id,
+              amount: new Prisma.Decimal(diffToRefund),
+              status: "pending",
+              refund_method: paidPayment.paymentMethod === "cash" ? "cash" : "bank_transfer",
+              reason: `Hoàn bổ sung chênh lệch giảm phạt sau tranh chấp: ${dto.resolvedNote.trim()}`,
+              processed_by: actorId,
+            },
+          });
+          if (booking.status === BookingStatus.completed) {
+            await tx.booking.update({
+              where: { id: booking.id },
+              data: { status: BookingStatus.refund_pending },
+            });
+          }
+        }
+      }
+    }
+
+    return newBookingPenalty;
+  }
+
+  private async notifyStaffComplaintCreated(input: {
+    bookingId: string;
+    complaintId: string;
+    category: string;
+    resolutionOption: string;
+    customerName: string;
+    customerPhone?: string | null;
+    description: string;
+    evidenceCount: number;
+  }) {
     if (!this.notifications) return;
     try {
+      const bookingCode = input.bookingId.slice(0, 8).toUpperCase();
+      const emailPayload = buildComplaintCreatedEmail({
+        bookingId: input.bookingId,
+        bookingCode,
+        complaintId: input.complaintId,
+        category: input.category,
+        resolutionOption: input.resolutionOption,
+        customerName: input.customerName,
+        customerPhone: input.customerPhone,
+        description: input.description,
+        evidenceCount: input.evidenceCount,
+      });
       await this.notifications.notifyRoles({
-        roles: OPERATIONAL_ROLES,
+        roles: MANAGER_ROLES,
         templateKey: "booking.complaint.created",
-        linkUrl: "/dashboard/manager",
-        data: { bookingId, bookingCode: bookingId.slice(0, 8).toUpperCase(), complaintId, category },
+        linkUrl: "/dashboard/manager#complaints",
+        data: {
+          bookingId: input.bookingId,
+          bookingCode,
+          complaintId: input.complaintId,
+          category: input.category,
+          categoryLabel: complaintCategoryLabel(input.category),
+          resolutionLabel: complaintResolutionLabel(input.resolutionOption),
+          customerName: input.customerName,
+          description: input.description.trim().slice(0, 300),
+          ctaLabel: "Mở trang xử lý khiếu nại",
+          html: emailPayload.html,
+        },
+      });
+    } catch {
+      // Best-effort notification
+    }
+  }
+
+  private async notifyCustomerComplaintResolved(input: {
+    customerId: string;
+    customerName?: string | null;
+    bookingId: string;
+    category: string;
+    status: string;
+    action: string;
+    faultParty: string;
+    resolvedNote: string;
+    adjustedPenaltyTotal?: number | null;
+  }) {
+    if (!this.notifications) return;
+    try {
+      const bookingCode = input.bookingId.slice(0, 8).toUpperCase();
+      const emailPayload = buildComplaintResolvedEmail({
+        bookingId: input.bookingId,
+        bookingCode,
+        customerName: input.customerName,
+        category: input.category,
+        status: input.status,
+        action: input.action,
+        faultParty: input.faultParty,
+        resolvedNote: input.resolvedNote,
+        adjustedPenaltyTotal: input.adjustedPenaltyTotal,
+      });
+      const linkUrl =
+        input.action === "approve_exchange"
+          ? `/booking/incidents/${input.bookingId}`
+          : "/dashboard/customer";
+      const ctaLabel =
+        input.action === "approve_exchange"
+          ? "Chọn mẫu thay thế"
+          : input.action === "mark_awaiting_return"
+            ? "Chụp ảnh & gửi trả hàng"
+            : "Xem đơn thuê của tôi";
+      await this.notifications.notifyUser({
+        userId: input.customerId,
+        templateKey: "booking.complaint.resolved",
+        linkUrl,
+        data: {
+          bookingId: input.bookingId,
+          bookingCode,
+          categoryLabel: complaintCategoryLabel(input.category),
+          statusLabel: complaintStatusLabel(input.status),
+          actionLabel: complaintActionLabel(input.action),
+          resolvedNote: input.resolvedNote.trim().slice(0, 500),
+          ctaLabel,
+          html: emailPayload.html,
+        },
       });
     } catch {
       // Best-effort notification
