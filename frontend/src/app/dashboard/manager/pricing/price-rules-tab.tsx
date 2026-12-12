@@ -109,6 +109,20 @@ function describeAdjustment(r: PriceRule) {
   return parts.join(" ") || "—";
 }
 
+// Cùng công thức với backend (PriceRulesService.applyRule):
+// giá × (1 + %/100) + số tiền, làm tròn 1.000đ, không âm.
+// → "Tăng 100%" = gấp đôi, "Tăng 200%" = gấp ba, "Giảm 30%" = còn 70%.
+const PREVIEW_BASE_PRICE = 400_000;
+function previewAdjustedPrice(base: number, pct: number | null, fixed: number | null) {
+  let price = base;
+  if (pct != null) price = price * (1 + pct / 100);
+  if (fixed != null) price = price + fixed;
+  return Math.max(0, Math.round(price / 1000) * 1000);
+}
+function formatMultiplier(x: number) {
+  return `×${Number(x.toFixed(2)).toLocaleString("vi-VN")}`;
+}
+
 function describeWhen(r: PriceRule) {
   const fmt = (d: string) => {
     const [y, m, day] = d.split("-");
@@ -402,6 +416,35 @@ export function PriceRulesTab({ showToast }: { showToast: (kind: "success" | "er
                     <span className="text-sm text-stone-500">đ/ngày</span>
                   </div>
                 </div>
+                {(() => {
+                  const sign = form.direction === "decrease" ? -1 : 1;
+                  const pct = form.percentage.trim() ? sign * Number(form.percentage) : null;
+                  const fixed = form.fixedAmount.trim() ? sign * Number(form.fixedAmount) : null;
+                  if ((pct == null || Number.isNaN(pct)) && (fixed == null || Number.isNaN(fixed))) {
+                    return (
+                      <p className="mt-2 text-xs text-stone-400">
+                        % tính trên giá gốc: Tăng 100% = gấp đôi, Tăng 200% = gấp ba, Giảm 50% = còn một nửa.
+                      </p>
+                    );
+                  }
+                  const after = previewAdjustedPrice(
+                    PREVIEW_BASE_PRICE,
+                    pct != null && !Number.isNaN(pct) ? pct : null,
+                    fixed != null && !Number.isNaN(fixed) ? fixed : null,
+                  );
+                  return (
+                    <p className="mt-2 text-xs text-stone-500">
+                      Ví dụ: giá thuê {PREVIEW_BASE_PRICE.toLocaleString("vi-VN")}đ →{" "}
+                      <span className="font-semibold text-stone-700">{after.toLocaleString("vi-VN")}đ</span>
+                      <span className="ml-1 text-stone-400">({formatMultiplier(after / PREVIEW_BASE_PRICE)} giá gốc)</span>
+                      {form.direction === "increase" && pct != null && pct >= 200 && pct % 100 === 0 && (
+                        <span className="ml-1 text-amber-700">
+                          · Lưu ý: tăng {pct}% là gấp {pct / 100 + 1}. Muốn gấp {pct / 100} thì nhập {pct - 100}%.
+                        </span>
+                      )}
+                    </p>
+                  );
+                })()}
               </div>
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-semibold text-stone-500">Nhóm sản phẩm (bỏ trống = tất cả)</label>
