@@ -100,10 +100,41 @@ function incidentSettlementNote(detail: StaffIncidentDetail): {
   return null;
 }
 
-function remainingLabel(item: StaffIncidentListItem) {
-  if (item.daysOverdue > 0) return `Quá hạn ${item.daysOverdue} ngày`;
-  if (item.daysRemaining <= 0) return "Hôm nay";
-  return `Còn ${item.daysRemaining} ngày`;
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Mốc 00:00 UTC của ngày hôm nay theo giờ Việt Nam (để so sánh ngày-only). */
+function vnTodayUtcMs() {
+  const vnDate = new Date(Date.now() + VN_OFFSET_MS).toISOString().slice(0, 10);
+  return Date.parse(`${vnDate}T00:00:00.000Z`);
+}
+
+/**
+ * Nhãn cột "Thời gian" tính từ hôm nay (giờ VN) tới ngày kết thúc thuê (rentalEndDate):
+ * - Chưa đến hạn: "Còn n ngày"
+ * - Đến hạn hôm nay: "Hạn trả hôm nay"
+ * - Đã quá hạn: "Quá hạn n ngày" (n = hôm nay − ngày kết thúc)
+ * - Sự cố đã đóng ("Đã xử lý" / "Đã huỷ"): ẩn đếm ngày, hiển thị trung tính "—".
+ */
+function remainingLabel(item: StaffIncidentListItem): { text: string; className: string } {
+  if (!isIncidentOpen(item.status)) {
+    return { text: "—", className: "text-stone-400" };
+  }
+
+  const endDate = item.rentalEndDate?.slice(0, 10) ?? "";
+  const endMs = endDate ? Date.parse(`${endDate}T00:00:00.000Z`) : Number.NaN;
+  if (Number.isNaN(endMs)) {
+    return { text: "—", className: "text-stone-400" };
+  }
+
+  const daysLeft = Math.round((endMs - vnTodayUtcMs()) / DAY_MS);
+  if (daysLeft > 0) {
+    return { text: `Còn ${daysLeft} ngày`, className: "text-stone-600" };
+  }
+  if (daysLeft === 0) {
+    return { text: "Hạn trả hôm nay", className: "font-semibold text-amber-700" };
+  }
+  return { text: `Quá hạn ${Math.abs(daysLeft)} ngày`, className: "font-semibold text-red-600" };
 }
 
 function customerLabel(customer: StaffIncidentListItem["customer"]) {
@@ -363,6 +394,7 @@ export default function ManagerIncidentsPage() {
                 <tbody>
                   {items.map((item) => {
                     const st = incidentStatusOf(item.status);
+                    const remaining = remainingLabel(item);
                     return (
                       <tr key={item.id} className="border-t border-sand/70 hover:bg-mist/40">
                         <td className="px-4 py-3 font-semibold text-ink">{item.bookingCode}</td>
@@ -373,7 +405,7 @@ export default function ManagerIncidentsPage() {
                         <td className="px-4 py-3 text-stone-600">
                           {formatDate(item.rentalStartDate)} – {formatDate(item.rentalEndDate)}
                         </td>
-                        <td className="px-4 py-3 text-stone-600">{remainingLabel(item)}</td>
+                        <td className={`px-4 py-3 ${remaining.className}`}>{remaining.text}</td>
                         <td className="px-4 py-3 text-stone-700">
                           <span className="inline-flex items-center gap-1.5">
                             {item.item.kind === "garment" ? (

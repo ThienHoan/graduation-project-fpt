@@ -414,6 +414,17 @@ export class BookingComplaintsService {
       let nextFaultParty: "shop" | "customer" | "carrier" = dto.faultParty;
       let adjustedPenaltyApplied: number | null = null;
 
+      // Đóng sự cố do khiếu nại tạo ("complaint:<id>") khi khiếu nại chốt ở trạng thái
+      // cuối mà không còn đổi mẫu qua change-request. `approve_exchange` cố ý giữ sự cố
+      // mở chờ khách xác nhận; `mark_awaiting_return` chưa chốt cuối. Riêng
+      // `approve_return_refund` đã đóng mọi sự cố mở khi hủy đơn — nhánh này chỉ bổ
+      // sung trường hợp đơn đã `cancelled` từ trước (updateMany no-op nếu đã đóng).
+      const shouldCloseComplaintIncident =
+        dto.action === "resolve_note_only" ||
+        dto.action === "adjust_penalty" ||
+        dto.action === "reject" ||
+        (dto.action === "approve_return_refund" && booking.status === BookingStatus.cancelled);
+
       if (dto.action === "mark_awaiting_return") {
         nextComplaintStatus = "awaiting_return";
         nextResolutionOption = "return_refund";
@@ -448,6 +459,23 @@ export class BookingComplaintsService {
             data: { status: InspectionStatus.completed },
           });
         }
+      }
+
+      if (shouldCloseComplaintIncident) {
+        await tx.bookingIncident.updateMany({
+          where: {
+            bookingId: booking.id,
+            dedupeKey: `complaint:${complaint.id}`,
+            status: { in: ["open", "awaiting_customer", "needs_manager"] },
+          },
+          data: {
+            status: "resolved",
+            resolution: "complaint_closed",
+            resolvedAt: now,
+            resolvedBy: actor.id,
+            note: dto.resolvedNote.trim(),
+          },
+        });
       }
 
       const updated = await tx.bookingComplaint.update({
