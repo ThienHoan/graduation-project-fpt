@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { StaffIncidentDetail, StaffIncidentListItem } from "@/lib/api";
 
 const mockList = vi.fn();
@@ -25,6 +25,18 @@ vi.mock("@/components/heritage/ui", () => ({
 
 import ManagerIncidentsPage from "./page";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Ngày dạng YYYY-MM-DD cách hôm nay (giờ VN) `offsetDays` ngày. */
+function vnDate(offsetDays: number): string {
+  const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000 + offsetDays * DAY_MS);
+  return vnNow.toISOString().slice(0, 10);
+}
+
+function formatVnDate(iso: string): string {
+  return iso.slice(0, 10).split("-").reverse().join("/");
+}
+
 function makeRow(overrides: Partial<StaffIncidentListItem> = {}): StaffIncidentListItem {
   return {
     id: "inc-1",
@@ -34,8 +46,8 @@ function makeRow(overrides: Partial<StaffIncidentListItem> = {}): StaffIncidentL
     reason: "asset_damaged",
     dueAt: "2026-11-10",
     detectedAt: "2026-11-08T10:00:00.000Z",
-    rentalStartDate: "2026-11-10",
-    rentalEndDate: "2026-11-12",
+    rentalStartDate: vnDate(0),
+    rentalEndDate: vnDate(2),
     daysRemaining: 2,
     daysOverdue: 0,
     bookingStatus: "paid",
@@ -167,21 +179,66 @@ describe("ManagerIncidentsPage", () => {
   });
 
   it("shows booking code, customer, rental dates, remaining days and item", async () => {
+    const start = vnDate(0);
+    const end = vnDate(2);
+    mockList.mockResolvedValue(makePage([makeRow({ rentalStartDate: start, rentalEndDate: end })]));
+
     render(<ManagerIncidentsPage />);
 
     expect(await screen.findByText("BOOK1234")).toBeInTheDocument();
     expect(screen.getByText("Nguyễn Văn A")).toBeInTheDocument();
-    expect(screen.getByText("10/11/2026 – 12/11/2026")).toBeInTheDocument();
+    expect(screen.getByText(`${formatVnDate(start)} – ${formatVnDate(end)}`)).toBeInTheDocument();
     expect(screen.getByText("Còn 2 ngày")).toBeInTheDocument();
     expect(screen.getByText(/Áo Nhật Bình · M/)).toBeInTheDocument();
   });
 
-  it("hiển thị 'Quá hạn N ngày' cho đơn đã qua ngày thuê", async () => {
-    mockList.mockResolvedValue(makePage([makeRow({ daysRemaining: 0, daysOverdue: 26 })]));
+  it("hiển thị 'Hạn trả hôm nay' khi ngày kết thúc thuê là hôm nay", async () => {
+    mockList.mockResolvedValue(
+      makePage([makeRow({ rentalEndDate: vnDate(0), daysRemaining: 9, daysOverdue: 0 })]),
+    );
 
     render(<ManagerIncidentsPage />);
 
-    expect(await screen.findByText("Quá hạn 26 ngày")).toBeInTheDocument();
+    expect(await screen.findByText("Hạn trả hôm nay")).toBeInTheDocument();
+  });
+
+  it("hiển thị 'Quá hạn N ngày' theo ngày kết thúc thuê (rentalEndDate), không theo daysOverdue cũ", async () => {
+    mockList.mockResolvedValue(
+      makePage([
+        makeRow({
+          rentalStartDate: vnDate(-5),
+          rentalEndDate: vnDate(-3),
+          daysRemaining: 99,
+          daysOverdue: 0,
+        }),
+      ]),
+    );
+
+    render(<ManagerIncidentsPage />);
+
+    expect(await screen.findByText("Quá hạn 3 ngày")).toBeInTheDocument();
+  });
+
+  it("sự cố đã xử lý: ẩn đếm ngày quá hạn, hiển thị '—' trung tính", async () => {
+    mockList.mockResolvedValue(
+      makePage([
+        makeRow({
+          status: "resolved",
+          rentalEndDate: vnDate(-10),
+          daysRemaining: 0,
+          daysOverdue: 10,
+        }),
+      ]),
+    );
+
+    render(<ManagerIncidentsPage />);
+
+    const row = (await screen.findByText("BOOK1234")).closest("tr");
+    expect(row).not.toBeNull();
+    const cells = within(row as HTMLElement).getAllByRole("cell");
+    expect(cells[3]).toHaveTextContent("—");
+    expect(screen.queryByText(/Quá hạn/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Còn \d+ ngày/)).not.toBeInTheDocument();
   });
 
   it("passes status filter and search term to the API", async () => {

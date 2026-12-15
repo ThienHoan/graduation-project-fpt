@@ -751,6 +751,223 @@ describe("BookingComplaintsService & Shipping Exclusion Logic", () => {
     expect(res.data?.faultParty).toBe("customer");
   });
 
+  it("closes the complaint-linked incident when complaint is rejected", async () => {
+    const { service, tx } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.delivering,
+        pickupMethod: "delivery",
+        items: [],
+        deliveryRecords: [],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        category: "delivery_mismatch",
+        status: "open",
+        resolutionOption: "exchange",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    await service.resolveComplaint(
+      { id: MANAGER_ID, role: AppRole.manager_owner },
+      COMPLAINT_ID,
+      {
+        action: "reject",
+        faultParty: "customer",
+        resolvedNote: "Bằng chứng cho thấy khách dùng sai size, không thuộc lỗi shop",
+      },
+    );
+
+    expect(tx.bookingIncident.updateMany).toHaveBeenCalledWith({
+      where: {
+        bookingId: BOOKING_ID,
+        dedupeKey: `complaint:${COMPLAINT_ID}`,
+        status: { in: ["open", "awaiting_customer", "needs_manager"] },
+      },
+      data: expect.objectContaining({ status: "resolved", resolution: "complaint_closed" }),
+    });
+  });
+
+  it("closes the complaint-linked incident when resolved note-only", async () => {
+    const { service, tx } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.delivering,
+        pickupMethod: "delivery",
+        items: [],
+        deliveryRecords: [],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        category: "other",
+        status: "open",
+        resolutionOption: "none",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    await service.resolveComplaint(
+      { id: MANAGER_ID, role: AppRole.manager_owner },
+      COMPLAINT_ID,
+      {
+        action: "resolve_note_only",
+        faultParty: "shop",
+        resolvedNote: "Đã xin lỗi qua chat và khách xác nhận hài lòng, không cần đổi mẫu",
+      },
+    );
+
+    expect(tx.bookingIncident.updateMany).toHaveBeenCalledWith({
+      where: {
+        bookingId: BOOKING_ID,
+        dedupeKey: `complaint:${COMPLAINT_ID}`,
+        status: { in: ["open", "awaiting_customer", "needs_manager"] },
+      },
+      data: expect.objectContaining({ status: "resolved", resolution: "complaint_closed" }),
+    });
+  });
+
+  it("closes the complaint-linked incident after adjust_penalty", async () => {
+    const { service, tx } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.refund_pending,
+        pickupMethod: "delivery",
+        depositTotal: new Prisma.Decimal(500000),
+        penaltyTotal: new Prisma.Decimal(150000),
+        pendingRefund: { id: "ref-pending", amount: new Prisma.Decimal(350000), status: "pending" },
+        items: [],
+        deliveryRecords: [],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        inspectionSessionId: SESSION_ID,
+        category: "penalty_dispute",
+        status: "open",
+        resolutionOption: "penalty_review",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    await service.resolveComplaint(
+      { id: MANAGER_ID, role: AppRole.manager_owner },
+      COMPLAINT_ID,
+      {
+        action: "adjust_penalty",
+        faultParty: "carrier",
+        resolvedNote: "Khiếu nại phạt đã chốt xong, đồng bộ đóng sự cố gắn khiếu nại",
+      },
+    );
+
+    expect(tx.bookingIncident.updateMany).toHaveBeenCalledWith({
+      where: {
+        bookingId: BOOKING_ID,
+        dedupeKey: `complaint:${COMPLAINT_ID}`,
+        status: { in: ["open", "awaiting_customer", "needs_manager"] },
+      },
+      data: expect.objectContaining({ status: "resolved", resolution: "complaint_closed" }),
+    });
+  });
+
+  it("closes the complaint-linked incident on approve_return_refund when booking already cancelled", async () => {
+    const { service, tx } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.cancelled,
+        pickupMethod: "delivery",
+        items: [],
+        deliveryRecords: [],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        category: "not_liked",
+        status: "awaiting_return",
+        resolutionOption: "return_refund",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    await service.resolveComplaint(
+      { id: MANAGER_ID, role: AppRole.manager_owner },
+      COMPLAINT_ID,
+      {
+        action: "approve_return_refund",
+        faultParty: "shop",
+        resolvedNote: "Đơn đã huỷ trước đó, chốt khiếu nại và đóng sự cố gắn kèm",
+      },
+    );
+
+    expect(tx.bookingIncident.updateMany).toHaveBeenCalledWith({
+      where: {
+        bookingId: BOOKING_ID,
+        dedupeKey: `complaint:${COMPLAINT_ID}`,
+        status: { in: ["open", "awaiting_customer", "needs_manager"] },
+      },
+      data: expect.objectContaining({ status: "resolved", resolution: "complaint_closed" }),
+    });
+  });
+
+  it("keeps the complaint-linked incident open while mark_awaiting_return", async () => {
+    const { service, tx } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.renting,
+        pickupMethod: "delivery",
+        items: [],
+        deliveryRecords: [],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        category: "not_liked",
+        status: "open",
+        resolutionOption: "return_refund",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    await service.resolveComplaint(
+      { id: MANAGER_ID, role: AppRole.manager_owner },
+      COMPLAINT_ID,
+      {
+        action: "mark_awaiting_return",
+        faultParty: "customer",
+        resolvedNote: "Chờ khách gửi trả hàng trước khi hoàn tiền",
+      },
+    );
+
+    expect(tx.bookingIncident.updateMany).not.toHaveBeenCalled();
+  });
+
   it("blocks a second penalty_dispute on the same inspectionSessionId even after rejection", async () => {
     const { service } = createHarness({
       booking: {

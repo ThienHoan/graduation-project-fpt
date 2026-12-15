@@ -62,6 +62,7 @@ const RESOLUTION_LABELS: Record<string, string> = {
   booking_cancelled: "Đơn đã huỷ nên sự cố tự đóng",
   asset_recovered: "Tài sản đã sẵn sàng cho thuê trở lại",
   manual: "Cửa hàng xử lý thủ công",
+  complaint_closed: "Khiếu nại đã xử lý xong nên sự cố tự đóng",
 };
 
 /** Nhãn tiếng Việt cho cách xử lý sự cố (trang quản lý không hiện mã kỹ thuật). */

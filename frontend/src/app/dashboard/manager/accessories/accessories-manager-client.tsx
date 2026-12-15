@@ -487,6 +487,63 @@ export function AccessoriesManagerClient() {
   }
 }
 
+const HISTORY_PAGE_SIZE = 10;
+
+/**
+ * Lịch sử biến động của một tài sản phụ kiện (API trả mới nhất trước), phân trang
+ * tại chỗ để danh sách dài không kéo giãn bảng. Mỗi tài sản mở lịch sử có thanh
+ * phân trang riêng; trang hiện tại tự clamp khi tổng mục thay đổi.
+ */
+function AccessoryAssetHistoryList({ entries }: { entries: AccessoryAssetHistory[] }) {
+  const [historyPage, setHistoryPage] = useState(1);
+
+  useEffect(() => {
+    setHistoryPage(1);
+  }, [entries]);
+
+  const totalPages = Math.max(1, Math.ceil(entries.length / HISTORY_PAGE_SIZE));
+  const safePage = Math.min(historyPage, totalPages);
+  const pageEntries = entries.slice((safePage - 1) * HISTORY_PAGE_SIZE, safePage * HISTORY_PAGE_SIZE);
+
+  if (entries.length === 0) {
+    return <p className="text-xs text-stone-400">Chưa có lịch sử.</p>;
+  }
+
+  return (
+    <div>
+      <ul className="space-y-1.5">
+        {pageEntries.map((h) => (
+          <li key={h.id} className="text-xs text-stone-600">
+            <span className="font-semibold text-ink">
+              {h.action === "created"
+                ? "Tạo mới"
+                : h.action === "purchase_cost_change"
+                  ? "Đổi giá vốn"
+                  : `${ASSET_STATUS_LABELS[h.oldStatus ?? ""] ?? h.oldStatus ?? "?"} → ${ASSET_STATUS_LABELS[h.newStatus ?? ""] ?? h.newStatus ?? "?"}`}
+            </span>{" "}
+            · {new Date(h.createdAt).toLocaleString("vi-VN")}
+            {h.createdBy && (
+              <span className="text-stone-500">
+                {" "}· bởi{" "}
+                {h.createdBy.name ? `${h.createdBy.name} (${h.createdBy.email})` : h.createdBy.email}
+              </span>
+            )}
+            {h.note && <span className="text-stone-500"> · {h.note}</span>}
+          </li>
+        ))}
+      </ul>
+      <Pagination
+        currentPage={safePage}
+        totalItems={entries.length}
+        pageSize={HISTORY_PAGE_SIZE}
+        onPageChange={setHistoryPage}
+        itemLabel="biến động"
+        className="mt-2 rounded-lg border border-sand/60 bg-white/70 px-3"
+      />
+    </div>
+  );
+}
+
 function AssetsPanel({
   accessory,
   assets,
@@ -704,33 +761,7 @@ function AssetsPanel({
                   {history[a.id] && (
                     <tr key={`${a.id}-history`} className="border-b border-sand/60 bg-stone-50/60">
                       <td colSpan={5} className="px-4 py-3">
-                        {history[a.id].length === 0 ? (
-                          <p className="text-xs text-stone-400">Chưa có lịch sử.</p>
-                        ) : (
-                          <ul className="space-y-1.5">
-                            {history[a.id].map((h) => (
-                              <li key={h.id} className="text-xs text-stone-600">
-                                <span className="font-semibold text-ink">
-                                  {h.action === "created"
-                                    ? "Tạo mới"
-                                    : h.action === "purchase_cost_change"
-                                      ? "Đổi giá vốn"
-                                      : `${ASSET_STATUS_LABELS[h.oldStatus ?? ""] ?? h.oldStatus ?? "?"} → ${ASSET_STATUS_LABELS[h.newStatus ?? ""] ?? h.newStatus ?? "?"}`}
-                                </span>{" "}
-                                · {new Date(h.createdAt).toLocaleString("vi-VN")}
-                                {h.createdBy && (
-                                  <span className="text-stone-500">
-                                    {" "}· bởi{" "}
-                                    {h.createdBy.name
-                                      ? `${h.createdBy.name} (${h.createdBy.email})`
-                                      : h.createdBy.email}
-                                  </span>
-                                )}
-                                {h.note && <span className="text-stone-500"> · {h.note}</span>}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
+                        <AccessoryAssetHistoryList entries={history[a.id]} />
                       </td>
                     </tr>
                   )}
