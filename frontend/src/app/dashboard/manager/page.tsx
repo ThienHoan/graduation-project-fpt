@@ -1440,7 +1440,8 @@ export default function ManagerDashboardPage() {
           key !== "product-stats" &&
           key !== "faq" &&
           key !== "customer-care" &&
-          key !== "incidents"
+          key !== "incidents" &&
+          key !== "extension-reviews"
         )
           goToTab(key);
       }}

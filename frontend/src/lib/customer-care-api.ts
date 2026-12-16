@@ -241,13 +241,15 @@ export interface ExtensionHistoryItem {
   newEndDate: string;
   extraDays: number;
   amount: number;
-  status: "pending" | "applied" | "expired" | "cancelled" | "failed";
+  status: "pending" | "applied" | "expired" | "cancelled" | "failed" | "awaiting_review" | "rejected";
   paymentStatus?: string | null;
   paymentId?: string | null;
   checkoutUrl?: string | null;
   expiresAt: string;
   appliedAt?: string | null;
   note?: string | null;
+  reviewReason?: string | null;
+  reviewNote?: string | null;
   createdAt: string;
   isHoldActive?: boolean;
 }

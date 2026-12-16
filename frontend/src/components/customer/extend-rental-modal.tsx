@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CalendarPlus, Clock, Loader2, X } from "lucide-react";
+import { CalendarPlus, Clock, Loader2, ShieldCheck, X } from "lucide-react";
 import {
   cancelPendingExtension,
   createExtensionPayment,
@@ -54,7 +54,11 @@ export function ExtendRentalModal({ bookingId, rentalEndDate, onClose, onChanged
     void getBookingExtensions(bookingId).then((res) => {
       if (!active) return;
       const current = res?.success
-        ? res.data?.find((row) => row.status === "pending" && new Date(row.expiresAt).getTime() > Date.now()) ?? null
+        ? res.data?.find(
+            (row) =>
+              (row.status === "pending" || row.status === "awaiting_review") &&
+              new Date(row.expiresAt).getTime() > Date.now(),
+          ) ?? null
         : null;
       setPending(current);
       setLoading(false);
@@ -91,6 +95,13 @@ export function ExtendRentalModal({ bookingId, rentalEndDate, onClose, onChanged
       setError(res?.message ?? "Không thể tạo yêu cầu gia hạn. Vui lòng thử lại.");
       return;
     }
+    if (res.data.requiresReview) {
+      onChanged(
+        `Đã gửi yêu cầu gia hạn đến ${formatDate(res.data.newEndDate)}. Cửa hàng sẽ kiểm tra kho và phản hồi; bạn chưa cần thanh toán.`,
+      );
+      onClose();
+      return;
+    }
     if (res.data.applied || !res.data.checkoutUrl) {
       onChanged(`Đã gia hạn đến ${formatDate(res.data.newEndDate)}.`);
       onClose();
@@ -108,7 +119,11 @@ export function ExtendRentalModal({ bookingId, rentalEndDate, onClose, onChanged
       setError(res?.message ?? "Không thể huỷ yêu cầu gia hạn.");
       return;
     }
-    onChanged("Đã huỷ yêu cầu gia hạn, ngày trả giữ nguyên.");
+    onChanged(
+      pending?.status === "awaiting_review"
+        ? "Đã rút yêu cầu gia hạn, ngày trả giữ nguyên."
+        : "Đã huỷ yêu cầu gia hạn, ngày trả giữ nguyên.",
+    );
     onClose();
   }
 
@@ -130,6 +145,31 @@ export function ExtendRentalModal({ bookingId, rentalEndDate, onClose, onChanged
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-10 text-sm text-stone-500">
             <Loader2 className="h-4 w-4 animate-spin" /> Đang tải...
+          </div>
+        ) : pending?.status === "awaiting_review" ? (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <ShieldCheck className="h-4 w-4" /> Yêu cầu gia hạn đang chờ cửa hàng duyệt
+              </p>
+              <p className="mt-1">
+                Gia hạn {pending.extraDays} ngày đến <strong>{formatDate(pending.newEndDate)}</strong> · phí dự kiến{" "}
+                <strong>{formatVND(pending.amount)}</strong>
+              </p>
+              <p className="mt-2 text-xs leading-relaxed">
+                Những ngày này đã có khách đặt trước. Cửa hàng sẽ kiểm tra kho; nếu sắp xếp được, bạn sẽ nhận thông báo kèm
+                link thanh toán. Trong lúc chờ, hạn trả vẫn là {formatDate(pending.previousEndDate)}.
+              </p>
+            </div>
+            {error && <p className="text-sm text-red-600">{error}</p>}
+            <button
+              type="button"
+              onClick={() => void handleCancelPending()}
+              disabled={submitting}
+              className="inline-flex w-full items-center justify-center rounded-xl border border-sand px-5 py-3 text-sm font-semibold text-stone-600 transition hover:bg-stone-50 disabled:opacity-60"
+            >
+              {submitting ? "Đang rút..." : "Rút yêu cầu"}
+            </button>
           </div>
         ) : pending ? (
           <div className="space-y-4">
@@ -209,13 +249,24 @@ export function ExtendRentalModal({ bookingId, rentalEndDate, onClose, onChanged
                     <span>Phí gia hạn</span>
                     <span className="tabular-nums text-lotus">{formatVND(quote.amount)}</span>
                   </div>
+                  {quote.requiresReview && (
+                    <div className="mt-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs leading-relaxed text-sky-900">
+                      <p className="font-semibold">Những ngày này đã có khách đặt trước</p>
+                      <p className="mt-1">
+                        Đơn đặt trước được ưu tiên nên chưa gia hạn tự động được. Bạn có thể gửi yêu cầu để cửa hàng kiểm tra kho
+                        — chưa cần thanh toán, hạn trả hiện tại giữ nguyên trong lúc chờ.
+                      </p>
+                    </div>
+                  )}
                 </div>
               ) : null}
             </div>
 
-            <p className="text-xs text-stone-500">
-              Bấm thanh toán, hệ thống giữ lịch cho bạn trong 30 phút. Quá thời gian mà chưa thanh toán thì ngày trả trở về như cũ.
-            </p>
+            {!quote?.requiresReview && (
+              <p className="text-xs text-stone-500">
+                Bấm thanh toán, hệ thống giữ lịch cho bạn trong 30 phút. Quá thời gian mà chưa thanh toán thì ngày trả trở về như cũ.
+              </p>
+            )}
             {error && <p className="text-sm text-red-600">{error}</p>}
 
             <button
@@ -226,8 +277,10 @@ export function ExtendRentalModal({ bookingId, rentalEndDate, onClose, onChanged
             >
               <CalendarPlus className="h-4 w-4" />
               {submitting
-                ? "Đang tạo thanh toán..."
-                : quote && quote.amount > 0
+                ? "Đang xử lý..."
+                : quote?.requiresReview
+                  ? "Gửi yêu cầu cho cửa hàng"
+                  : quote && quote.amount > 0
                   ? `Thanh toán ${formatVND(quote.amount)}`
                   : "Xác nhận gia hạn"}
             </button>

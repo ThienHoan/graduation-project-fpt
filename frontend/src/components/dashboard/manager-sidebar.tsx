@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   ArrowLeftRight,
+  CalendarClock,
   XCircle,
   Shirt,
   Sparkles,
@@ -59,6 +60,7 @@ export const MANAGER_NAV_GROUPS: NavGroupConfig[] = [
     items: [
       { key: "assets", label: "Gán tài sản", icon: ArrowLeftRight, href: "/dashboard/manager#assets" },
       { key: "incidents", label: "Sự cố đổi mẫu", icon: AlertTriangle, href: "/dashboard/manager/incidents" },
+      { key: "extension-reviews", label: "Duyệt gia hạn", icon: CalendarClock, href: "/dashboard/manager/extensions" },
       { key: "complaints", label: "Khiếu nại & Tranh chấp", icon: ShieldCheck, href: "/dashboard/manager#complaints", badge: "complaints" },
       { key: "rejected-handovers", label: "Từ chối bàn giao", icon: XCircle, href: "/dashboard/manager#rejected-handovers" },
     ],

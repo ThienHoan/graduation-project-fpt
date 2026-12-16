@@ -29,6 +29,7 @@ import { BookingComplaintsService } from "./booking-complaints.service";
 import { CreateChangeRequestDto } from "./dto/change-request.dto";
 import { CreateComplaintDto, ResolveComplaintDto } from "./dto/complaint.dto";
 import { ManagerIncidentActionDto } from "./dto/manager-incident-action.dto";
+import { ExtensionReviewDto } from "./dto/extension-review.dto";
 
 interface RawResponse {
   setHeader(name: string, value: string): void;
@@ -290,6 +291,26 @@ export class BookingsController {
     @Body() dto: SubmitReturnDto,
   ) {
     return this.bookingsService.submitReturnEvidence(id, dto, user);
+  }
+
+  /** Hàng đợi gia hạn trùng đơn đặt trước, kèm tình trạng kho hiện tại (đặt TRƯỚC `staff/:id`). */
+  @Get("staff/extension-reviews")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("manager_owner", "admin")
+  listExtensionReviews(@Query("status") status?: string) {
+    return this.extensions.listForReview({ status });
+  }
+
+  /** Quản lý từ chối gia hạn: ngày trả giữ nguyên, ưu tiên đơn đặt trước. Duyệt: POST /payments/extensions/:id/approve. */
+  @Post("staff/extension-reviews/:extensionId/reject")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("manager_owner", "admin")
+  rejectExtensionReview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("extensionId", ParseUUIDPipe) extensionId: string,
+    @Body() dto: ExtensionReviewDto,
+  ) {
+    return this.extensions.rejectReview(extensionId, user.id, dto?.note);
   }
 
   // §13.2 Manager/Staff xem + xử lý sự cố (đặt TRƯỚC `staff/:id`).

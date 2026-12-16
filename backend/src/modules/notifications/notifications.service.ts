@@ -163,6 +163,34 @@ const DEFAULT_TEMPLATES: NotificationTemplateMap = {
     channels: ["inApp"],
     enabled: true,
   },
+  "booking.extension_review_pending": {
+    subject: "Yêu cầu gia hạn đang chờ cửa hàng kiểm tra",
+    title: "Gia hạn chờ duyệt",
+    body: "Ngày bạn muốn gia hạn đơn {{bookingCode}} (đến {{endDate}}) đã có khách khác đặt trước. Cửa hàng sẽ kiểm tra kho và phản hồi sớm; bạn chưa cần thanh toán. Hạn trả hiện tại vẫn giữ nguyên.",
+    channels: ["inApp", "email"],
+    enabled: true,
+  },
+  "booking.extension_approved": {
+    subject: "Cửa hàng đã duyệt yêu cầu gia hạn",
+    title: "Gia hạn đã được duyệt",
+    body: "Cửa hàng đã duyệt gia hạn đơn {{bookingCode}} đến {{endDate}}. Vui lòng thanh toán phí {{amount}}đ trước {{note}} để hoàn tất; quá hạn lịch sẽ được trả lại.",
+    channels: ["inApp", "email"],
+    enabled: true,
+  },
+  "booking.extension_rejected": {
+    subject: "Yêu cầu gia hạn chưa thể đáp ứng",
+    title: "Gia hạn không được duyệt",
+    body: "Rất tiếc, cửa hàng chưa thể gia hạn đơn {{bookingCode}} vì những ngày này đã có khách đặt trước. Hạn trả vẫn là {{endDate}}. {{note}}",
+    channels: ["inApp", "email"],
+    enabled: true,
+  },
+  "booking.staff.extension_review": {
+    subject: "Có yêu cầu gia hạn cần duyệt",
+    title: "Gia hạn trùng đơn đặt trước",
+    body: "Đơn {{bookingCode}} xin gia hạn đến {{endDate}} nhưng trùng lịch đơn đã đặt trước ({{note}}). Vui lòng kiểm tra kho và duyệt hoặc từ chối.",
+    channels: ["inApp"],
+    enabled: true,
+  },
   "booking.staff.extension_refund": {
     subject: "Cần hoàn phí gia hạn thủ công",
     title: "Hoàn phí gia hạn",
@@ -575,7 +603,7 @@ export class NotificationsService {
 
   async sendBookingNotification(input: {
     userId: string;
-    templateKey: "booking.created" | "booking.status_changed" | "booking.payment_received" | "booking.cancelled" | "booking.pickup_reminder" | "booking.return_reminder" | "booking.review_invite" | "booking.asset_issue" | "booking.extension_applied" | "booking.extension_expired" | "booking.overdue" | "booking.incident_action_required" | "booking.incident_resolved" | "booking.incident_proposal_email" | "booking.incident_removed_email" | "booking.incident_cancelled_email";
+    templateKey: "booking.created" | "booking.status_changed" | "booking.payment_received" | "booking.cancelled" | "booking.pickup_reminder" | "booking.return_reminder" | "booking.review_invite" | "booking.asset_issue" | "booking.extension_applied" | "booking.extension_expired" | "booking.extension_review_pending" | "booking.extension_approved" | "booking.extension_rejected" | "booking.overdue" | "booking.incident_action_required" | "booking.incident_resolved" | "booking.incident_proposal_email" | "booking.incident_removed_email" | "booking.incident_cancelled_email";
     bookingId: string;
     garmentName?: string | null;
     startDate?: string;
@@ -635,7 +663,7 @@ export class NotificationsService {
   }
 
   async notifyStaffBooking(input: {
-    templateKey: "booking.staff.created" | "booking.staff.cancelled" | "booking.staff.paid" | "booking.staff.confirmed" | "booking.staff.asset_assigned" | "booking.staff.asset_unavailable" | "booking.staff.extension_refund" | "booking.staff.incident_open" | "booking.staff.payment_unmatched";
+    templateKey: "booking.staff.created" | "booking.staff.cancelled" | "booking.staff.paid" | "booking.staff.confirmed" | "booking.staff.asset_assigned" | "booking.staff.asset_unavailable" | "booking.staff.extension_refund" | "booking.staff.extension_review" | "booking.staff.incident_open" | "booking.staff.payment_unmatched";
     bookingId: string;
     customerName?: string | null;
     garmentName?: string | null;
