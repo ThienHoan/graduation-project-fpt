@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StaffPortalShell } from "@/components/heritage/ui";
 import { useRealtimeInvalidation } from "@/lib/use-realtime-invalidation";
 import { uploadFile } from "@/lib/upload";
+import { MediaEvidenceUploader } from "@/components/common/media-evidence-uploader";
 import {
   getStaffReturnBookings,
   getBookingInspections,
@@ -1668,62 +1669,28 @@ async function handleComplete(finalAssetStatus: string) {
               </p>
             )}
             {form.status === "damaged" && (
-              <div className="flex flex-col gap-2 rounded-lg border border-dashed border-sand bg-white p-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="cursor-pointer rounded-lg border border-sand bg-white px-2.5 py-1 text-[11px] font-semibold text-lotus transition hover:bg-parchment">
-                    {uploadingAccPhoto === acc.id ? "Đang tải..." : "+ Ảnh hư hỏng"}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      multiple
-                      hidden
-                      disabled={uploadingAccPhoto === acc.id}
-                      onChange={(e) => {
-                        void handleAccPhotoSelect(acc.id, e.target.files);
-                        e.target.value = "";
-                      }}
-                    />
-                  </label>
-                  <span className="text-[11px] text-stone-500">
-                    Tối đa 5 ảnh ({form.images.length}/5)
-                  </span>
-                </div>
-                {form.images.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {form.images.map((url, idx) => (
-                      <div key={`${url}-${idx}`} className="relative h-14 w-14 overflow-hidden rounded-lg border border-sand">
-                        <button
-                          type="button"
-                          onClick={() => setLightboxUrl(url)}
-                          className="h-full w-full"
-                          title="Bấm để phóng to"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={url} alt={`Ảnh hư hỏng ${idx + 1}`} className="h-full w-full object-cover" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setAccInspect((prev) => {
-                              const current = prev[acc.id] ?? form;
-                              return {
-                                ...prev,
-                                [acc.id]: {
-                                  ...current,
-                                  images: current.images.filter((_, i) => i !== idx),
-                                },
-                              };
-                            })
-                          }
-                          className="absolute right-0.5 top-0.5 rounded-full bg-black/60 px-1.5 text-xs leading-5 text-white"
-                          aria-label={`Xóa ảnh ${idx + 1}`}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              <div className="rounded-lg border border-dashed border-sand bg-white p-2.5">
+                <MediaEvidenceUploader
+                  purpose="handover"
+                  urls={form.images}
+                  onChange={(nextUrls) =>
+                    setAccInspect((prev) => {
+                      const current = prev[acc.id] ?? form;
+                      return {
+                        ...prev,
+                        [acc.id]: { ...current, images: nextUrls },
+                      };
+                    })
+                  }
+                  maxFiles={5}
+                  allowVideo
+                  onUploadingChange={(isUp) => setUploadingAccPhoto(isUp ? acc.id : null)}
+                  onError={(msg) => setErrorMsg(msg)}
+                  label="Ảnh / Video hư hỏng phụ kiện"
+                  emptyText="Chưa có ảnh/video hư hỏng. Có thể chụp bằng Webcam, Camera ĐT hoặc tải file."
+                  webcamTitle="Chụp ảnh / Quay video hư hỏng phụ kiện"
+                  webcamSubtitle={`Phụ kiện: ${acc.accessoryName ?? "Phụ kiện"}`}
+                />
               </div>
             )}
           </div>

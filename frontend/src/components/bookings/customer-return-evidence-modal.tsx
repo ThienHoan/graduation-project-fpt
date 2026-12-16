@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, Upload, CheckCircle2, Camera, ShieldCheck, Trash2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { X, CheckCircle2, Camera, ShieldCheck } from "lucide-react";
 import { submitBookingReturnEvidence, type BookingResponse } from "@/lib/api";
-import { uploadFile } from "@/lib/upload";
+import { MediaEvidenceUploader } from "@/components/common/media-evidence-uploader";
 
 type Props = {
   booking: BookingResponse | null;
@@ -30,38 +31,15 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
     setFormError(null);
   }, [booking]);
 
-  if (!booking) return null;
+  if (!booking || typeof document === "undefined") return null;
 
   const isLocked = Boolean(booking.returnEvidence?.receivedAt);
-
-  async function handleSelectFiles(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = "";
-    if (files.length === 0) return;
-    if (images.length + files.length > 10) {
-      setFormError("Chỉ được tải lên tối đa 10 ảnh gửi trả.");
-      return;
-    }
-    setUploading(true);
-    setFormError(null);
-    try {
-      const uploaded: string[] = [];
-      for (const file of files) {
-        uploaded.push(await uploadFile(file, "return-evidence"));
-      }
-      setImages((prev) => [...prev, ...uploaded]);
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Tải ảnh thất bại.");
-    } finally {
-      setUploading(false);
-    }
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!booking) return;
     if (images.length < 2) {
-      setFormError("Vui lòng chụp ít nhất 2 ảnh: (1) toàn cảnh trang phục & phụ kiện, (2) gói hàng đã niêm phong.");
+      setFormError("Vui lòng chụp/tải ít nhất 2 ảnh hoặc video: (1) toàn cảnh trang phục & phụ kiện, (2) gói hàng đã niêm phong.");
       return;
     }
     setSubmitting(true);
@@ -90,8 +68,8 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+  return createPortal(
+    <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
       <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-sand bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-sand px-5 py-4">
           <div className="flex items-center gap-2">
@@ -134,49 +112,20 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
           )}
 
           <div>
-            <div className="mb-2 flex items-center justify-between">
-              <label className="font-semibold text-ink">
-                Ảnh hiện trạng &amp; gói hàng ({images.length}/10 — tối thiểu 2 ảnh)
-              </label>
-              {!isLocked && (
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-lotus/40 bg-lotus/5 px-3 py-1.5 font-semibold text-lotus hover:bg-lotus/10">
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>{uploading ? "Đang tải..." : "Chọn ảnh"}</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    multiple
-                    disabled={uploading || submitting}
-                    onChange={handleSelectFiles}
-                    className="hidden"
-                  />
-                </label>
-              )}
-            </div>
-
-            {images.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-sand bg-parchment/40 p-6 text-center text-stone-500">
-                Chưa có ảnh nào. Vui lòng chụp rõ trang phục, phụ kiện và gói hàng đã đóng gói.
-              </div>
-            ) : (
-              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
-                {images.map((url, idx) => (
-                  <div key={`${url}-${idx}`} className="group relative aspect-square overflow-hidden rounded-lg border border-sand bg-parchment">
-                    <img src={url} alt={`Ảnh gửi trả ${idx + 1}`} className="h-full w-full object-cover" />
-                    {!isLocked && (
-                      <button
-                        type="button"
-                        onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
-                        className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white opacity-0 transition group-hover:opacity-100"
-                        title="Xóa ảnh"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+            <MediaEvidenceUploader
+              purpose="return-evidence"
+              urls={images}
+              onChange={setImages}
+              maxFiles={10}
+              allowVideo
+              disabled={isLocked || submitting}
+              onUploadingChange={setUploading}
+              onError={(msg) => setFormError(msg)}
+              label="Ảnh / Video hiện trạng & gói hàng (tối thiểu 2 tệp)"
+              emptyText="Chưa có tệp nào. Hãy chụp/quay rõ trang phục, phụ kiện và gói hàng đã niêm phong."
+              webcamTitle="Chụp ảnh / Quay video bằng chứng gửi trả (Lớp 2)"
+              webcamSubtitle="Ghi lại hiện trạng trang phục & gói hàng trước khi gửi trả"
+            />
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
@@ -244,6 +193,7 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

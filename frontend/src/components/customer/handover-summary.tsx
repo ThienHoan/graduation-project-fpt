@@ -1,4 +1,9 @@
+"use client";
+
+import { useState } from "react";
 import type { BookingHandover } from "@/lib/api";
+import { MediaLightbox } from "@/components/common/media-lightbox";
+import { isVideoUrl } from "@/lib/media";
 import { ClipboardCheck, CheckCircle2, Circle, ShieldAlert } from "lucide-react";
 
 type Props = {
@@ -21,6 +26,8 @@ const USAGE_TERMS = [
 ];
 
 export function HandoverSummary({ handover, compact = false }: Props) {
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
   if (!handover || !handover.status) {
     return (
       <section className="rounded-2xl border border-dashed border-sand bg-mist p-5">
@@ -49,7 +56,7 @@ export function HandoverSummary({ handover, compact = false }: Props) {
             </ul>
           </div>
         )}
-      </section>
+        </section>
     );
   }
 
@@ -123,10 +130,27 @@ export function HandoverSummary({ handover, compact = false }: Props) {
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-stone-500">Ảnh tại thời điểm bàn giao</p>
           <div className="mt-3 flex flex-wrap gap-3">
             {handover.images.map((image, index) => (
-              <a key={`${image}-${index}`} href={image} target="_blank" rel="noreferrer" className="group block overflow-hidden rounded-xl border border-sand bg-mist transition hover:border-lotus hover:shadow-sm">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={image} alt={`Ảnh bàn giao ${index + 1}`} className="h-24 w-24 object-cover" />
-              </a>
+              isVideoUrl(image) ? (
+                <video
+                  key={`${image}-${index}`}
+                  src={image}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="h-24 w-32 rounded-xl border border-sand bg-black object-cover"
+                />
+              ) : (
+                <button
+                  key={`${image}-${index}`}
+                  type="button"
+                  onClick={() => setLightboxIndex(index)}
+                  className="group block cursor-zoom-in overflow-hidden rounded-xl border border-sand bg-mist transition hover:border-lotus hover:shadow-sm"
+                  title="Bấm để xem ảnh phóng to"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={image} alt={`Ảnh bàn giao ${index + 1}`} className="h-24 w-24 object-cover" />
+                </button>
+              )
             ))}
           </div>
         </div>
@@ -158,6 +182,18 @@ export function HandoverSummary({ handover, compact = false }: Props) {
           </p>
         )}
       </div>
+      <MediaLightbox
+        urls={handover.images}
+        activeIndex={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+        onChangeIndex={setLightboxIndex}
+      />
+      <MediaLightbox
+        urls={handover.images}
+        activeIndex={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+        onChangeIndex={setLightboxIndex}
+      />
     </section>
   );
 }
