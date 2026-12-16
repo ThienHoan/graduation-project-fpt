@@ -49,8 +49,8 @@ function policies(): Record<UploadPurpose, UploadPolicy> {
     handover: {
       bucket: configuredBucket("SUPABASE_ASSETS_BUCKET", "products"),
       roles: ["staff", "manager_owner", "admin"],
-      maxBytes: MAX_IMAGE_BYTES,
-      allowVideo: false,
+      maxBytes: MAX_VIDEO_BYTES,
+      allowVideo: true,
       deletable: false,
     },
     "refund-proof": {
@@ -70,16 +70,16 @@ function policies(): Record<UploadPurpose, UploadPolicy> {
     "return-evidence": {
       bucket: configuredBucket("SUPABASE_ASSETS_BUCKET", "products"),
       roles: ["customer", "staff", "manager_owner", "admin"],
-      maxBytes: MAX_IMAGE_BYTES,
-      allowVideo: false,
+      maxBytes: MAX_VIDEO_BYTES,
+      allowVideo: true,
       deletable: false,
     },
-    // Biên bản nhận kiện trả (Lớp 2.5): chỉ nhân viên/quản lý chụp kiện CHƯA MỞ.
+    // Biên bản nhận kiện trả (Lớp 2.5): chỉ nhân viên/quản lý chụp/quay kiện CHƯA MỞ.
     "return-package": {
       bucket: configuredBucket("SUPABASE_ASSETS_BUCKET", "products"),
       roles: ["staff", "manager_owner", "admin"],
-      maxBytes: MAX_IMAGE_BYTES,
-      allowVideo: false,
+      maxBytes: MAX_VIDEO_BYTES,
+      allowVideo: true,
       deletable: false,
     },
   };
@@ -172,10 +172,16 @@ export async function POST(req: NextRequest) {
     if (!policy || !file || typeof file === "string") return errorResponse("Invalid upload purpose or file", 400);
     if (!policy.roles.includes(identity.role)) return errorResponse("You are not allowed to upload this file", 403);
 
-    const contentType = file.type.toLowerCase();
+    const contentType = file.type.split(";")[0].trim().toLowerCase();
     const isImage = IMAGE_TYPES.has(contentType);
     const isVideo = VIDEO_TYPES.has(contentType);
-    if ((!isImage && (!isVideo || !policy.allowVideo)) || file.size <= 0 || file.size > policy.maxBytes || (isVideo && file.size > MAX_VIDEO_BYTES)) {
+    if (
+      (!isImage && (!isVideo || !policy.allowVideo)) ||
+      file.size <= 0 ||
+      file.size > policy.maxBytes ||
+      (isImage && file.size > MAX_IMAGE_BYTES) ||
+      (isVideo && file.size > MAX_VIDEO_BYTES)
+    ) {
       return errorResponse("Unsupported file type or size", 400);
     }
     if (!(await hasValidSignature(file, contentType))) return errorResponse("File content does not match its type", 400);

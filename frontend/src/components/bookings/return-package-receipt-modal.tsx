@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, Upload, PackageCheck, PackageX, PackageOpen, Store, ShieldCheck, Trash2, AlertTriangle } from "lucide-react";
+import { createPortal } from "react-dom";
+import { X, PackageCheck, PackageX, PackageOpen, Store, ShieldCheck, AlertTriangle } from "lucide-react";
 import {
   markBookingReturned,
   type BookingResponse,
   type ReturnPackageCondition,
   type ReturnPackageReceipt,
 } from "@/lib/api";
-import { uploadFile } from "@/lib/upload";
+import { MediaEvidenceUploader } from "@/components/common/media-evidence-uploader";
+import { MediaLightbox } from "@/components/common/media-lightbox";
+import { isVideoUrl } from "@/lib/media";
 
 /** Phải khớp backend RETURN_PACKAGE_MIN_IMAGES. */
 const MIN_PACKAGE_IMAGES = 2;
@@ -69,6 +72,7 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [customerLightboxIndex, setCustomerLightboxIndex] = useState<number | null>(null);
 
   useEffect(() => {
     if (!booking) return;
@@ -78,31 +82,10 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
     setFormError(null);
   }, [booking]);
 
-  if (!booking) return null;
+  if (!booking || typeof document === "undefined") return null;
 
   const customerEvidence = booking.returnEvidence;
   const needsImages = condition !== null && condition !== "in_person";
-
-  async function handleSelectFiles(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = "";
-    if (files.length === 0) return;
-    if (images.length + files.length > MAX_PACKAGE_IMAGES) {
-      setFormError(`Chỉ được tải lên tối đa ${MAX_PACKAGE_IMAGES} ảnh kiện hàng.`);
-      return;
-    }
-    setUploading(true);
-    setFormError(null);
-    try {
-      const uploaded: string[] = [];
-      for (const file of files) uploaded.push(await uploadFile(file, "return-package"));
-      setImages((prev) => [...prev, ...uploaded]);
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Tải ảnh thất bại.");
-    } finally {
-      setUploading(false);
-    }
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -147,8 +130,8 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+  return createPortal(
+    <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-sand bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-sand px-5 py-4">
           <div className="flex items-center gap-2">
@@ -188,9 +171,20 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
               <p className="mt-0.5 text-[11px] text-stone-500">Đối chiếu kiện đang nhận với ảnh khách đã gửi.</p>
               <div className="mt-2 grid grid-cols-5 gap-2">
                 {customerEvidence.images.slice(0, 10).map((url, idx) => (
-                  <a key={`${url}-${idx}`} href={url} target="_blank" rel="noreferrer" className="block aspect-square overflow-hidden rounded-lg border border-sand">
-                    <img src={url} alt={`Ảnh khách gửi ${idx + 1}`} className="h-full w-full object-cover" />
-                  </a>
+                  <div key={`${url}-${idx}`} className="aspect-square overflow-hidden rounded-lg border border-sand bg-white">
+                    {isVideoUrl(url) ? (
+                      <video src={url} controls playsInline preload="metadata" className="h-full w-full bg-black object-cover" />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setCustomerLightboxIndex(idx)}
+                        className="block h-full w-full cursor-zoom-in"
+                        title="Bấm để xem ảnh phóng to"
+                      >
+                        <img src={url} alt={`Ảnh khách gửi ${idx + 1}`} className="h-full w-full object-cover" />
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             </div>
@@ -225,46 +219,20 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
           </div>
 
           {needsImages && (
-            <div>
-              <div className="mb-2 flex items-center justify-between">
-                <label className="font-semibold text-ink">
-                  Ảnh kiện CHƯA MỞ ({images.length}/{MAX_PACKAGE_IMAGES} — tối thiểu {MIN_PACKAGE_IMAGES})
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-lotus/40 bg-lotus/5 px-3 py-1.5 font-semibold text-lotus hover:bg-lotus/10">
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>{uploading ? "Đang tải..." : "Chọn ảnh"}</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    multiple
-                    disabled={uploading || submitting}
-                    onChange={handleSelectFiles}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-              {images.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-sand bg-parchment/40 p-6 text-center text-stone-500">
-                  Chụp (1) tem/nhãn vận đơn và niêm phong, (2) toàn cảnh 4 mặt kiện, (3) chỗ móp/rách nếu có.
-                </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5">
-                  {images.map((url, idx) => (
-                    <div key={`${url}-${idx}`} className="group relative aspect-square overflow-hidden rounded-lg border border-sand bg-parchment">
-                      <img src={url} alt={`Ảnh kiện ${idx + 1}`} className="h-full w-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => setImages((prev) => prev.filter((_, i) => i !== idx))}
-                        className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white opacity-0 transition group-hover:opacity-100"
-                        title="Xóa ảnh"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <MediaEvidenceUploader
+              purpose="return-package"
+              urls={images}
+              onChange={setImages}
+              maxFiles={MAX_PACKAGE_IMAGES}
+              allowVideo
+              disabled={submitting}
+              onUploadingChange={setUploading}
+              onError={(msg) => setFormError(msg)}
+              label={`Ảnh / Video kiện CHƯA MỞ (tối thiểu ${MIN_PACKAGE_IMAGES} tệp)`}
+              emptyText="Chụp/quay (1) tem/nhãn vận đơn và niêm phong, (2) toàn cảnh 4 mặt kiện, (3) chỗ móp/rách nếu có."
+              webcamTitle="Chụp ảnh / Quay video kiện trả (Lớp 2.5)"
+              webcamSubtitle="Ghi lại tình trạng kiện hàng trước khi mở"
+            />
           )}
 
           <div>
@@ -294,7 +262,14 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
           </div>
         </form>
       </div>
-    </div>
+      <MediaLightbox
+        urls={customerEvidence?.images.slice(0, 10) ?? []}
+        activeIndex={customerLightboxIndex}
+        onClose={() => setCustomerLightboxIndex(null)}
+        onChangeIndex={setCustomerLightboxIndex}
+      />
+    </div>,
+    document.body,
   );
 }
 
@@ -308,6 +283,7 @@ export function ReturnPackageReceiptView({
   title?: string;
   audience?: "staff" | "customer";
 }) {
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   if (!receipt) return null;
   const tone = receipt.suspicious ? "border-amber-300 bg-amber-50" : "border-sand bg-parchment/40";
   return (
@@ -330,12 +306,29 @@ export function ReturnPackageReceiptView({
       {receipt.images.length > 0 && (
         <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-6">
           {receipt.images.map((url, idx) => (
-            <a key={`${url}-${idx}`} href={url} target="_blank" rel="noreferrer" className="block aspect-square overflow-hidden rounded-lg border border-sand">
-              <img src={url} alt={`Ảnh kiện ${idx + 1}`} className="h-full w-full object-cover" />
-            </a>
+            <div key={`${url}-${idx}`} className="aspect-square overflow-hidden rounded-lg border border-sand bg-white">
+              {isVideoUrl(url) ? (
+                <video src={url} controls playsInline preload="metadata" className="h-full w-full bg-black object-cover" />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setLightboxIndex(idx)}
+                  className="block h-full w-full cursor-zoom-in"
+                  title="Bấm để xem ảnh phóng to"
+                >
+                  <img src={url} alt={`Ảnh kiện ${idx + 1}`} className="h-full w-full object-cover" />
+                </button>
+              )}
+            </div>
           ))}
         </div>
       )}
+      <MediaLightbox
+        urls={receipt.images}
+        activeIndex={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+        onChangeIndex={setLightboxIndex}
+      />
     </div>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { X, AlertCircle, Upload, Trash2, MessageSquare, Clock, Info, ShieldAlert } from "lucide-react";
+import { createPortal } from "react-dom";
+import { X, AlertCircle, MessageSquare, Clock, Info, ShieldAlert } from "lucide-react";
 import {
   createBookingComplaint,
   getBookingComplaints,
@@ -12,7 +13,9 @@ import {
   type ComplaintResolutionOption,
   type InspectionSessionResponse,
 } from "@/lib/api";
-import { uploadFile } from "@/lib/upload";
+import { MediaEvidenceUploader } from "@/components/common/media-evidence-uploader";
+import { MediaLightbox } from "@/components/common/media-lightbox";
+import { isVideoUrl } from "@/lib/media";
 
 type Props = {
   booking: BookingResponse | null;
@@ -89,6 +92,7 @@ export function CustomerComplaintModal({
   const [formError, setFormError] = useState<string | null>(null);
   const [history, setHistory] = useState<BookingComplaintResponse[]>([]);
   const [sessions, setSessions] = useState<InspectionSessionResponse[]>([]);
+  const [historyLightbox, setHistoryLightbox] = useState<{ urls: string[]; index: number } | null>(null);
 
   const eligibility = useMemo(() => {
     if (!booking) {
@@ -239,34 +243,11 @@ export function CustomerComplaintModal({
     }
   }, [category, hasUsedNotLikedExchange, resolutionOption]);
 
-  if (!booking) return null;
+  if (!booking || typeof document === "undefined") return null;
 
   const isDeliveryIssue =
     category === "delivery_mismatch" || category === "delivery_damage" || category === "not_liked";
   const selectedCategoryMeta = ALL_CATEGORY_OPTIONS.find((c) => c.value === category);
-
-  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = "";
-    if (files.length === 0) return;
-    if (evidenceImages.length + files.length > 10) {
-      setFormError("Chỉ được tải lên tối đa 10 tệp bằng chứng.");
-      return;
-    }
-    setUploading(true);
-    setFormError(null);
-    try {
-      const uploaded: string[] = [];
-      for (const file of files) {
-        uploaded.push(await uploadFile(file, "complaint"));
-      }
-      setEvidenceImages((prev) => [...prev, ...uploaded]);
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Tải tệp bằng chứng thất bại.");
-    } finally {
-      setUploading(false);
-    }
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -319,8 +300,8 @@ export function CustomerComplaintModal({
     }
   }
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+  return createPortal(
+    <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-sand bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-sand px-5 py-4">
           <div className="flex items-center gap-2">
@@ -416,6 +397,32 @@ export function CustomerComplaintModal({
                         </span>
                       </div>
                       <p className="mt-1 text-stone-600">{item.description}</p>
+                      {item.evidenceImages && item.evidenceImages.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {item.evidenceImages.map((url, idx) =>
+                            isVideoUrl(url) ? (
+                              <video
+                                key={`${url}-${idx}`}
+                                src={url}
+                                controls
+                                playsInline
+                                preload="metadata"
+                                className="h-14 w-16 rounded border border-sand bg-black object-cover"
+                              />
+                            ) : (
+                              <button
+                                key={`${url}-${idx}`}
+                                type="button"
+                                onClick={() => setHistoryLightbox({ urls: item.evidenceImages, index: idx })}
+                                className="h-14 w-14 cursor-zoom-in overflow-hidden rounded border border-sand bg-white"
+                                title="Bấm để xem ảnh phóng to"
+                              >
+                                <img src={url} alt={`Bằng chứng ${idx + 1}`} className="h-full w-full object-cover" />
+                              </button>
+                            ),
+                          )}
+                        </div>
+                      )}
                       {item.resolvedNote && (
                         <p className="mt-1.5 rounded bg-emerald-50 px-2 py-1 text-[11px] text-emerald-900">
                           <strong>Phản hồi Quản lý:</strong> {item.resolvedNote}
@@ -540,43 +547,20 @@ export function CustomerComplaintModal({
             </div>
 
             <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <label className="font-semibold text-ink">
-                  Ảnh / Video bằng chứng ({evidenceImages.length}/10) {isDeliveryIssue ? "*" : ""}
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-lotus/40 bg-lotus/5 px-3 py-1.5 font-semibold text-lotus hover:bg-lotus/10">
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>{uploading ? "Đang tải..." : "Tải ảnh / video"}</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
-                    multiple
-                    disabled={uploading || submitting}
-                    onChange={handleFileSelect}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-              {evidenceImages.length > 0 && (
-                <div className="grid grid-cols-4 gap-2">
-                  {evidenceImages.map((url, idx) => (
-                    <div key={`${url}-${idx}`} className="group relative aspect-square overflow-hidden rounded-lg border border-sand bg-parchment">
-                      {/\.(mp4|webm|mov)$/i.test(url) ? (
-                        <video src={url} className="h-full w-full object-cover" />
-                      ) : (
-                        <img src={url} alt={`Bằng chứng ${idx + 1}`} className="h-full w-full object-cover" />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setEvidenceImages((prev) => prev.filter((_, i) => i !== idx))}
-                        className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white opacity-0 transition group-hover:opacity-100"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <MediaEvidenceUploader
+                purpose="complaint"
+                urls={evidenceImages}
+                onChange={setEvidenceImages}
+                maxFiles={10}
+                allowVideo
+                disabled={submitting}
+                onUploadingChange={setUploading}
+                onError={(msg) => setFormError(msg)}
+                label={`Ảnh / Video bằng chứng ${isDeliveryIssue ? "*" : ""}`}
+                emptyText="Chưa có tệp bằng chứng. Bạn có thể chụp/quay trực tiếp bằng Webcam, Camera điện thoại hoặc tải file ảnh/video."
+                webcamTitle="Chụp ảnh / Quay video bằng chứng khiếu nại"
+                webcamSubtitle="Ghi lại rõ lỗi sản phẩm hoặc video mở hộp"
+              />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-sand pt-4">
@@ -618,6 +602,15 @@ export function CustomerComplaintModal({
           </form>
         </div>
       </div>
-    </div>
+      <MediaLightbox
+        urls={historyLightbox?.urls ?? []}
+        activeIndex={historyLightbox?.index ?? null}
+        onClose={() => setHistoryLightbox(null)}
+        onChangeIndex={(nextIndex) =>
+          setHistoryLightbox((prev) => (prev ? { ...prev, index: nextIndex } : null))
+        }
+      />
+    </div>,
+    document.body,
   );
 }

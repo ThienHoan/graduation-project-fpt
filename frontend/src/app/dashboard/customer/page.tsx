@@ -1161,6 +1161,36 @@ export default function CustomerDashboardPage() {
                     {/* Handover summary component */}
                     <HandoverSummary handover={activeBooking.handover} compact />
 
+                    {/* Nhắc khách hàng đang thuê có thể chụp ảnh/quay video Lớp 2 trước khi gửi trả */}
+                    {(activeBooking.status === "renting" || activeBooking.status === "overdue") && (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-emerald-900">
+                              Lớp 2 · Bằng chứng trước khi gửi trả ({activeBooking.returnEvidence?.images?.length ?? 0}/10)
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-emerald-800">
+                              {activeBooking.returnEvidence?.images?.length
+                                ? "Đã lưu ảnh/video gửi trả. Bạn có thể xem hoặc cập nhật thêm bằng Webcam, Camera ĐT hoặc tải file trước khi shop nhận kiện."
+                                : "Trước khi gửi trả đồ, hãy chụp ảnh hoặc quay video toàn cảnh trang phục + phụ kiện & gói hàng niêm phong để bảo vệ quyền lợi của bạn."}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setReturnEvidenceBooking(activeBooking)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-3.5 py-2 font-semibold text-white transition hover:bg-emerald-800"
+                          >
+                            <PackageOpen className="h-3.5 w-3.5" />
+                            <span>
+                              {activeBooking.returnEvidence?.images?.length
+                                ? "Xem / Cập nhật Lớp 2"
+                                : "Chụp ảnh / Quay video Lớp 2"}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Minh bạch với khách: biên bản shop nhận kiện CHƯA MỞ khi đồ gửi trả về */}
                     {activeBooking.returnEvidence?.packageReceipt && (
                       <ReturnPackageReceiptView
@@ -1268,10 +1298,10 @@ export default function CustomerDashboardPage() {
                           <PackageOpen className="h-3.5 w-3.5 text-emerald-700" />
                           <span>
                             {activeBooking.returnEvidence?.images?.length
-                              ? `Ảnh gửi trả (${activeBooking.returnEvidence.images.length})`
+                              ? `Bằng chứng Lớp 2 (${activeBooking.returnEvidence.images.length})`
                               : activeBooking.pickupMethod === "delivery"
-                                ? "Chụp ảnh gửi trả"
-                                : "Chụp ảnh gửi trả (Nếu ship)"}
+                                ? "Chụp / Quay gửi trả (Lớp 2)"
+                                : "Chụp / Quay gửi trả (Nếu ship)"}
                           </span>
                         </button>
                       )}

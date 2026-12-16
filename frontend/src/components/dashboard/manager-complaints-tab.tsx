@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   ExternalLink,
+  Maximize2,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -18,6 +19,8 @@ import {
   type ResolveBookingComplaintPayload,
 } from "@/lib/api";
 import { ReturnPackageReceiptView } from "@/components/bookings/return-package-receipt-modal";
+import { MediaLightbox } from "@/components/common/media-lightbox";
+import { isVideoUrl } from "@/lib/media";
 
 const CATEGORY_LABELS: Record<string, string> = {
   delivery_mismatch: "Giao sai mẫu / size / thiếu đồ",
@@ -134,6 +137,7 @@ export function ManagerComplaintsTab({
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<BookingComplaintResponse | null>(null);
+  const [lightbox, setLightbox] = useState<{ urls: string[]; index: number } | null>(null);
   const [action, setAction] = useState<ResolveBookingComplaintPayload["action"]>("mark_awaiting_return");
   const [faultParty, setFaultParty] = useState<ResolveBookingComplaintPayload["faultParty"]>("shop");
   const [adjustedPenalty, setAdjustedPenalty] = useState<string>("0");
@@ -376,22 +380,29 @@ export function ManagerComplaintsTab({
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {item.evidenceImages.map((url, idx) => (
-                        <a
-                          key={`${url}-${idx}`}
-                          href={url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="group relative h-16 w-16 overflow-hidden rounded-lg border border-sand"
-                        >
-                          {/\.(mp4|webm|mov)$/i.test(url) ? (
-                            <video src={url} className="h-full w-full object-cover" />
-                          ) : (
+                        isVideoUrl(url) ? (
+                          <video
+                            key={`${url}-${idx}`}
+                            src={url}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="h-16 w-20 rounded-lg border border-sand bg-black object-cover"
+                          />
+                        ) : (
+                          <button
+                            key={`${url}-${idx}`}
+                            type="button"
+                            onClick={() => setLightbox({ urls: item.evidenceImages, index: idx })}
+                            className="group relative h-16 w-16 cursor-zoom-in overflow-hidden rounded-lg border border-sand bg-white"
+                            title="Bấm để xem ảnh phóng to"
+                          >
                             <img src={url} alt={`Evidence ${idx + 1}`} className="h-full w-full object-cover" />
-                          )}
-                          <span className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100">
-                            <ExternalLink className="h-3.5 w-3.5 text-white" />
-                          </span>
-                        </a>
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition group-hover:opacity-100">
+                              <Maximize2 className="h-3.5 w-3.5 text-white" />
+                            </span>
+                          </button>
+                        )
                       ))}
                     </div>
                   </div>
@@ -409,9 +420,19 @@ export function ManagerComplaintsTab({
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
                           {layer1.map((url, i) => (
-                            <a key={`l1-${i}`} href={url} target="_blank" rel="noreferrer" className="h-14 w-14 overflow-hidden rounded border border-sand bg-white">
-                              <img src={url} alt={`Lớp 1 ${i + 1}`} className="h-full w-full object-cover" />
-                            </a>
+                            isVideoUrl(url) ? (
+                              <video key={`l1-${i}`} src={url} controls playsInline preload="metadata" className="h-14 w-14 rounded border border-sand bg-black object-cover" />
+                            ) : (
+                              <button
+                                key={`l1-${i}`}
+                                type="button"
+                                onClick={() => setLightbox({ urls: layer1, index: i })}
+                                className="h-14 w-14 cursor-zoom-in overflow-hidden rounded border border-sand bg-white"
+                                title="Bấm để xem ảnh phóng to"
+                              >
+                                <img src={url} alt={`Lớp 1 ${i + 1}`} className="h-full w-full object-cover" />
+                              </button>
+                            )
                           ))}
                         </div>
                       )}
@@ -427,9 +448,19 @@ export function ManagerComplaintsTab({
                         <>
                           <div className="flex flex-wrap gap-1.5">
                             {layer2.images.map((url, i) => (
-                              <a key={`l2-${i}`} href={url} target="_blank" rel="noreferrer" className="h-14 w-14 overflow-hidden rounded border border-emerald-300 bg-white">
-                                <img src={url} alt={`Lớp 2 ${i + 1}`} className="h-full w-full object-cover" />
-                              </a>
+                              isVideoUrl(url) ? (
+                                <video key={`l2-${i}`} src={url} controls playsInline preload="metadata" className="h-14 w-14 rounded border border-emerald-300 bg-black object-cover" />
+                              ) : (
+                                <button
+                                  key={`l2-${i}`}
+                                  type="button"
+                                  onClick={() => setLightbox({ urls: layer2.images, index: i })}
+                                  className="h-14 w-14 cursor-zoom-in overflow-hidden rounded border border-emerald-300 bg-white"
+                                  title="Bấm để xem ảnh phóng to"
+                                >
+                                  <img src={url} alt={`Lớp 2 ${i + 1}`} className="h-full w-full object-cover" />
+                                </button>
+                              )
                             ))}
                           </div>
                           {(layer2.carrierName || layer2.trackingCode) && (
@@ -450,11 +481,25 @@ export function ManagerComplaintsTab({
                       ) : (
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap gap-1.5">
-                            {layer3.flatMap((s) => s.photos).map((p) => (
-                              <a key={p.id} href={p.imageUrl} target="_blank" rel="noreferrer" className="h-14 w-14 overflow-hidden rounded border border-lotus/30 bg-white">
-                                <img src={p.imageUrl} alt="Lớp 3" className="h-full w-full object-cover" />
-                              </a>
-                            ))}
+                            {(() => {
+                              const l3Photos = layer3.flatMap((s) => s.photos);
+                              const l3Urls = l3Photos.map((p) => p.imageUrl);
+                              return l3Photos.map((p, i) =>
+                                isVideoUrl(p.imageUrl) ? (
+                                  <video key={p.id} src={p.imageUrl} controls playsInline preload="metadata" className="h-14 w-14 rounded border border-lotus/30 bg-black object-cover" />
+                                ) : (
+                                  <button
+                                    key={p.id}
+                                    type="button"
+                                    onClick={() => setLightbox({ urls: l3Urls, index: i })}
+                                    className="h-14 w-14 cursor-zoom-in overflow-hidden rounded border border-lotus/30 bg-white"
+                                    title="Bấm để xem ảnh phóng to"
+                                  >
+                                    <img src={p.imageUrl} alt="Lớp 3" className="h-full w-full object-cover" />
+                                  </button>
+                                ),
+                              );
+                            })()}
                           </div>
                           {layer3.flatMap((s) => {
                             const managerFindings = s.findings.filter((f) => f.findingType.startsWith("[Quản lý"));
@@ -673,6 +718,14 @@ export function ManagerComplaintsTab({
           </form>
         </div>
       )}
+      <MediaLightbox
+        urls={lightbox?.urls ?? []}
+        activeIndex={lightbox?.index ?? null}
+        onClose={() => setLightbox(null)}
+        onChangeIndex={(nextIndex) =>
+          setLightbox((prev) => (prev ? { ...prev, index: nextIndex } : null))
+        }
+      />
     </div>
   );
 }

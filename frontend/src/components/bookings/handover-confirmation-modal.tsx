@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { readStoredSession } from "@/lib/auth";
-import { uploadFile } from "@/lib/upload";
+import { MediaEvidenceUploader } from "@/components/common/media-evidence-uploader";
 import {
   confirmBookingHandover,
   type BookingResponse,
@@ -63,28 +64,7 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
     [imageUrls],
   );
 
-  if (!booking) return null;
-
-  async function handleImageSelect(event: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
-    if (files.length === 0) return;
-    if (imageUrls.length + files.length > 20) {
-      setFormError("Chỉ được tải tối đa 20 ảnh bàn giao.");
-      return;
-    }
-    setUploadingImage(true);
-    setFormError(null);
-    try {
-      const uploaded: string[] = [];
-      for (const file of files) uploaded.push(await uploadFile(file, "handover"));
-      setImageUrls((current) => [...current, ...uploaded]);
-    } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Tải ảnh bàn giao thất bại.");
-    } finally {
-      setUploadingImage(false);
-    }
-  }
+  if (!booking || typeof document === "undefined") return null;
 
   async function submit(handoverStatus: "CONFIRMED" | "REJECTED") {
     if (!booking) return;
@@ -160,8 +140,8 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
 
   const busy = submitting !== null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
+  return createPortal(
+    <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
       <div
         role="dialog"
         aria-modal="true"
@@ -299,26 +279,26 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
           </section>
 
           <section>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-ink">Ảnh tại thời điểm bàn giao</h3>
-                <p className="mt-1 text-xs text-stone-500">Tải ảnh sản phẩm tại thời điểm bàn giao.</p>
-              </div>
-              <label className="cursor-pointer rounded-lg border border-sand px-3 py-2 text-xs font-semibold text-lotus transition hover:bg-parchment">
-                {uploadingImage ? "Đang tải..." : "+ Tải ảnh"}
-                <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(event) => void handleImageSelect(event)} disabled={busy || uploadingImage} />
-              </label>
+            <div className="mb-2">
+              <h3 className="text-sm font-bold text-ink">Ảnh / Video tại thời điểm bàn giao *</h3>
+              <p className="mt-0.5 text-xs text-stone-500">
+                Chụp trực tiếp bằng Webcam, Camera điện thoại hoặc tải file ảnh/video sản phẩm khi bàn giao.
+              </p>
             </div>
-            <p className="mt-1 text-xs text-stone-500">Ảnh được tải qua kho bằng chứng dành riêng cho bàn giao.</p>
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {imageUrls.map((url, index) => (
-                <div key={url} className="relative overflow-hidden rounded-lg border border-sand">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={url} alt={`Ảnh bàn giao ${index + 1}`} className="h-24 w-full object-cover" />
-                  <button type="button" onClick={() => setImageUrls((current) => current.filter((_, candidate) => candidate !== index))} className="absolute right-1 top-1 rounded-full bg-black/60 px-2 py-1 text-xs text-white" aria-label={`Xóa ảnh ${index + 1}`}>×</button>
-                </div>
-              ))}
-            </div>
+            <MediaEvidenceUploader
+              purpose="handover"
+              urls={imageUrls}
+              onChange={setImageUrls}
+              maxFiles={20}
+              allowVideo
+              disabled={busy}
+              onUploadingChange={setUploadingImage}
+              onError={(msg) => setFormError(msg)}
+              label="Bằng chứng bàn giao (tối thiểu 1 tệp)"
+              emptyText="Chưa có ảnh/video bàn giao. Vui lòng chụp hoặc tải lên để lưu biên bản."
+              webcamTitle="Chụp ảnh / Quay video biên bản bàn giao"
+              webcamSubtitle="Ghi lại tình trạng trang phục & phụ kiện tại thời điểm bàn giao"
+            />
           </section>
 
           <section>
@@ -341,6 +321,7 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
