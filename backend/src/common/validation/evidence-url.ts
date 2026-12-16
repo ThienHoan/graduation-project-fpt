@@ -1,6 +1,6 @@
 import { BadRequestException } from "@nestjs/common";
 
-export type EvidencePurpose = "handover" | "refund-proof" | "complaint" | "return-evidence";
+export type EvidencePurpose = "handover" | "refund-proof" | "complaint" | "return-evidence" | "return-package";
 
 const IMAGE_EXTENSIONS = "(?:jpg|png|webp)";
 const COMPLAINT_MEDIA_EXTENSIONS = "(?:jpg|png|webp|mp4|webm|mov)";

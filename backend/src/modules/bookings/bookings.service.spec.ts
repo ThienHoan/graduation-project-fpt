@@ -791,7 +791,11 @@ describe("BookingsService delivery workflow", () => {
   it("transitions rented assets before marking a booking returned", async () => {
     const { service, tx, realtime, getBooking } = createDeliveryService("renting");
 
-    const result = await service.markReturned(BOOKING_ID, { note: "  Returned at store  " }, STAFF_ID);
+    const result = await service.markReturned(
+      BOOKING_ID,
+      { note: "  Returned at store  ", packageCondition: "in_person" },
+      STAFF_ID,
+    );
 
     expect(result.data).toBeDefined();
     expect(result.data!.status).toBe("returned");
@@ -808,6 +812,61 @@ describe("BookingsService delivery workflow", () => {
     });
     expect(realtime.assetChanged).toHaveBeenCalledWith({ bookingId: BOOKING_ID });
     expect(realtime.bookingChangedForCustomer).toHaveBeenCalledWith(CUSTOMER_ID, expect.objectContaining({ status: "returned" }));
+  });
+
+  describe("biên bản nhận kiện trả (bảo vệ khách giao tận nơi)", () => {
+    const packageUrl = (n: number) =>
+      `https://example.supabase.co/storage/v1/object/public/products/return-package/${STAFF_ID}/0000000${n}-0000-4000-8000-000000000000.jpg`;
+
+    it("từ chối ghi nhận trả đồ giao tận nơi khi chưa lập biên bản nhận kiện", async () => {
+      const { service, tx } = createDeliveryService("renting");
+
+      await expect(service.markReturned(BOOKING_ID, { note: "Shipper giao lại" }, STAFF_ID)).rejects.toThrow(
+        /biên bản nhận kiện/,
+      );
+      expect(tx.booking.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("bắt buộc đủ ảnh kiện CHƯA MỞ khi nhận từ đơn vị vận chuyển", async () => {
+      const { service, tx } = createDeliveryService("renting");
+
+      await expect(
+        service.markReturned(BOOKING_ID, { packageCondition: "intact", packageImages: [packageUrl(1)] }, STAFF_ID),
+      ).rejects.toThrow(/ít nhất 2 ảnh/);
+      expect(tx.booking.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("không nhận ảnh kiện do người khác tải lên", async () => {
+      const { service } = createDeliveryService("renting");
+      const foreign = packageUrl(1).replace(STAFF_ID, "someone-else");
+
+      await expect(
+        service.markReturned(BOOKING_ID, { packageCondition: "damaged", packageImages: [foreign, packageUrl(2)] }, STAFF_ID),
+      ).rejects.toThrow(/phiên tải lên/);
+    });
+
+    it("lưu tình trạng kiện, ảnh và người lập biên bản vào bản ghi trả đồ", async () => {
+      const { service, tx } = createDeliveryService("renting");
+
+      await service.markReturned(
+        BOOKING_ID,
+        { packageCondition: "damaged", packageImages: [packageUrl(1), packageUrl(2)] },
+        STAFF_ID,
+      );
+
+      expect(tx.deliveryRecord.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          method: "return",
+          packageCondition: "damaged",
+          packageImages: [packageUrl(1), packageUrl(2)],
+          packageCheckedBy: STAFF_ID,
+          packageCheckedAt: expect.any(Date),
+        }),
+      });
+      expect(tx.bookingStatusHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ note: expect.stringContaining("Kiện móp/rách/ướt") }),
+      });
+    });
   });
 });
 

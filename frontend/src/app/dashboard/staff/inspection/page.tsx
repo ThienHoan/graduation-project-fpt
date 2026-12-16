@@ -33,6 +33,7 @@ import {
   mockAiComparisonNhatBinh,
 } from "@/lib/inspection-mock-data";
 import { InspectionDetailModal } from "@/components/bookings/inspection-detail-modal";
+import { ReturnPackageReceiptModal, ReturnPackageReceiptView } from "@/components/bookings/return-package-receipt-modal";
 import {
   AlertTriangle,
   Circle,
@@ -377,6 +378,7 @@ export default function StaffInspectionPage() {
     setSectionOpen((prev) => ({ ...prev, [key]: !prev[key] }));
 
   // Lightbox phóng to ảnh khi bấm vào
+  const [returnReceiptOpen, setReturnReceiptOpen] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!lightboxUrl) return;
@@ -1286,6 +1288,11 @@ async function handleInspectAccessory(accId: string) {
 
 async function handleMarkReturnedFromInspection() {
   if (!booking || actioning !== null) return;
+  // Đơn giao tận nơi: bắt buộc lập biên bản nhận kiện trước khi ghi nhận trả đồ.
+  if (booking.pickupMethod === "delivery") {
+    setReturnReceiptOpen(true);
+    return;
+  }
   setActioning("mark-returned");
   setErrorMsg(null);
   try {
@@ -2291,6 +2298,13 @@ async function handleComplete(finalAssetStatus: string) {
                     })()}
                   </div>
                 )}
+
+                {/* Lớp 2.5 — biên bản shop nhận kiện CHƯA MỞ từ đơn vị vận chuyển */}
+                {booking.returnEvidence?.packageReceipt && (
+                  <div className="mt-4 text-left">
+                    <ReturnPackageReceiptView receipt={booking.returnEvidence.packageReceipt} title="Lớp 2.5 · Biên bản nhận kiện" />
+                  </div>
+                )}
               </section>
             ) : activeSession ? (
               <>
@@ -3131,6 +3145,13 @@ async function handleComplete(finalAssetStatus: string) {
                     </div>
                   )}
 
+                  {/* Lớp 2.5 — biên bản shop nhận kiện CHƯA MỞ từ đơn vị vận chuyển */}
+                  {booking?.returnEvidence?.packageReceipt && (
+                    <div className="mb-6">
+                      <ReturnPackageReceiptView receipt={booking.returnEvidence.packageReceipt} title="Lớp 2.5 · Biên bản nhận kiện" />
+                    </div>
+                  )}
+
                   {/* 2-Column Photo Comparison (Trước vs Sau) */}
                   <div className="grid gap-6 md:grid-cols-2">
                     {/* Cột 1: Ảnh bàn giao trước thuê */}
@@ -3943,6 +3964,18 @@ async function handleComplete(finalAssetStatus: string) {
           </p>
         </div>
       )}
+
+      <ReturnPackageReceiptModal
+        booking={returnReceiptOpen ? booking : null}
+        onClose={() => setReturnReceiptOpen(false)}
+        onCompleted={(updated, message) => {
+          setReturnReceiptOpen(false);
+          setFinalizeMsg({ type: "success", text: `${message} Bạn có thể bắt đầu kiểm tra hiện vật.` });
+          setBookings((prev) => prev.map((b) => (b.id === updated.id ? { ...b, ...updated, status: "returned" } : b)));
+          void refreshAll();
+        }}
+        onError={(message) => setErrorMsg(message)}
+      />
 
       {/* Chi tiết biên bản kiểm tra & In PDF */}
       <InspectionDetailModal

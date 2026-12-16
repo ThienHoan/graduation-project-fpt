@@ -16,6 +16,7 @@ import type { CompleteLaundryDto, ReportLaundryDamageDto } from "./dto/laundry.d
 import type { CompleteMaintenanceDto, SendToMaintenanceDto } from "./dto/maintenance.dto";
 import type { OverridePenaltyDto } from "./dto/override-penalty.dto";
 import type { ManagerApproveDto, ManagerRejectDto } from "./dto/manager-review.dto";
+import { customerProtectionReviewReason } from "../bookings/return-package.constants";
 
 /** Ngưỡng phạt/cọc để tự động chuyển sang chờ duyệt manager */
 const MANAGER_APPROVAL_THRESHOLD = 0.3;
@@ -612,7 +613,15 @@ export class InspectionsService {
         const session = await tx.inspectionSession.findUnique({
           where: { id },
           include: {
-            booking: { include: { items: true } },
+            booking: {
+              include: {
+                items: true,
+                deliveryRecords: {
+                  where: { method: "return" },
+                  select: { packageCondition: true, customerSubmittedAt: true },
+                },
+              },
+            },
             garmentAsset: { include: { garment: true, garment_sizes: true } },
           },
         });
@@ -657,18 +666,28 @@ export class InspectionsService {
         const penaltyToDepositRatio = depositAmount > 0 ? cappedPenalty / depositAmount : (cappedPenalty > 0 ? 1 : 0);
         const penaltyToGarmentRatio = garmentValue > 0 ? cappedPenalty / garmentValue : 0;
 
+        // 4. Bảo vệ khách giao tận nơi: khách đã gửi ảnh bằng chứng trước khi gửi trả,
+        //    hoặc kiện về shop móp/rách/bị mở → không tự trừ cọc, Quản lý đối chiếu các lớp ảnh.
+        const customerProtectionReason = customerProtectionReviewReason({
+          pickupMethod: session.booking?.pickupMethod,
+          penalty: cappedPenalty,
+          returnRecords: (session.booking as any)?.deliveryRecords,
+        });
+
         const needsManagerApproval =
           cappedPenalty > 0 &&
           (
             penaltyToDepositRatio > MANAGER_APPROVAL_THRESHOLD ||
             penaltyToGarmentRatio >= MANAGER_APPROVAL_GARMENT_THRESHOLD ||
-            hasSevereIssue
+            hasSevereIssue ||
+            customerProtectionReason !== null
           );
 
         if (needsManagerApproval) {
           // Chuyển sang trạng thái chờ duyệt — CHƯA trừ tiền / ghi nợ
           // Lưu finalAssetStatus vào note để manager biết khi approve
-          const noteWithAction = `[PENDING_APPROVAL|finalAssetStatus=${finalAssetStatus}] ${dto.note ?? ""}`.trim();
+          const protectionNote = customerProtectionReason ? `[Bảo vệ khách] ${customerProtectionReason} ` : "";
+          const noteWithAction = `[PENDING_APPROVAL|finalAssetStatus=${finalAssetStatus}] ${protectionNote}${dto.note ?? ""}`.trim();
           await tx.inspectionSession.update({
             where: { id },
             data: {

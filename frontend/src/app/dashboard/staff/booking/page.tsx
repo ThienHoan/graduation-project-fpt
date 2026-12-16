@@ -27,6 +27,7 @@ import { DeliveryMap } from "@/components/location/delivery-map";
 import { STATUS_LABELS, statusBadgeClass } from "@/lib/status-labels";
 import { useRealtimeInvalidation } from "@/lib/use-realtime-invalidation";
 import { HandoverConfirmationModal } from "@/components/bookings/handover-confirmation-modal";
+import { ReturnPackageReceiptModal } from "@/components/bookings/return-package-receipt-modal";
 import { staffRefundDue } from "./refund-due";
 import {
   Map,
@@ -228,6 +229,8 @@ export default function StaffBookingManagementPage() {
   const [search, setSearch] = useState("");
   const [paymentDialog, setPaymentDialog] = useState<PaymentDialog>(null);
   const [handoverBooking, setHandoverBooking] = useState<StaffBookingResponse | null>(null);
+  // Đơn giao tận nơi: ghi nhận trả đồ phải kèm biên bản nhận kiện (bảo vệ khách).
+  const [returnReceiptBooking, setReturnReceiptBooking] = useState<StaffBookingResponse | null>(null);
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("cash");
   const [printingBookingId, setPrintingBookingId] = useState<string | null>(null);
   const [printingInspectionId, setPrintingInspectionId] = useState<string | null>(null);
@@ -1168,7 +1171,11 @@ export default function StaffBookingManagementPage() {
                             <button
                               type="button"
                               disabled={isActioning}
-                              onClick={() => void handleOperationalTransition(booking.id, "returned")}
+                              onClick={() =>
+                                booking.pickupMethod === "delivery"
+                                  ? setReturnReceiptBooking(booking)
+                                  : void handleOperationalTransition(booking.id, "returned")
+                              }
                               className="rounded-lg bg-lotus px-4 py-2 text-sm font-semibold text-white transition hover:bg-oxblood disabled:opacity-50"
                             >
                               {isActioning ? "Đang xử lý..." : "Ghi nhận đã trả đồ"}
@@ -1470,6 +1477,16 @@ export default function StaffBookingManagementPage() {
         booking={handoverBooking}
         onClose={() => setHandoverBooking(null)}
         onCompleted={handleHandoverCompleted}
+        onError={(message) => setErrorMsg(message)}
+      />
+      <ReturnPackageReceiptModal
+        booking={returnReceiptBooking}
+        onClose={() => setReturnReceiptBooking(null)}
+        onCompleted={(updated, message) => {
+          setReturnReceiptBooking(null);
+          setBookings((prev) => prev.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
+          showSuccess(updated.id, message);
+        }}
         onError={(message) => setErrorMsg(message)}
       />
     </StaffPortalShell>

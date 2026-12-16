@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { StaffPortalShell, ConfirmModal } from "@/components/heritage/ui";
 import { HandoverConfirmationModal } from "@/components/bookings/handover-confirmation-modal";
+import { ReturnPackageReceiptModal } from "@/components/bookings/return-package-receipt-modal";
 import {
   getStaffBooking,
   advanceBookingStatus,
@@ -113,6 +114,7 @@ export default function StaffBookingDetailPage() {
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("cash");
   const [refundDialog, setRefundDialog] = useState(false);
   const [handoverBooking, setHandoverBooking] = useState<StaffBookingResponse | null>(null);
+  const [returnReceiptOpen, setReturnReceiptOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<{title:string; message:string; danger?:boolean; onConfirm:()=>void} | null>(null);
   const [refundBankName, setRefundBankName] = useState("");
   const [refundBankAccount, setRefundBankAccount] = useState("");
@@ -749,7 +751,11 @@ export default function StaffBookingDetailPage() {
             <button
               type="button"
               disabled={actioning}
-              onClick={() => void handleOperationalTransition("returned")}
+              onClick={() =>
+                booking.pickupMethod === "delivery"
+                  ? setReturnReceiptOpen(true)
+                  : void handleOperationalTransition("returned")
+              }
               className="rounded-lg bg-lotus px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-oxblood disabled:opacity-50"
             >
               {actioning ? "Đang xử lý..." : "Ghi nhận đã trả đồ"}
@@ -857,6 +863,16 @@ export default function StaffBookingDetailPage() {
         booking={handoverBooking}
         onClose={() => setHandoverBooking(null)}
         onCompleted={handleHandoverCompleted}
+        onError={(message) => setActionError(message)}
+      />
+      <ReturnPackageReceiptModal
+        booking={returnReceiptOpen ? booking : null}
+        onClose={() => setReturnReceiptOpen(false)}
+        onCompleted={(updated, message) => {
+          setReturnReceiptOpen(false);
+          setBooking((prev) => (prev ? { ...prev, ...updated } : prev));
+          showToast("success", message);
+        }}
         onError={(message) => setActionError(message)}
       />
     </StaffPortalShell>
