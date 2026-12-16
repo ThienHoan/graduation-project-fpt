@@ -41,6 +41,7 @@ import {
   voidPendingCredits,
 } from "./booking-reservations";
 import type { CreateComplaintDto, ResolveComplaintDto } from "./dto/complaint.dto";
+import { serializeReturnPackageReceipt } from "./return-package.constants";
 
 export {
   DELIVERY_COMPLAINT_WINDOW_MS,
@@ -1031,6 +1032,10 @@ export class BookingComplaintsService {
                   note: returnRecord.note ?? null,
                 }
               : null,
+            /** Lớp 2.5 — biên bản nhận kiện CHƯA MỞ do shop lập khi nhận từ vận chuyển. */
+            packageReceipt: serializeReturnPackageReceipt(
+              returnRecords.find((r: any) => Boolean(r.packageCondition)) ?? null,
+            ),
             layer3Inspections: Array.isArray(booking.inspections)
               ? booking.inspections.map((s: any) => ({
                   id: s.id,

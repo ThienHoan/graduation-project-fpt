@@ -279,6 +279,12 @@ model DeliveryRecord {
   customerSubmittedAt DateTime? @map("customer_submitted_at") @db.Timestamptz(6)
   carrierName         String?   @map("carrier_name")
   trackingCode        String?   @map("tracking_code")
+  /// Biên bản nhận kiện trả (Lớp 2.5): intact | damaged | tampered | in_person
+  packageCondition    String?   @map("package_condition")
+  /// Ảnh kiện hàng CHƯA MỞ do nhân viên chụp khi nhận từ đơn vị vận chuyển
+  packageImages       Json?     @map("package_images")
+  packageCheckedBy    String?   @map("package_checked_by") @db.Uuid
+  packageCheckedAt    DateTime? @map("package_checked_at") @db.Timestamptz(6)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   booking             Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 

@@ -37,6 +37,7 @@ import { BookingStatusStepper } from "@/components/customer/booking-status-stepp
 import { ConfirmModal } from "@/components/heritage/ui";
 import { HandoverSummary } from "@/components/customer/handover-summary";
 import { CustomerReturnEvidenceModal } from "@/components/bookings/customer-return-evidence-modal";
+import { ReturnPackageReceiptView } from "@/components/bookings/return-package-receipt-modal";
 import { CustomerComplaintModal } from "@/components/bookings/customer-complaint-modal";
 import { useRealtimeInvalidation } from "@/lib/use-realtime-invalidation";
 import { HeritageMascot } from "@/components/mascot";
@@ -1159,6 +1160,15 @@ export default function CustomerDashboardPage() {
 
                     {/* Handover summary component */}
                     <HandoverSummary handover={activeBooking.handover} compact />
+
+                    {/* Minh bạch với khách: biên bản shop nhận kiện CHƯA MỞ khi đồ gửi trả về */}
+                    {activeBooking.returnEvidence?.packageReceipt && (
+                      <ReturnPackageReceiptView
+                        receipt={activeBooking.returnEvidence.packageReceipt}
+                        title="Shop đã nhận kiện trả"
+                        audience="customer"
+                      />
+                    )}
 
                     {/* Nhắc mốc thời gian khiếu nại 30p (giao tận nơi) & 24h (tranh chấp phạt) */}
                     {(() => {

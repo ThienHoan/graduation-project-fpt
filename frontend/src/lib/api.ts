@@ -460,6 +460,7 @@ export type BookingResponse = {
     trackingCode: string | null;
     note: string | null;
     receivedAt: string | null;
+    packageReceipt?: ReturnPackageReceipt | null;
   } | null;
   deliveredAt?: string | null;
   confirmedAt?: string | null;
@@ -676,10 +677,29 @@ export async function markBookingDelivered(id: string, note?: string) {
   });
 }
 
-export async function markBookingReturned(id: string, note?: string) {
+export type ReturnPackageCondition = "intact" | "damaged" | "tampered" | "in_person";
+
+export type ReturnPackageReceipt = {
+  condition: ReturnPackageCondition;
+  conditionLabel: string;
+  /** true khi kiện về móp/rách hoặc có dấu hiệu bị mở — nghi lỗi vận chuyển. */
+  suspicious: boolean;
+  images: string[];
+  checkedAt: string | null;
+};
+
+export type MarkReturnedPayload = {
+  note?: string;
+  /** Bắt buộc với đơn giao tận nơi: biên bản nhận kiện trả. */
+  packageCondition?: ReturnPackageCondition;
+  packageImages?: string[];
+};
+
+export async function markBookingReturned(id: string, payload: MarkReturnedPayload | string = {}) {
+  const body = typeof payload === "string" ? { note: payload } : payload;
   return apiRequest<BookingResponse>(`/bookings/${id}/mark-returned`, {
     method: "PATCH",
-    body: JSON.stringify(note ? { note } : {}),
+    body: JSON.stringify(body),
   });
 }
 
@@ -757,6 +777,8 @@ export type BookingComplaintResponse = {
       trackingCode: string | null;
       note: string | null;
     } | null;
+    /** Lớp 2.5 — biên bản nhận kiện CHƯA MỞ do shop lập khi nhận từ vận chuyển. */
+    packageReceipt?: ReturnPackageReceipt | null;
     layer3Inspections?: Array<{
       id: string;
       status: string;

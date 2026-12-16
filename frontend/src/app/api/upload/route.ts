@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 
 type AppRole = "customer" | "staff" | "manager_owner" | "admin";
-type UploadPurpose = "catalog" | "accessories" | "reviews" | "handover" | "refund-proof" | "complaint" | "return-evidence";
+type UploadPurpose = "catalog" | "accessories" | "reviews" | "handover" | "refund-proof" | "complaint" | "return-evidence" | "return-package";
 type Identity = { id: string; role: AppRole; isActive: boolean };
 
 type UploadPolicy = {
@@ -70,6 +70,14 @@ function policies(): Record<UploadPurpose, UploadPolicy> {
     "return-evidence": {
       bucket: configuredBucket("SUPABASE_ASSETS_BUCKET", "products"),
       roles: ["customer", "staff", "manager_owner", "admin"],
+      maxBytes: MAX_IMAGE_BYTES,
+      allowVideo: false,
+      deletable: false,
+    },
+    // Biên bản nhận kiện trả (Lớp 2.5): chỉ nhân viên/quản lý chụp kiện CHƯA MỞ.
+    "return-package": {
+      bucket: configuredBucket("SUPABASE_ASSETS_BUCKET", "products"),
+      roles: ["staff", "manager_owner", "admin"],
       maxBytes: MAX_IMAGE_BYTES,
       allowVideo: false,
       deletable: false,

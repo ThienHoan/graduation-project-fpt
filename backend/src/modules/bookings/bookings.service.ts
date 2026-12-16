@@ -36,6 +36,11 @@ import { BookingEmailAdapter } from "./email/booking-email.adapter";
 import { EmailTemplateBuilder } from "./email/email-templates.builder";
 import { ensureCancellationRefunds } from "../../common/settlement/settlement.helper";
 import { assertOwnedEvidenceUrls } from "../../common/validation/evidence-url";
+import {
+  RETURN_PACKAGE_CONDITION_LABELS,
+  RETURN_PACKAGE_MIN_IMAGES,
+  serializeReturnPackageReceipt,
+} from "./return-package.constants";
 import { BookingIncidentsService } from "./booking-incidents.service";
 
 const BOOKING_STATUS_LABELS: Record<string, string> = {
@@ -1794,6 +1799,7 @@ export class BookingsService {
         throw new ConflictException("Đơn không ở trạng thái có thể ghi nhận trả đồ.");
       }
       const deliverySnapshot = readBookingDeliverySnapshot(booking);
+      const packageReceipt = this.buildReturnPackageReceipt(booking.pickupMethod, dto, actorId);
       if (isDeliveringComplaintReturn) {
         const assetIds = booking.items
           .map((item) => item.garmentAssetId)
@@ -1819,6 +1825,7 @@ export class BookingsService {
           data: {
             receivedAt: new Date(),
             note: dto.note?.trim() || existingPendingReturn.note,
+            ...(packageReceipt ?? {}),
           },
         });
       } else {
@@ -1829,10 +1836,11 @@ export class BookingsService {
             addressSnapshot: deliverySnapshot ? JSON.stringify(deliverySnapshot) : null,
             receivedAt: new Date(),
             note: dto.note?.trim() || null,
+            ...(packageReceipt ?? {}),
           },
         });
       }
-      await tx.bookingStatusHistory.create({ data: { bookingId: id, fromStatus: booking.status, toStatus: BookingStatus.returned, changedBy: actorId, note: dto.note?.trim() || "Đã nhận lại trang phục." } });
+      await tx.bookingStatusHistory.create({ data: { bookingId: id, fromStatus: booking.status, toStatus: BookingStatus.returned, changedBy: actorId, note: [dto.note?.trim() || "Đã nhận lại trang phục.", packageReceipt ? `Biên bản nhận kiện: ${RETURN_PACKAGE_CONDITION_LABELS[packageReceipt.packageCondition]} (${packageReceipt.packageImages.length} ảnh).` : null].filter(Boolean).join(" ") } });
       return tx.booking.findUniqueOrThrow({ where: { id }, include: { items: true, deliveryAddress: true, deliveryRecords: { orderBy: { createdAt: "desc" } } } });
     });
     this.realtime.bookingChanged({ id: updated.id, bookingId: updated.id, status: updated.status });
@@ -1843,6 +1851,36 @@ export class BookingsService {
     });
     this.realtime.assetChanged({ bookingId: updated.id });
     return ok(this.serializeBooking(updated));
+  }
+
+  /**
+   * Biên bản nhận kiện hàng trả (Lớp 2.5) — bắt buộc với đơn giao tận nơi.
+   * Nhân viên chụp kiện CHƯA MỞ khi nhận từ đơn vị vận chuyển, để sau này phân định
+   * hư hỏng do khách, do vận chuyển hay phát sinh tại shop. Khách mang trả trực tiếp
+   * tại quầy (`in_person`) thì không cần ảnh kiện vì đồng kiểm tại chỗ.
+   */
+  private buildReturnPackageReceipt(pickupMethod: string | null | undefined, dto: MarkDeliveryDto, actorId: string) {
+    if (pickupMethod !== "delivery") return null;
+    const condition = dto.packageCondition;
+    if (!condition) {
+      throw new BadRequestException(
+        "Đơn giao tận nơi: vui lòng lập biên bản nhận kiện (tình trạng kiện hàng khi về shop) trước khi ghi nhận trả đồ.",
+      );
+    }
+    const packageImages = dto.packageImages?.length
+      ? assertOwnedEvidenceUrls(dto.packageImages, { purpose: "return-package", ownerId: actorId })
+      : [];
+    if (condition !== "in_person" && packageImages.length < RETURN_PACKAGE_MIN_IMAGES) {
+      throw new BadRequestException(
+        `Cần ít nhất ${RETURN_PACKAGE_MIN_IMAGES} ảnh kiện hàng CHƯA MỞ (tem/nhãn vận đơn và toàn cảnh kiện) để bảo vệ quyền lợi khách và shop.`,
+      );
+    }
+    return {
+      packageCondition: condition,
+      packageImages,
+      packageCheckedBy: actorId,
+      packageCheckedAt: new Date(),
+    };
   }
 
   /**
@@ -2091,6 +2129,12 @@ export class BookingsService {
       ) {
         throw new BadRequestException(
           "Vui lòng xác nhận bàn giao trước khi chuyển đơn sang trạng thái đang thuê.",
+        );
+      }
+
+      if (dto.status === BookingStatus.returned && booking.pickupMethod === "delivery") {
+        throw new BadRequestException(
+          "Đơn giao tận nơi phải ghi nhận trả đồ kèm biên bản nhận kiện (nút \"Ghi nhận đã trả đồ\").",
         );
       }
 
@@ -3782,6 +3826,9 @@ export class BookingsService {
           trackingCode: record.trackingCode ?? null,
           note: record.note ?? null,
           receivedAt: record.receivedAt ? new Date(record.receivedAt).toISOString() : null,
+          packageReceipt: serializeReturnPackageReceipt(
+            returnRecords.find((r: any) => Boolean(r.packageCondition)) ?? null,
+          ),
         };
       })(),
       deliveredAt: (() => {

@@ -17,6 +17,7 @@ import {
   type BookingComplaintResponse,
   type ResolveBookingComplaintPayload,
 } from "@/lib/api";
+import { ReturnPackageReceiptView } from "@/components/bookings/return-package-receipt-modal";
 
 const CATEGORY_LABELS: Record<string, string> = {
   delivery_mismatch: "Giao sai mẫu / size / thiếu đồ",
@@ -468,6 +469,11 @@ export function ManagerComplaintsTab({
                       )}
                     </div>
                   </div>
+                )}
+
+                {/* Lớp 2.5 — biên bản shop nhận kiện CHƯA MỞ (mắt xích giữa ảnh khách gửi và ảnh kiểm tra) */}
+                {summary?.packageReceipt && (
+                  <ReturnPackageReceiptView receipt={summary.packageReceipt} title="Lớp 2.5 · Shop nhận kiện" />
                 )}
 
                 {item.resolvedNote && (
