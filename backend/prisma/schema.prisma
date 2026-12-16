@@ -322,13 +322,19 @@ model BookingExtension {
   newEndDate      DateTime  @map("new_end_date") @db.Date
   extraDays       Int       @map("extra_days")
   amount          Decimal   @default(0) @db.Decimal(12, 2)
-  /// pending | applied | expired | cancelled | failed
+  /// pending | applied | expired | cancelled | failed | awaiting_review | rejected
   status          String    @default("pending")
   paymentId       String?   @unique @map("payment_id") @db.Uuid
   checkoutUrl     String?   @map("checkout_url")
   expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
   appliedAt       DateTime? @map("applied_at") @db.Timestamptz(6)
   note            String?
+  /// Lý do cần Quản lý duyệt (ngày gia hạn trùng đơn đặt trước / hết tồn kho size)
+  reviewReason    String?   @map("review_reason")
+  reviewedBy      String?   @map("reviewed_by") @db.Uuid
+  reviewedAt      DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  /// Ghi chú của Quản lý khi duyệt / từ chối
+  reviewNote      String?   @map("review_note")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   booking         Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)

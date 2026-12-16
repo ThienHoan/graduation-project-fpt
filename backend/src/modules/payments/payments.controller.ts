@@ -3,6 +3,9 @@ import { CreateExtensionLinkDto } from "./dto/create-extension-link.dto";
 import { CreatePaymentLinkDto } from "./dto/create-payment-link.dto";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
+import { RolesGuard } from "../auth/guards/roles.guard";
+import { Roles } from "../auth/decorators/roles.decorator";
+import { ExtensionReviewDto } from "../bookings/dto/extension-review.dto";
 import type { AuthenticatedUser } from "../auth/auth-user";
 import { PaymentsService } from "./payments.service";
 
@@ -27,6 +30,21 @@ export class PaymentsController {
     @Body() body: CreateExtensionLinkDto,
   ) {
     return this.paymentsService.createExtensionPaymentLink(body.bookingId, user.id, body.days);
+  }
+
+  /**
+   * Quản lý duyệt yêu cầu gia hạn trùng đơn đặt trước (sau khi kiểm tra / điều phối kho).
+   * Kho còn đụng đơn đặt trước thì trả 409 — đơn đặt trước luôn được ưu tiên.
+   */
+  @Post("extensions/:extensionId/approve")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("manager_owner", "admin")
+  approveExtension(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("extensionId", ParseUUIDPipe) extensionId: string,
+    @Body() body: ExtensionReviewDto,
+  ) {
+    return this.paymentsService.approveExtension(extensionId, user.id, body?.note);
   }
 
   @Get("extensions/:extensionId/status")

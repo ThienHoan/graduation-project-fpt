@@ -6,8 +6,31 @@ const reservations = vi.hoisted(() => ({
 }));
 vi.mock("./booking-reservations", () => reservations);
 
+// Tồn kho theo size/phụ kiện: mặc định còn dư; test đơn đặt trước chưa gán áo thì đặt = 0.
+const inventory = vi.hoisted(() => ({
+  sizeAvailable: 99,
+  accessoryAvailable: 99,
+  loadSizeInventory: vi.fn(),
+  loadAccessoryInventory: vi.fn(),
+}));
+vi.mock("./booking-inventory", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./booking-inventory")>();
+  return {
+    ...actual,
+    loadSizeInventory: inventory.loadSizeInventory,
+    sizeAvailability: () => ({ capacity: 1, committed: 0, available: inventory.sizeAvailable }),
+    loadAccessoryInventory: inventory.loadAccessoryInventory,
+    accessoryAvailability: () => ({ capacity: 1, committed: 0, available: inventory.accessoryAvailable }),
+  };
+});
+
 import { ConflictException } from "@nestjs/common";
-import { BookingExtensionsService, EXTENSION_HOLD_MS } from "./booking-extensions.service";
+import {
+  BookingExtensionsService,
+  EXTENSION_APPROVED_HOLD_MS,
+  EXTENSION_HOLD_MS,
+  extensionReviewDeadline,
+} from "./booking-extensions.service";
 
 const BOOKING_ID = "00000000-0000-4000-8000-000000000003";
 const CUSTOMER_ID = "00000000-0000-4000-8000-000000000002";
@@ -115,6 +138,10 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   reservations.assertAssetScheduleAvailable.mockReset().mockResolvedValue(undefined);
   reservations.assertAccessoryAssetScheduleAvailable.mockReset().mockResolvedValue(undefined);
+  inventory.sizeAvailable = 99;
+  inventory.accessoryAvailable = 99;
+  inventory.loadSizeInventory.mockReset().mockResolvedValue({});
+  inventory.loadAccessoryInventory.mockReset().mockResolvedValue({});
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -166,11 +193,44 @@ describe("BookingExtensionsService.quote", () => {
     expect(reservations.assertAccessoryAssetScheduleAvailable).toHaveBeenCalled();
   });
 
-  it("tells the customer when someone else already booked the extra days", async () => {
+  it("flags the extension for manager review when the asset is already booked by an earlier order", async () => {
     const { service } = createService();
     reservations.assertAssetScheduleAvailable.mockRejectedValueOnce(new ConflictException("Asset đã được đơn khác giữ"));
 
-    await expect(service.quote(CUSTOMER_ID, BOOKING_ID, 3)).rejects.toThrow("Áo dài gấm đã có khách khác đặt");
+    const result = await service.quote(CUSTOMER_ID, BOOKING_ID, 3);
+
+    expect(result.data).toMatchObject({ requiresReview: true });
+    expect(result.data?.conflicts).toEqual([
+      { name: "Áo dài gấm (size M)", reason: "chiếc đang thuê đã được xếp cho đơn đặt trước" },
+    ]);
+  });
+
+  it("16/12 vs 18/12: still flags review when the earlier order has NO asset assigned yet (size stock is short)", async () => {
+    // Chiếc áo đang thuê chưa được gán cho đơn nào khác (đơn 18/12 còn chờ xác nhận),
+    // nhưng cả size chỉ có 1 chiếc → tồn kho theo size trong ngày gia hạn = 0.
+    const { service } = createService();
+    inventory.sizeAvailable = 0;
+
+    const result = await service.quote(CUSTOMER_ID, BOOKING_ID, 2);
+
+    expect(result.data?.requiresReview).toBe(true);
+    expect(result.data?.conflicts[0].reason).toContain("hết hàng cùng size");
+    // Kiểm tồn kho cả size, loại trừ chính đơn đang gia hạn, gồm 1 ngày đệm giặt sau ngày trả mới.
+    expect(inventory.loadSizeInventory).toHaveBeenCalledWith(
+      expect.anything(),
+      SIZE_ID,
+      day("2026-10-13"),
+      day("2026-10-15"),
+      { excludeBookingId: BOOKING_ID },
+    );
+  });
+
+  it("extends automatically when nothing else needs the size on those days", async () => {
+    const { service } = createService();
+
+    const result = await service.quote(CUSTOMER_ID, BOOKING_ID, 2);
+
+    expect(result.data).toMatchObject({ requiresReview: false, conflicts: [] });
   });
 
   it.each([
@@ -226,6 +286,36 @@ describe("BookingExtensionsService.requestExtension", () => {
       expiresAt: new Date(NOW.getTime() + EXTENSION_HOLD_MS),
     });
     expect(extension.id).toBe(EXTENSION_ID);
+  });
+
+  it("does not hold the dates or charge when an earlier order needs them — it waits for the manager", async () => {
+    const { service, tx, notifications, getBooking } = createService();
+    inventory.sizeAvailable = 0;
+
+    const extension = await service.requestExtension(CUSTOMER_ID, BOOKING_ID, 2);
+
+    expect(tx.booking.updateMany).not.toHaveBeenCalled();
+    expect(getBooking().rentalEndDate).toEqual(day("2026-10-12"));
+    expect(tx.bookingExtension.create.mock.calls[0][0].data).toMatchObject({
+      status: "awaiting_review",
+      newEndDate: day("2026-10-14"),
+      expiresAt: extensionReviewDeadline(day("2026-10-12")),
+      reviewReason: expect.stringContaining("hết hàng cùng size"),
+    });
+    expect(extension.status).toBe("awaiting_review");
+    expect(notifications.sendBookingNotification).toHaveBeenCalledWith(expect.objectContaining({
+      templateKey: "booking.extension_review_pending",
+    }));
+    expect(notifications.notifyStaffBooking).toHaveBeenCalledWith(expect.objectContaining({
+      templateKey: "booking.staff.extension_review",
+      roles: ["manager_owner", "admin"],
+    }));
+  });
+
+  it("refuses a new request while one is waiting for manager review", async () => {
+    const { service } = createService({ pendingExtension: { id: "older", status: "awaiting_review" } });
+
+    await expect(service.requestExtension(CUSTOMER_ID, BOOKING_ID, 1)).rejects.toThrow("chờ cửa hàng duyệt");
   });
 
   it("refuses a second request while one is still waiting for payment", async () => {
@@ -286,7 +376,7 @@ describe("BookingExtensionsService payment handling", () => {
 
     const result = await service.expirePendingExtensions(NOW);
 
-    expect(result.data).toEqual({ applied: [], expired: [EXTENSION_ID] });
+    expect(result.data).toEqual({ applied: [], expired: [EXTENSION_ID], reviewExpired: [] });
     expect(getBooking().rentalEndDate).toEqual(day("2026-10-12"));
     expect(getExtension()?.status).toBe("expired");
     expect(notifications.sendBookingNotification).toHaveBeenCalledWith(expect.objectContaining({
@@ -304,7 +394,7 @@ describe("BookingExtensionsService payment handling", () => {
 
     const result = await service.expirePendingExtensions(NOW);
 
-    expect(result.data).toEqual({ applied: [EXTENSION_ID], expired: [] });
+    expect(result.data).toEqual({ applied: [EXTENSION_ID], expired: [], reviewExpired: [] });
     expect(getBooking().rentalEndDate).toEqual(day("2026-10-14"));
     expect(getExtension()?.status).toBe("applied");
   });
@@ -432,5 +522,98 @@ describe("BookingExtensionsService payment handling", () => {
         }),
       );
     });
+  });
+});
+
+function reviewExtension(overrides: Record<string, unknown> = {}) {
+  return pendingExtension({
+    status: "awaiting_review",
+    paymentId: null,
+    expiresAt: extensionReviewDeadline(day("2026-10-12")),
+    reviewReason: "Áo dài gấm (size M): hết hàng cùng size",
+    note: null,
+    ...overrides,
+  });
+}
+
+describe("BookingExtensionsService manager review", () => {
+  it("refuses to approve while an earlier order still needs the garment (earlier order wins)", async () => {
+    const { service, tx, getBooking, getExtension } = createService({ extension: reviewExtension() });
+    inventory.sizeAvailable = 0;
+
+    await expect(service.approveReview(EXTENSION_ID, "manager-1")).rejects.toThrow("đơn đặt trước được ưu tiên");
+    expect(tx.booking.updateMany).not.toHaveBeenCalled();
+    expect(getBooking().rentalEndDate).toEqual(day("2026-10-12"));
+    expect(getExtension()?.status).toBe("awaiting_review");
+  });
+
+  it("approves after the manager freed stock: holds the dates and waits for payment", async () => {
+    const { service, getBooking, getExtension } = createService({ extension: reviewExtension() });
+
+    const approved = await service.approveReview(EXTENSION_ID, "manager-1", "Đã gán chiếc khác cho đơn 18/12");
+
+    expect(getBooking().rentalEndDate).toEqual(day("2026-10-14"));
+    expect(getExtension()).toMatchObject({
+      status: "pending",
+      amount: 240_000,
+      reviewedBy: "manager-1",
+      reviewNote: "Đã gán chiếc khác cho đơn 18/12",
+      expiresAt: new Date(NOW.getTime() + EXTENSION_APPROVED_HOLD_MS),
+    });
+    expect(approved.customerId).toBe(CUSTOMER_ID);
+  });
+
+  it("refuses to approve when the booking end date changed since the request", async () => {
+    const { service } = createService({
+      booking: { rentalEndDate: day("2026-10-13") },
+      extension: reviewExtension(),
+    });
+
+    await expect(service.approveReview(EXTENSION_ID, "manager-1")).rejects.toThrow("Ngày trả của đơn đã thay đổi");
+  });
+
+  it("rejects: keeps the end date and tells the customer why", async () => {
+    const { service, notifications, getBooking, getExtension } = createService({ extension: reviewExtension() });
+
+    await service.rejectReview(EXTENSION_ID, "manager-1", "Đơn 18/12 đã đặt trước");
+
+    expect(getExtension()).toMatchObject({ status: "rejected", reviewNote: "Đơn 18/12 đã đặt trước", reviewedBy: "manager-1" });
+    expect(getBooking().rentalEndDate).toEqual(day("2026-10-12"));
+    expect(notifications.sendBookingNotification).toHaveBeenCalledWith(expect.objectContaining({
+      templateKey: "booking.extension_rejected",
+      endDate: "2026-10-12",
+      note: "Đơn 18/12 đã đặt trước",
+    }));
+  });
+
+  it("cannot reject a request that is no longer waiting for review", async () => {
+    const { service } = createService({ extension: reviewExtension({ status: "rejected" }) });
+
+    await expect(service.rejectReview(EXTENSION_ID, "manager-1")).rejects.toThrow("không còn chờ duyệt");
+  });
+
+  it("closes unanswered review requests once the current return day is over", async () => {
+    const { service, prisma, notifications, getExtension } = createService({ extension: reviewExtension() });
+    prisma.bookingExtension.findMany.mockResolvedValueOnce([{ ...reviewExtension(), payment: null }]);
+
+    const result = await service.expirePendingExtensions(NOW);
+
+    expect(result.data).toEqual({ applied: [], expired: [], reviewExpired: [EXTENSION_ID] });
+    expect(getExtension()?.status).toBe("expired");
+    expect(notifications.sendBookingNotification).toHaveBeenCalledWith(expect.objectContaining({
+      templateKey: "booking.extension_rejected",
+    }));
+  });
+
+  it("lets the customer withdraw a request that is waiting for review", async () => {
+    const { service, getExtension } = createService({
+      pendingExtension: reviewExtension(),
+      extension: reviewExtension(),
+    });
+
+    const result = await service.cancelPending(CUSTOMER_ID, BOOKING_ID);
+
+    expect(result.data).toEqual({ extensionId: EXTENSION_ID, cancelled: true });
+    expect(getExtension()?.status).toBe("cancelled");
   });
 });

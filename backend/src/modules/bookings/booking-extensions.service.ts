@@ -13,6 +13,8 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { PricingService } from "../pricing/pricing.service";
 import { RealtimeService } from "../realtime/realtime.service";
 import {
+  DEFAULT_LAUNDRY_BUFFER_DAYS,
+  INVENTORY_RELEASED_STATUSES,
   accessoryAvailability,
   loadAccessoryInventory,
   loadSizeInventory,
@@ -33,6 +35,11 @@ export const EXTENDABLE_STATUSES: BookingStatus[] = [
 ];
 /** Thời gian giữ lịch chờ khách thanh toán phí gia hạn (trùng hạn link PayOS). */
 export const EXTENSION_HOLD_MS = 30 * 60 * 1000;
+/**
+ * Gia hạn trùng đơn đặt trước được Quản lý duyệt → giữ lịch lâu hơn để khách kịp
+ * nhận thông báo và thanh toán.
+ */
+export const EXTENSION_APPROVED_HOLD_MS = 2 * 60 * 60 * 1000;
 /** Số ngày tối đa cho một lần gia hạn. */
 export const MAX_EXTENSION_DAYS = 7;
 const DEFAULT_MAX_RENTAL_DAYS = 30;
@@ -43,7 +50,20 @@ export const EXTENSION_STATUS = {
   expired: "expired",
   cancelled: "cancelled",
   failed: "failed",
+  /** Ngày gia hạn trùng đơn đặt trước → không giữ lịch, chờ Quản lý kiểm tra kho. */
+  awaiting_review: "awaiting_review",
+  /** Quản lý từ chối, ngày trả giữ nguyên. */
+  rejected: "rejected",
 } as const;
+
+/** Yêu cầu còn mở: mỗi đơn chỉ có tối đa 1 (partial unique index trong migration). */
+export const OPEN_EXTENSION_STATUSES: string[] = [EXTENSION_STATUS.pending, EXTENSION_STATUS.awaiting_review];
+
+export interface ExtensionConflict {
+  /** Tên trang phục / phụ kiện bị trùng. */
+  name: string;
+  reason: string;
+}
 
 type Client = Prisma.TransactionClient | PrismaService;
 
@@ -61,9 +81,25 @@ export interface ExtensionQuote {
   amount: number;
   memberDiscount: number;
   lines: Array<{ label: string; amount: number }>;
+  /**
+   * true khi những ngày gia hạn đụng đơn đã đặt trước (hoặc hết tồn kho size).
+   * Đơn đặt trước luôn được ưu tiên: không tự gia hạn, chỉ gửi yêu cầu để Quản lý duyệt.
+   */
+  requiresReview: boolean;
+  conflicts: ExtensionConflict[];
 }
 
 const iso = (date: Date) => date.toISOString().slice(0, 10);
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** Hạn chót duyệt: hết ngày trả hiện tại (giờ VN). Sau đó khách đã phải trả đồ. */
+export function extensionReviewDeadline(previousEndDate: Date) {
+  return new Date(+previousEndDate + DAY_MS - VN_OFFSET_MS);
+}
+
+export function summarizeConflicts(conflicts: ExtensionConflict[]) {
+  return conflicts.map((c) => `${c.name}: ${c.reason}`).join("; ");
+}
 
 @Injectable()
 export class BookingExtensionsService {
@@ -87,20 +123,54 @@ export class BookingExtensionsService {
   /**
    * Kiểm tra lịch trống và GIỮ LỊCH ngay bằng cách dời ngày trả, trong một
    * transaction Serializable. Thanh toán xong → applied; quá hạn → trả lại ngày cũ.
+   *
+   * Nếu những ngày gia hạn đụng đơn đã đặt trước, KHÔNG giữ lịch và KHÔNG thu tiền:
+   * tạo yêu cầu `awaiting_review` để Quản lý kiểm tra kho rồi duyệt hoặc từ chối.
    */
   async requestExtension(customerId: string, bookingId: string, days: number) {
     const now = new Date();
-    return this.prisma.runSerializable(async (tx) => {
+    const created = await this.prisma.runSerializable(async (tx) => {
       const booking = await this.loadOwnedBooking(tx, customerId, bookingId);
-      const pending = await tx.bookingExtension.findFirst({
-        where: { bookingId, status: EXTENSION_STATUS.pending },
+      const open = await tx.bookingExtension.findFirst({
+        where: { bookingId, status: { in: OPEN_EXTENSION_STATUSES } },
       });
-      if (pending) {
-        throw new BadRequestException("Bạn đang có một yêu cầu gia hạn chờ thanh toán. Vui lòng thanh toán hoặc huỷ yêu cầu đó trước.");
+      if (open) {
+        throw new BadRequestException(
+          open.status === EXTENSION_STATUS.awaiting_review
+            ? "Bạn đang có một yêu cầu gia hạn chờ cửa hàng duyệt. Vui lòng chờ phản hồi hoặc huỷ yêu cầu đó trước."
+            : "Bạn đang có một yêu cầu gia hạn chờ thanh toán. Vui lòng thanh toán hoặc huỷ yêu cầu đó trước.",
+        );
       }
 
       const quote = await this.evaluate(tx, booking, days, now);
       const newEndDate = new Date(quote.newEndDate);
+
+      if (quote.requiresReview) {
+        const reviewReason = summarizeConflicts(quote.conflicts);
+        await tx.bookingStatusHistory.create({
+          data: {
+            bookingId,
+            fromStatus: booking.status,
+            toStatus: booking.status,
+            changedBy: customerId,
+            note: `Khách xin gia hạn ${quote.extraDays} ngày (${quote.previousEndDate} → ${quote.newEndDate}) nhưng trùng đơn đặt trước — chờ Quản lý duyệt (${reviewReason})`,
+          },
+        });
+        return tx.bookingExtension.create({
+          data: {
+            bookingId,
+            requestedBy: customerId,
+            previousEndDate: booking.rentalEndDate,
+            newEndDate,
+            extraDays: quote.extraDays,
+            amount: quote.amount,
+            status: EXTENSION_STATUS.awaiting_review,
+            expiresAt: extensionReviewDeadline(booking.rentalEndDate),
+            reviewReason,
+          },
+        });
+      }
+
       const held = await tx.booking.updateMany({
         where: { id: bookingId, status: { in: EXTENDABLE_STATUSES }, rentalEndDate: booking.rentalEndDate },
         data: { rentalEndDate: newEndDate },
@@ -129,6 +199,11 @@ export class BookingExtensionsService {
         },
       });
     });
+
+    if (created.status === EXTENSION_STATUS.awaiting_review) {
+      await this.notifyReviewRequested(created, customerId);
+    }
+    return created;
   }
 
   async attachPayment(extensionId: string, paymentId: string, checkoutUrl: string | null) {
@@ -143,14 +218,33 @@ export class BookingExtensionsService {
     return this.releaseHold(extensionId, EXTENSION_STATUS.cancelled, note);
   }
 
-  /** Khách huỷ yêu cầu đang chờ thanh toán → trả lại ngày trả cũ. */
+  /** Khách huỷ yêu cầu đang chờ thanh toán (trả lại ngày trả cũ) hoặc đang chờ duyệt. */
   async cancelPending(customerId: string, bookingId: string) {
-    await this.loadOwnedBooking(this.prisma, customerId, bookingId);
+    const booking = await this.loadOwnedBooking(this.prisma, customerId, bookingId);
     const pending = await this.prisma.bookingExtension.findFirst({
-      where: { bookingId, status: EXTENSION_STATUS.pending },
+      where: { bookingId, status: { in: OPEN_EXTENSION_STATUSES } },
       include: { payment: true },
     });
     if (!pending) throw new NotFoundException("Không có yêu cầu gia hạn nào đang chờ thanh toán.");
+    if (pending.status === EXTENSION_STATUS.awaiting_review) {
+      // Chưa giữ lịch → chỉ cần đóng yêu cầu.
+      const closed = await this.prisma.bookingExtension.updateMany({
+        where: { id: pending.id, status: EXTENSION_STATUS.awaiting_review },
+        data: { status: EXTENSION_STATUS.cancelled, note: "Khách huỷ yêu cầu gia hạn chờ duyệt", updatedAt: new Date() },
+      });
+      if (closed.count === 1) {
+        await this.prisma.bookingStatusHistory.create({
+          data: {
+            bookingId,
+            fromStatus: booking.status,
+            toStatus: booking.status,
+            changedBy: customerId,
+            note: "Khách huỷ yêu cầu gia hạn đang chờ Quản lý duyệt",
+          },
+        });
+      }
+      return ok({ extensionId: pending.id, cancelled: closed.count === 1 });
+    }
     if (pending.payment?.status === PaymentStatus.paid) {
       await this.applyPendingExtension(pending.id);
       throw new BadRequestException("Phí gia hạn đã được thanh toán nên không thể huỷ.");
@@ -248,13 +342,15 @@ export class BookingExtensionsService {
         newEndDate: iso(row.newEndDate),
         extraDays: row.extraDays,
         amount: Number(row.amount),
-        status: row.status as "pending" | "applied" | "expired" | "cancelled" | "failed",
+        status: row.status as "pending" | "applied" | "expired" | "cancelled" | "failed" | "awaiting_review" | "rejected",
         paymentStatus: row.payment?.status ?? (row.status === "applied" ? "paid" : "pending"),
         paymentId: row.paymentId,
         checkoutUrl: isHoldActive ? row.checkoutUrl : null,
         expiresAt: row.expiresAt.toISOString(),
         appliedAt: row.appliedAt?.toISOString() ?? null,
         note: row.note,
+        reviewReason: row.reviewReason ?? null,
+        reviewNote: row.reviewNote ?? null,
         createdAt: row.createdAt.toISOString(),
         isHoldActive,
       };
@@ -295,15 +391,25 @@ export class BookingExtensionsService {
     return extension.status;
   }
 
-  /** Cron: yêu cầu quá hạn giữ lịch → đã trả tiền thì áp dụng, chưa trả thì trả lại ngày cũ. */
+  /**
+   * Cron: yêu cầu quá hạn giữ lịch → đã trả tiền thì áp dụng, chưa trả thì trả lại ngày cũ.
+   * Yêu cầu chờ duyệt mà Quản lý chưa xử lý trước khi hết ngày trả → đóng lại, báo khách.
+   */
   async expirePendingExtensions(now = new Date()) {
     const due = await this.prisma.bookingExtension.findMany({
-      where: { status: EXTENSION_STATUS.pending, expiresAt: { lt: now } },
+      where: { status: { in: OPEN_EXTENSION_STATUSES }, expiresAt: { lt: now } },
       include: { payment: true },
     });
     const applied: string[] = [];
     const expired: string[] = [];
+    const reviewExpired: string[] = [];
     for (const extension of due) {
+      if (extension.status === EXTENSION_STATUS.awaiting_review) {
+        if (await this.closeReview(extension.id, EXTENSION_STATUS.expired, "Cửa hàng chưa kịp xác nhận trước hạn trả đồ.")) {
+          reviewExpired.push(extension.id);
+        }
+        continue;
+      }
       if (extension.payment?.status === PaymentStatus.paid) {
         if ((await this.applyPendingExtension(extension.id)) === EXTENSION_STATUS.applied) applied.push(extension.id);
         continue;
@@ -312,7 +418,297 @@ export class BookingExtensionsService {
         expired.push(extension.id);
       }
     }
-    return ok({ applied, expired });
+    return ok({ applied, expired, reviewExpired });
+  }
+
+  // ── Quản lý: duyệt gia hạn trùng đơn đặt trước ──────────────────────────────
+
+  /**
+   * Hàng đợi yêu cầu gia hạn cần Quản lý duyệt, kèm tình trạng kho TẠI THỜI ĐIỂM XEM
+   * và các đơn đặt trước đang trùng lịch để Quản lý quyết định.
+   */
+  async listForReview(query: { status?: string } = {}) {
+    const status = query.status && query.status !== "all" ? query.status : EXTENSION_STATUS.awaiting_review;
+    const rows = await this.prisma.bookingExtension.findMany({
+      where: status === "reviewed"
+        ? { reviewedAt: { not: null } }
+        : { status },
+      orderBy: { createdAt: status === EXTENSION_STATUS.awaiting_review ? "asc" : "desc" },
+      take: 50,
+      include: {
+        booking: {
+          include: {
+            customer: { include: { profile: true } },
+            items: {
+              include: {
+                garment_sizes: { include: { garments: true } },
+                garmentAsset: { select: { assetCode: true } },
+              },
+            },
+            accessoryItems: { include: { accessory: true } },
+          },
+        },
+      },
+    });
+
+    const items = [];
+    for (const row of rows) {
+      const booking = row.booking as any;
+      const extraStart = new Date(+row.previousEndDate + DAY_MS);
+      let liveConflicts: ExtensionConflict[] | null = null;
+      let conflictingBookings: Awaited<ReturnType<BookingExtensionsService["findConflictingBookings"]>> = [];
+      if (row.status === EXTENSION_STATUS.awaiting_review) {
+        liveConflicts = await this.findExtraDaysConflicts(this.prisma, booking, extraStart, row.newEndDate);
+        conflictingBookings = await this.findConflictingBookings(booking, extraStart, row.newEndDate);
+      }
+      items.push({
+        ...this.serialize(row),
+        bookingCode: row.bookingId.slice(0, 8).toUpperCase(),
+        bookingStatus: booking.status,
+        customerName: booking.customer?.profile?.fullName ?? booking.customer?.email ?? null,
+        customerPhone: booking.customer?.profile?.phone ?? null,
+        rentalStartDate: iso(booking.rentalStartDate),
+        rentalEndDate: iso(booking.rentalEndDate),
+        garments: (booking.items ?? []).map((item: any) => ({
+          name: item.garment_sizes?.garments?.name ?? "Trang phục",
+          sizeLabel: item.garment_sizes?.size_label ?? null,
+          assetCode: item.garmentAsset?.assetCode ?? null,
+        })),
+        /** null khi yêu cầu đã đóng; [] = kho đã đủ, Quản lý có thể duyệt. */
+        liveConflicts,
+        canApprove: liveConflicts !== null && liveConflicts.length === 0,
+        conflictingBookings,
+      });
+    }
+    return ok(items);
+  }
+
+  /**
+   * Quản lý duyệt: KIỂM TRA LẠI KHO trong cùng transaction. Còn đụng đơn đặt trước thì
+   * không cho duyệt (đơn đặt trước luôn ưu tiên) — Quản lý cần điều phối tài sản trước,
+   * vd. gán chiếc khác cùng size cho đơn đặt trước. Kho đủ → giữ lịch như luồng thường
+   * và chuyển sang chờ thanh toán; caller tạo link PayOS.
+   */
+  async approveReview(extensionId: string, managerId: string, note?: string | null) {
+    const now = new Date();
+    return this.prisma.runSerializable(async (tx) => {
+      const extension = await tx.bookingExtension.findUnique({ where: { id: extensionId } });
+      if (!extension) throw new NotFoundException("Không tìm thấy yêu cầu gia hạn.");
+      if (extension.status !== EXTENSION_STATUS.awaiting_review) {
+        throw new BadRequestException("Yêu cầu này không còn chờ duyệt.");
+      }
+      const booking = await this.loadBooking(tx, extension.bookingId);
+      if (+booking.rentalEndDate !== +extension.previousEndDate) {
+        throw new ConflictException("Ngày trả của đơn đã thay đổi kể từ lúc khách gửi yêu cầu. Vui lòng từ chối để khách gửi lại.");
+      }
+      const quote = await this.evaluate(tx, booking, extension.extraDays, now);
+      if (quote.requiresReview) {
+        throw new ConflictException(
+          `Kho vẫn chưa đủ — đơn đặt trước được ưu tiên: ${summarizeConflicts(quote.conflicts)}. ` +
+          "Hãy điều phối tài sản (vd. gán chiếc khác cùng size cho đơn đặt trước) rồi duyệt lại, hoặc từ chối yêu cầu.",
+        );
+      }
+
+      const newEndDate = new Date(quote.newEndDate);
+      const held = await tx.booking.updateMany({
+        where: { id: booking.id, status: { in: EXTENDABLE_STATUSES }, rentalEndDate: booking.rentalEndDate },
+        data: { rentalEndDate: newEndDate },
+      });
+      if (held.count !== 1) throw new ConflictException("Đơn vừa được cập nhật. Vui lòng thử lại.");
+
+      const expiresAt = new Date(now.getTime() + EXTENSION_APPROVED_HOLD_MS);
+      const claimed = await tx.bookingExtension.updateMany({
+        where: { id: extensionId, status: EXTENSION_STATUS.awaiting_review },
+        data: {
+          status: EXTENSION_STATUS.pending,
+          amount: quote.amount,
+          expiresAt,
+          reviewedBy: managerId,
+          reviewedAt: now,
+          reviewNote: note?.trim() || null,
+          updatedAt: now,
+        },
+      });
+      if (claimed.count !== 1) throw new ConflictException("Yêu cầu vừa được xử lý bởi người khác.");
+
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: booking.status,
+          toStatus: booking.status,
+          changedBy: managerId,
+          note: `Quản lý duyệt gia hạn đến ${quote.newEndDate} sau khi kiểm tra kho — giữ lịch chờ khách thanh toán${note?.trim() ? ` (${note.trim()})` : ""}`,
+        },
+      });
+      return {
+        ...extension,
+        status: EXTENSION_STATUS.pending,
+        amount: new Prisma.Decimal(quote.amount),
+        expiresAt,
+        customerId: booking.customerId,
+        bookingStatus: booking.status,
+      };
+    });
+  }
+
+  /** Duyệt xong nhưng không tạo được link thanh toán → trả lại ngày cũ, đưa về hàng chờ duyệt. */
+  async revertApproval(extensionId: string, note: string) {
+    await this.prisma.runSerializable(async (tx) => {
+      const extension = await tx.bookingExtension.findUnique({ where: { id: extensionId } });
+      if (!extension || extension.status !== EXTENSION_STATUS.pending || extension.paymentId) return;
+      await tx.bookingExtension.update({
+        where: { id: extensionId },
+        data: {
+          status: EXTENSION_STATUS.awaiting_review,
+          expiresAt: extensionReviewDeadline(extension.previousEndDate),
+          reviewedBy: null,
+          reviewedAt: null,
+          note,
+          updatedAt: new Date(),
+        },
+      });
+      await tx.booking.updateMany({
+        where: { id: extension.bookingId, rentalEndDate: extension.newEndDate },
+        data: { rentalEndDate: extension.previousEndDate },
+      });
+    });
+  }
+
+  /** Quản lý từ chối: ngày trả giữ nguyên, báo khách kèm lý do. */
+  async rejectReview(extensionId: string, managerId: string, note?: string | null) {
+    const closed = await this.closeReview(extensionId, EXTENSION_STATUS.rejected, note?.trim() || null, managerId);
+    if (!closed) throw new BadRequestException("Yêu cầu này không còn chờ duyệt.");
+    return ok({ extensionId, status: EXTENSION_STATUS.rejected });
+  }
+
+  /** Đóng yêu cầu chờ duyệt (từ chối / hết hạn duyệt). Chưa giữ lịch nên không phải trả ngày. */
+  private async closeReview(
+    extensionId: string,
+    status: "rejected" | "expired",
+    note: string | null,
+    managerId?: string,
+  ) {
+    const now = new Date();
+    const closed = await this.prisma.runSerializable(async (tx) => {
+      const extension = await tx.bookingExtension.findUnique({ where: { id: extensionId }, include: { booking: true } });
+      if (!extension || extension.status !== EXTENSION_STATUS.awaiting_review) return null;
+      const claimed = await tx.bookingExtension.updateMany({
+        where: { id: extensionId, status: EXTENSION_STATUS.awaiting_review },
+        data: {
+          status,
+          reviewNote: note,
+          ...(managerId ? { reviewedBy: managerId, reviewedAt: now } : {}),
+          note: status === EXTENSION_STATUS.expired ? "Hết hạn chờ duyệt" : extension.note,
+          updatedAt: now,
+        },
+      });
+      if (claimed.count !== 1) return null;
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: extension.bookingId,
+          fromStatus: extension.booking.status,
+          toStatus: extension.booking.status,
+          changedBy: managerId ?? null,
+          note: status === EXTENSION_STATUS.rejected
+            ? `Quản lý từ chối gia hạn đến ${iso(extension.newEndDate)} — ưu tiên đơn đặt trước${note ? ` (${note})` : ""}`
+            : `Yêu cầu gia hạn đến ${iso(extension.newEndDate)} hết hạn chờ duyệt`,
+        },
+      });
+      return extension;
+    });
+    if (!closed) return false;
+
+    await this.notifications.sendBookingNotification({
+      userId: closed.booking.customerId,
+      templateKey: "booking.extension_rejected",
+      bookingId: closed.bookingId,
+      endDate: iso(closed.previousEndDate),
+      note: note ?? "",
+    });
+    this.realtime.bookingChangedForCustomer(closed.booking.customerId, {
+      id: closed.bookingId,
+      bookingId: closed.bookingId,
+      status: closed.booking.status,
+    });
+    return true;
+  }
+
+  /** Báo khách duyệt xong kèm link thanh toán (gọi sau khi đã tạo link PayOS). */
+  async notifyApproved(
+    extension: { bookingId: string; newEndDate: Date; amount: Prisma.Decimal | number; expiresAt: Date },
+    customerId: string,
+    bookingStatus: BookingStatus,
+    checkoutUrl: string | null,
+  ) {
+    await this.notifications.sendBookingNotification({
+      userId: customerId,
+      templateKey: "booking.extension_approved",
+      bookingId: extension.bookingId,
+      endDate: iso(extension.newEndDate),
+      amount: Number(extension.amount).toLocaleString("vi-VN"),
+      note: extension.expiresAt.toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }),
+      linkUrl: checkoutUrl,
+    });
+    this.realtime.bookingChanged({ id: extension.bookingId, bookingId: extension.bookingId, status: bookingStatus });
+    this.realtime.bookingChangedForCustomer(customerId, { id: extension.bookingId, bookingId: extension.bookingId, status: bookingStatus });
+  }
+
+  private async notifyReviewRequested(
+    extension: { id: string; bookingId: string; newEndDate: Date; reviewReason?: string | null },
+    customerId: string,
+  ) {
+    await this.notifications.sendBookingNotification({
+      userId: customerId,
+      templateKey: "booking.extension_review_pending",
+      bookingId: extension.bookingId,
+      endDate: iso(extension.newEndDate),
+    });
+    await this.notifications.notifyStaffBooking({
+      templateKey: "booking.staff.extension_review",
+      bookingId: extension.bookingId,
+      endDate: iso(extension.newEndDate),
+      note: extension.reviewReason ?? null,
+      roles: [AppRole.manager_owner, AppRole.admin],
+      linkUrl: "/dashboard/manager/extensions",
+    });
+  }
+
+  /** Các đơn khác cần cùng size/phụ kiện trong khoảng gia hạn (kể cả đơn chưa gán áo). */
+  private async findConflictingBookings(booking: ExtensionBooking, extraStart: Date, newEnd: Date) {
+    const sizeIds = booking.items.map((item) => item.garment_size_id).filter((id): id is string => Boolean(id));
+    if (sizeIds.length === 0) return [];
+    const windowEnd = new Date(+newEnd + DEFAULT_LAUNDRY_BUFFER_DAYS * DAY_MS);
+    const windowStart = new Date(+extraStart - DEFAULT_LAUNDRY_BUFFER_DAYS * DAY_MS);
+    const rows = await this.prisma.bookingItem.findMany({
+      where: {
+        garment_size_id: { in: sizeIds },
+        bookingId: { not: booking.id },
+        booking: {
+          status: { notIn: INVENTORY_RELEASED_STATUSES },
+          rentalStartDate: { lte: windowEnd },
+          rentalEndDate: { gte: windowStart },
+        },
+      },
+      include: {
+        booking: { include: { customer: { include: { profile: true } } } },
+        garment_sizes: { include: { garments: true } },
+        garmentAsset: { select: { assetCode: true } },
+      },
+      orderBy: { booking: { createdAt: "asc" } },
+      take: 20,
+    });
+    return rows.map((row: any) => ({
+      bookingId: row.bookingId,
+      bookingCode: row.bookingId.slice(0, 8).toUpperCase(),
+      status: row.booking.status,
+      customerName: row.booking.customer?.profile?.fullName ?? row.booking.customer?.email ?? null,
+      rentalStartDate: iso(row.booking.rentalStartDate),
+      rentalEndDate: iso(row.booking.rentalEndDate),
+      createdAt: row.booking.createdAt.toISOString(),
+      garmentName: row.garment_sizes?.garments?.name ?? "Trang phục",
+      sizeLabel: row.garment_sizes?.size_label ?? null,
+      assetCode: row.garmentAsset?.assetCode ?? null,
+    }));
   }
 
   // ── Nội bộ ───────────────────────────────────────────────────────────────────
@@ -359,7 +755,8 @@ export class BookingExtensionsService {
         reason = "Ngày trả của đơn đã thay đổi";
       } else {
         try {
-          await this.evaluate(tx, booking, extension.extraDays);
+          const quote = await this.evaluate(tx, booking, extension.extraDays);
+          if (quote.requiresReview) reason = `Những ngày gia hạn đã có đơn đặt trước (${summarizeConflicts(quote.conflicts)})`;
         } catch (error) {
           if (!(error instanceof BadRequestException || error instanceof ConflictException)) throw error;
           reason = error.message;
@@ -513,7 +910,7 @@ export class BookingExtensionsService {
 
     const extraStart = new Date(+booking.rentalEndDate + DAY_MS);
     const newEnd = new Date(+booking.rentalEndDate + days * DAY_MS);
-    await this.assertExtraDaysAvailable(client, booking, extraStart, newEnd);
+    const conflicts = await this.findExtraDaysConflicts(client, booking, extraStart, newEnd);
 
     // ── Phí gia hạn ──
     const lines: ExtensionQuote["lines"] = [];
@@ -549,17 +946,38 @@ export class BookingExtensionsService {
       amount: Math.max(0, garmentTotal - memberDiscount + accessoryTotal),
       memberDiscount,
       lines,
+      requiresReview: conflicts.length > 0,
+      conflicts,
     };
   }
 
-  private async assertExtraDaysAvailable(client: Client, booking: ExtensionBooking, extraStart: Date, newEnd: Date) {
+  /**
+   * Những ngày thêm [ngày trả cũ + 1, ngày trả mới] có đụng đơn khác không.
+   * Kiểm tra 2 tầng để đơn ĐÃ ĐẶT TRƯỚC luôn được ưu tiên:
+   *  1. Chiếc áo/phụ kiện đang giữ đã được xếp cho đơn kế tiếp chưa (kể cả ngày đệm giặt).
+   *  2. Tồn kho cả size trong những ngày đó — đếm cả đơn CHƯA gán áo (vd. đơn chờ xác nhận),
+   *     vì đơn đó vẫn cần một chiếc cùng size. Trước đây bước này chỉ chạy cho món chưa gán,
+   *     nên gia hạn có thể "lấy mất" áo của đơn đặt sau ngày trả mà chưa được gán.
+   * Trả về danh sách xung đột (rỗng = gia hạn tự động được).
+   */
+  private async findExtraDaysConflicts(
+    client: Client,
+    booking: ExtensionBooking,
+    extraStart: Date,
+    newEnd: Date,
+  ): Promise<ExtensionConflict[]> {
     const tx = client as Prisma.TransactionClient;
-    const conflict = (name: string) =>
-      new BadRequestException(`${name} đã có khách khác đặt trong những ngày bạn muốn gia hạn. Vui lòng chọn ít ngày hơn.`);
+    const conflicts: ExtensionConflict[] = [];
+    const add = (name: string, reason: string) => {
+      if (!conflicts.some((c) => c.name === name && c.reason === reason)) conflicts.push({ name, reason });
+    };
+    // Ngày trả mới cũng cần 1 ngày đệm giặt trước khi giao cho đơn kế tiếp.
+    const windowEnd = new Date(+newEnd + DEFAULT_LAUNDRY_BUFFER_DAYS * DAY_MS);
 
-    const unassignedBySize = new Map<string, { count: number; name: string }>();
+    const bySize = new Map<string, { count: number; name: string }>();
     for (const item of booking.items) {
       const name = item.garment_sizes?.garments?.name ?? "Trang phục";
+      const label = item.garment_sizes?.size_label ? `${name} (size ${item.garment_sizes.size_label})` : name;
       if (item.garmentAssetId) {
         try {
           await assertAssetScheduleAvailable(tx, {
@@ -572,21 +990,24 @@ export class BookingExtensionsService {
             garmentSizeId: item.garment_size_id ?? undefined,
           });
         } catch (error) {
-          if (error instanceof ConflictException || error instanceof BadRequestException) throw conflict(name);
-          throw error;
+          if (!(error instanceof ConflictException || error instanceof BadRequestException)) throw error;
+          add(label, "chiếc đang thuê đã được xếp cho đơn đặt trước");
         }
-      } else if (item.garment_size_id) {
-        const entry = unassignedBySize.get(item.garment_size_id) ?? { count: 0, name };
+      }
+      if (item.garment_size_id) {
+        const entry = bySize.get(item.garment_size_id) ?? { count: 0, name: label };
         entry.count += 1;
-        unassignedBySize.set(item.garment_size_id, entry);
+        bySize.set(item.garment_size_id, entry);
       }
     }
-    for (const [sizeId, { count, name }] of unassignedBySize) {
-      const { available } = sizeAvailability(await loadSizeInventory(tx, sizeId, extraStart, newEnd));
-      if (available < count) throw conflict(name);
+    for (const [sizeId, { count, name }] of bySize) {
+      const { available } = sizeAvailability(
+        await loadSizeInventory(tx, sizeId, extraStart, windowEnd, { excludeBookingId: booking.id }),
+      );
+      if (available < count) add(name, "hết hàng cùng size trong những ngày này vì đã có đơn đặt trước");
     }
 
-    const unassignedAccessories = new Map<string, { count: number; name: string }>();
+    const byAccessory = new Map<string, { count: number; name: string }>();
     for (const row of booking.accessoryItems) {
       const name = row.accessory?.name ?? "Phụ kiện";
       if (row.accessoryAssetId) {
@@ -600,19 +1021,21 @@ export class BookingExtensionsService {
             endDay: newEnd,
           });
         } catch (error) {
-          if (error instanceof ConflictException || error instanceof BadRequestException) throw conflict(name);
-          throw error;
+          if (!(error instanceof ConflictException || error instanceof BadRequestException)) throw error;
+          add(name, "phụ kiện đang thuê đã được xếp cho đơn đặt trước");
         }
-      } else {
-        const entry = unassignedAccessories.get(row.accessoryId) ?? { count: 0, name };
-        entry.count += row.quantity ?? 1;
-        unassignedAccessories.set(row.accessoryId, entry);
       }
+      const entry = byAccessory.get(row.accessoryId) ?? { count: 0, name };
+      entry.count += row.quantity ?? 1;
+      byAccessory.set(row.accessoryId, entry);
     }
-    for (const [accessoryId, { count, name }] of unassignedAccessories) {
-      const { available } = accessoryAvailability(await loadAccessoryInventory(tx, accessoryId, extraStart, newEnd));
-      if (available < count) throw conflict(name);
+    for (const [accessoryId, { count, name }] of byAccessory) {
+      const { available } = accessoryAvailability(
+        await loadAccessoryInventory(tx, accessoryId, extraStart, windowEnd, { excludeBookingId: booking.id }),
+      );
+      if (available < count) add(name, "hết phụ kiện trong những ngày này vì đã có đơn đặt trước");
     }
+    return conflicts;
   }
 
   private async maxRentalDays(client: Client) {
@@ -635,6 +1058,9 @@ export class BookingExtensionsService {
     appliedAt: Date | null;
     note: string | null;
     createdAt: Date;
+    reviewReason?: string | null;
+    reviewNote?: string | null;
+    reviewedAt?: Date | null;
   }) {
     return {
       id: row.id,
@@ -649,6 +1075,9 @@ export class BookingExtensionsService {
       appliedAt: row.appliedAt?.toISOString() ?? null,
       note: row.note,
       createdAt: row.createdAt.toISOString(),
+      reviewReason: row.reviewReason ?? null,
+      reviewNote: row.reviewNote ?? null,
+      reviewedAt: row.reviewedAt?.toISOString() ?? null,
     };
   }
 }

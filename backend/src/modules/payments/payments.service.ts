@@ -239,19 +239,63 @@ export class PaymentsService {
   async createExtensionPaymentLink(bookingId: string, customerId: string, days: number) {
     if (!this.extensions) throw new BadRequestException("Tính năng gia hạn chưa sẵn sàng.");
     const extension = await this.extensions.requestExtension(customerId, bookingId, days);
-    const amount = Math.round(Number(extension.amount));
     const summary = {
       extensionId: extension.id,
-      amount,
+      amount: Math.round(Number(extension.amount)),
       previousEndDate: extension.previousEndDate.toISOString().slice(0, 10),
       newEndDate: extension.newEndDate.toISOString().slice(0, 10),
       expiresAt: extension.expiresAt.toISOString(),
     };
 
+    // Ngày gia hạn trùng đơn đặt trước → chỉ gửi yêu cầu cho Quản lý duyệt, chưa thu tiền.
+    if (extension.status === "awaiting_review") {
+      return ok({ ...summary, checkoutUrl: null, applied: false, requiresReview: true });
+    }
+
+    const result = await this.createExtensionCheckout(extension, bookingId);
+    if (!result.ok) {
+      await this.extensions.abortPending(extension.id, "Không tạo được link thanh toán gia hạn");
+      throw new BadRequestException("Không thể tạo liên kết thanh toán gia hạn. Vui lòng thử lại.");
+    }
+    return ok({ ...summary, checkoutUrl: result.checkoutUrl, applied: result.applied, requiresReview: false });
+  }
+
+  /**
+   * Quản lý duyệt yêu cầu gia hạn trùng đơn đặt trước sau khi kiểm tra kho.
+   * Kho vẫn chưa đủ thì `approveReview` từ chối (đơn đặt trước luôn ưu tiên).
+   * Duyệt xong: giữ lịch, tạo link PayOS và báo khách thanh toán.
+   */
+  async approveExtension(extensionId: string, managerId: string, note?: string | null) {
+    if (!this.extensions) throw new BadRequestException("Tính năng gia hạn chưa sẵn sàng.");
+    const extension = await this.extensions.approveReview(extensionId, managerId, note);
+    const result = await this.createExtensionCheckout(extension, extension.bookingId);
+    if (!result.ok) {
+      await this.extensions.revertApproval(extension.id, "Duyệt xong nhưng không tạo được link thanh toán — vui lòng duyệt lại");
+      throw new BadRequestException("Không tạo được liên kết thanh toán cho khách. Yêu cầu đã được đưa lại hàng chờ duyệt, vui lòng thử lại.");
+    }
+    if (!result.applied) {
+      await this.extensions.notifyApproved(extension, extension.customerId, extension.bookingStatus, result.checkoutUrl);
+    }
+    return ok({
+      extensionId: extension.id,
+      status: result.applied ? "applied" : "pending",
+      checkoutUrl: result.checkoutUrl,
+      expiresAt: extension.expiresAt.toISOString(),
+    });
+  }
+
+  /** Tạo link PayOS cho yêu cầu đang giữ lịch (phí 0đ thì áp dụng luôn). */
+  private async createExtensionCheckout(
+    extension: { id: string; amount: unknown; extraDays: number; expiresAt: Date },
+    bookingId: string,
+  ): Promise<{ ok: true; checkoutUrl: string | null; applied: boolean } | { ok: false }> {
+    if (!this.extensions) throw new BadRequestException("Tính năng gia hạn chưa sẵn sàng.");
+    const amount = Math.round(Number(extension.amount));
+
     // Phí bằng 0 (vd. toàn món miễn phí ngày thêm) → áp dụng ngay, không cần thanh toán.
     if (amount <= 0) {
       await this.extensions.applyPendingExtension(extension.id);
-      return ok({ ...summary, checkoutUrl: null, applied: true });
+      return { ok: true, checkoutUrl: null, applied: true };
     }
 
     const intent = await this.prisma.runSerializable(async (tx) => {
@@ -289,15 +333,14 @@ export class PaymentsService {
         expiredAt: Math.floor(extension.expiresAt.getTime() / 1000),
       });
       await this.extensions.attachPayment(extension.id, intent.paymentId, link.checkoutUrl);
-      return ok({ ...summary, checkoutUrl: link.checkoutUrl, applied: false });
+      return { ok: true, checkoutUrl: link.checkoutUrl, applied: false };
     } catch (error) {
       this.logger.warn(`PayOS create failed for extension ${extension.id}: ${this.errorMessage(error)}`);
       await this.prisma.payment.updateMany({
         where: { id: intent.paymentId, status: PaymentStatus.pending },
         data: { status: PaymentStatus.cancelled },
       });
-      await this.extensions.abortPending(extension.id, "Không tạo được link thanh toán gia hạn");
-      throw new BadRequestException("Không thể tạo liên kết thanh toán gia hạn. Vui lòng thử lại.");
+      return { ok: false };
     }
   }
 

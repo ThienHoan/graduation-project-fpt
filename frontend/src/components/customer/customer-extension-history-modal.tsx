@@ -102,6 +102,7 @@ export function CustomerExtensionHistoryModal({ bookingId, bookingCode, onClose 
             {[
               { key: "all", label: "Tất cả" },
               { key: "applied", label: "Đã gia hạn" },
+              { key: "awaiting_review", label: "Chờ duyệt" },
               { key: "pending", label: "Chờ thanh toán" },
               { key: "expired", label: "Hết hạn" },
               { key: "cancelled", label: "Đã hủy" },
@@ -150,6 +151,8 @@ export function CustomerExtensionHistoryModal({ bookingId, bookingCode, onClose 
               const isPending = item.status === "pending";
               const isExpired = item.status === "expired";
               const isCancelled = item.status === "cancelled";
+              const isAwaitingReview = item.status === "awaiting_review";
+              const isRejected = item.status === "rejected";
 
               return (
                 <div
@@ -170,6 +173,14 @@ export function CustomerExtensionHistoryModal({ bookingId, bookingCode, onClose 
                     {isApplied ? (
                       <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 text-[11px]">
                         <CheckCircle2 className="w-3.5 h-3.5" /> Thành công
+                      </span>
+                    ) : isAwaitingReview ? (
+                      <span className="inline-flex items-center gap-1 font-bold text-sky-700 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-200 text-[11px]">
+                        <Clock className="w-3.5 h-3.5" /> Chờ cửa hàng duyệt
+                      </span>
+                    ) : isRejected ? (
+                      <span className="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200 text-[11px]">
+                        <XCircle className="w-3.5 h-3.5" /> Không được duyệt
                       </span>
                     ) : isPending ? (
                       <span className="inline-flex items-center gap-1 font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 text-[11px]">
@@ -214,6 +225,14 @@ export function CustomerExtensionHistoryModal({ bookingId, bookingCode, onClose 
                       </span>
                     </div>
                   </div>
+
+                  {(isRejected || isAwaitingReview) && (item.reviewNote || isAwaitingReview) && (
+                    <p className="rounded-lg bg-white px-3 py-2 text-[11px] text-stone-600 border border-stone-200/80">
+                      {isAwaitingReview
+                        ? "Những ngày này đã có khách đặt trước — cửa hàng đang kiểm tra kho, bạn chưa cần thanh toán."
+                        : `Lý do từ cửa hàng: ${item.reviewNote}`}
+                    </p>
+                  )}
 
                   {/* Bottom Meta & Action */}
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pt-1 text-[11px] text-stone-500">

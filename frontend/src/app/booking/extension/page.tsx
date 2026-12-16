@@ -19,7 +19,7 @@ function formatClock(iso: string) {
   return new Date(iso).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
 }
 
-const FINAL_STATUSES = new Set(["applied", "expired", "cancelled", "failed"]);
+const FINAL_STATUSES = new Set(["applied", "expired", "cancelled", "failed", "awaiting_review", "rejected"]);
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
@@ -156,6 +156,35 @@ function ExtensionResultInner() {
             ? "Ngày trả của đơn " + code + " giữ nguyên"
             : "Bạn chưa thanh toán trong thời gian giữ lịch nên ngày trả của đơn " + code + " giữ nguyên"}{" "}
           là <strong className="text-ink">{formatDate(extension.previousEndDate)}</strong>. Bạn có thể gửi yêu cầu gia hạn mới từ trang đơn thuê.
+        </p>
+        {backLinks}
+      </Shell>
+    );
+  }
+
+  if (extension.status === "awaiting_review") {
+    return (
+      <Shell>
+        <Clock className="mx-auto h-12 w-12 text-sky-500" />
+        <h1 className="mt-6 font-display text-3xl">Đang chờ cửa hàng duyệt</h1>
+        <p className="mt-4 text-sm text-stone-600">
+          Những ngày bạn muốn gia hạn đơn {code} đã có khách đặt trước. Cửa hàng đang kiểm tra kho và sẽ gửi link thanh toán
+          nếu sắp xếp được. Trong lúc chờ, hạn trả vẫn là <strong className="text-ink">{formatDate(extension.previousEndDate)}</strong>.
+        </p>
+        {backLinks}
+      </Shell>
+    );
+  }
+
+  if (extension.status === "rejected") {
+    return (
+      <Shell>
+        <XCircle className="mx-auto h-12 w-12 text-stone-400" />
+        <h1 className="mt-6 font-display text-3xl">Chưa thể gia hạn</h1>
+        <p className="mt-4 text-sm text-stone-600">
+          Những ngày này đã có khách đặt trước nên cửa hàng chưa thể gia hạn đơn {code}. Hạn trả vẫn là{" "}
+          <strong className="text-ink">{formatDate(extension.previousEndDate)}</strong>.
+          {extension.reviewNote ? ` Ghi chú từ cửa hàng: ${extension.reviewNote}` : ""}
         </p>
         {backLinks}
       </Shell>

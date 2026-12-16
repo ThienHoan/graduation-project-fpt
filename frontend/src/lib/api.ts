@@ -587,7 +587,12 @@ export type ExtensionQuoteResponse = {
   amount: number;
   memberDiscount: number;
   lines: Array<{ label: string; amount: number }>;
+  /** true: ngày gia hạn trùng đơn đã đặt trước → chỉ gửi yêu cầu cho cửa hàng duyệt. */
+  requiresReview?: boolean;
+  conflicts?: Array<{ name: string; reason: string }>;
 };
+
+export type ExtensionStatus = "pending" | "applied" | "expired" | "cancelled" | "failed" | "awaiting_review" | "rejected";
 
 export type BookingExtensionResponse = {
   id: string;
@@ -596,14 +601,16 @@ export type BookingExtensionResponse = {
   newEndDate: string;
   extraDays: number;
   amount: number;
-  /** pending | applied | expired | cancelled | failed */
-  status: "pending" | "applied" | "expired" | "cancelled" | "failed";
+  status: ExtensionStatus;
   checkoutUrl: string | null;
   expiresAt: string;
   appliedAt: string | null;
   note: string | null;
   createdAt: string;
   paid?: boolean;
+  reviewReason?: string | null;
+  reviewNote?: string | null;
+  reviewedAt?: string | null;
 };
 
 export type ExtensionLinkResponse = {
@@ -615,6 +622,8 @@ export type ExtensionLinkResponse = {
   checkoutUrl: string | null;
   /** true khi phí = 0 và đã gia hạn ngay. */
   applied: boolean;
+  /** true khi đã gửi yêu cầu cho Quản lý duyệt (trùng đơn đặt trước), chưa thu tiền. */
+  requiresReview?: boolean;
 };
 
 export async function getExtensionQuote(bookingId: string, days: number) {
@@ -634,6 +643,51 @@ export async function createExtensionPayment(bookingId: string, days: number) {
 
 export async function getExtensionStatus(extensionId: string) {
   return apiRequest<BookingExtensionResponse>(`/payments/extensions/${extensionId}/status`, { cache: "no-store" });
+}
+
+// ── Quản lý duyệt gia hạn trùng đơn đặt trước ──
+
+export type ExtensionReviewItem = BookingExtensionResponse & {
+  bookingCode: string;
+  bookingStatus: string;
+  customerName: string | null;
+  customerPhone: string | null;
+  rentalStartDate: string;
+  rentalEndDate: string;
+  garments: Array<{ name: string; sizeLabel: string | null; assetCode: string | null }>;
+  /** null khi yêu cầu đã đóng; [] = kho đã đủ để duyệt. */
+  liveConflicts: Array<{ name: string; reason: string }> | null;
+  canApprove: boolean;
+  conflictingBookings: Array<{
+    bookingId: string;
+    bookingCode: string;
+    status: string;
+    customerName: string | null;
+    rentalStartDate: string;
+    rentalEndDate: string;
+    createdAt: string;
+    garmentName: string;
+    sizeLabel: string | null;
+    assetCode: string | null;
+  }>;
+};
+
+export async function listExtensionReviews(status: "awaiting_review" | "reviewed" = "awaiting_review") {
+  return apiRequest<ExtensionReviewItem[]>(`/bookings/staff/extension-reviews?status=${status}`, { cache: "no-store" });
+}
+
+export async function approveExtensionReview(extensionId: string, note?: string) {
+  return apiRequest<{ extensionId: string; status: string; checkoutUrl: string | null; expiresAt: string }>(
+    `/payments/extensions/${extensionId}/approve`,
+    { method: "POST", body: JSON.stringify(note ? { note } : {}) },
+  );
+}
+
+export async function rejectExtensionReview(extensionId: string, note?: string) {
+  return apiRequest<{ extensionId: string; status: string }>(
+    `/bookings/staff/extension-reviews/${extensionId}/reject`,
+    { method: "POST", body: JSON.stringify(note ? { note } : {}) },
+  );
 }
 
 export async function cancelPendingExtension(bookingId: string) {
