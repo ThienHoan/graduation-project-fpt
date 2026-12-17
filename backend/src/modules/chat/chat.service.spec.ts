@@ -801,6 +801,39 @@ describe("ChatService", () => {
     expect(conversation.unreadCount).toBe(4);
   });
 
+  it("tạo conversation mới khi manager nhắn cho khách CHƯA TỪNG mở chat", async () => {
+    prisma.userAccount.findUnique.mockResolvedValue({
+      id: "customer-1",
+      role: "customer",
+      email: "khach@example.com",
+      profile: { fullName: "Khách A" },
+    });
+    prisma.conversations.findFirst.mockResolvedValue(null);
+    prisma.conversations.create = vi.fn().mockResolvedValue({
+      id: "conv-new",
+      customer_id: "customer-1",
+      staff_id: null,
+      status: "open",
+      topic: "general",
+      garment_id: null,
+      booking_id: null,
+      updated_at: new Date("2026-01-01T00:00:00.000Z"),
+      messages: [],
+    });
+
+    const conversation = await service.getOrCreateConversationWithCustomer(
+      { id: "mgr-1", role: "manager_owner" } as never,
+      "customer-1",
+    );
+
+    expect(prisma.conversations.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ customer_id: "customer-1" }),
+      }),
+    );
+    expect(conversation).toMatchObject({ id: "conv-new", customerId: "customer-1", status: "open" });
+  });
+
   it("lists conversations and computes unread message counts", async () => {
     const prisma = {
       conversations: {
