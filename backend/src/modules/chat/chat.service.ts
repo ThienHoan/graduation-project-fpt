@@ -583,7 +583,7 @@ export class ChatService {
   }
 
   // Staff/manager mở (hoặc tạo) cuộc trò chuyện với một khách cụ thể —
-  // dùng cho nút "Nhắn khách xin thông tin chuyển khoản" ở màn duyệt hoàn cọc.
+  // dùng cho nút "Nhắn tin" ở màn duyệt hoàn cọc.
   async getOrCreateConversationWithCustomer(user: AuthenticatedUser, customerId: string) {
     if (user.role === "customer") {
       throw new ForbiddenException("Only staff can open a conversation with a customer.");

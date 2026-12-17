@@ -7004,19 +7004,19 @@ function RefundCard({
           />
         </div>
         <div className="flex flex-wrap justify-end gap-2">
-          {isBankTransfer && (
-            <a
-              href={
-                refund.booking.customerId
-                  ? `/chat?customer=${refund.booking.customerId}&booking=${refund.bookingId}`
-                  : "/chat"
-              }
-              className="inline-flex items-center gap-2 rounded-lg border border-sand px-5 py-3 text-sm font-semibold text-stone-600 transition hover:border-lotus hover:text-lotus"
-            >
-              <MessageSquare className="h-4 w-4" />
-              Nhắn khách xin thông tin chuyển khoản
-            </a>
-          )}
+          {/* Mọi yêu cầu hoàn cọc (kể cả tiền mặt) đều nhắn được với khách;
+              trang chat tự get-or-create conversation nếu khách chưa từng chat. */}
+          <a
+            href={
+              refund.booking.customerId
+                ? `/chat?customer=${refund.booking.customerId}&booking=${refund.bookingId}`
+                : "/chat"
+            }
+            className="inline-flex items-center gap-2 rounded-lg border border-sand px-5 py-3 text-sm font-semibold text-stone-600 transition hover:border-lotus hover:text-lotus"
+          >
+            <MessageSquare className="h-4 w-4" />
+            Nhắn tin
+          </a>
           {showRejectConfirm ? (
             <div className="flex items-center gap-2">
               <span className="text-sm text-stone-500">

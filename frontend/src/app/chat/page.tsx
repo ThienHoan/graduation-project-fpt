@@ -111,7 +111,7 @@ export default function ChatPage() {
   }, [selectedConversation?.id]);
 
   // Mở đúng cuộc trò chuyện với khách khi vào /chat?customer=<id>&booking=<bookingId>
-  // (vd từ nút "Nhắn khách xin thông tin chuyển khoản" ở màn duyệt hoàn cọc)
+  // (vd từ nút "Nhắn tin" ở màn duyệt hoàn cọc; backend tự tạo conversation nếu khách chưa từng chat)
   useEffect(() => {
     if (!socket || !connected || !isStaff) return;
     if (autoOpenedRef.current || hasManuallyInteractedRef.current) return;
