@@ -15,7 +15,7 @@ import {
 } from "@/lib/api";
 import { MediaEvidenceUploader } from "@/components/common/media-evidence-uploader";
 import { MediaLightbox } from "@/components/common/media-lightbox";
-import { isVideoUrl } from "@/lib/media";
+import { MediaThumbnailButton } from "@/components/common/media-thumbnail";
 
 type Props = {
   booking: BookingResponse | null;
@@ -399,28 +399,15 @@ export function CustomerComplaintModal({
                       <p className="mt-1 text-stone-600">{item.description}</p>
                       {item.evidenceImages && item.evidenceImages.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-1.5">
-                          {item.evidenceImages.map((url, idx) =>
-                            isVideoUrl(url) ? (
-                              <video
-                                key={`${url}-${idx}`}
-                                src={url}
-                                controls
-                                playsInline
-                                preload="metadata"
-                                className="h-14 w-16 rounded border border-sand bg-black object-cover"
-                              />
-                            ) : (
-                              <button
-                                key={`${url}-${idx}`}
-                                type="button"
-                                onClick={() => setHistoryLightbox({ urls: item.evidenceImages, index: idx })}
-                                className="h-14 w-14 cursor-zoom-in overflow-hidden rounded border border-sand bg-white"
-                                title="Bấm để xem ảnh phóng to"
-                              >
-                                <img src={url} alt={`Bằng chứng ${idx + 1}`} className="h-full w-full object-cover" />
-                              </button>
-                            ),
-                          )}
+                          {item.evidenceImages.map((url, idx) => (
+                            <MediaThumbnailButton
+                              key={`${url}-${idx}`}
+                              url={url}
+                              alt={`Bằng chứng ${idx + 1}`}
+                              onClick={() => setHistoryLightbox({ urls: item.evidenceImages, index: idx })}
+                              className="h-14 w-14 rounded border border-sand bg-white"
+                            />
+                          ))}
                         </div>
                       )}
                       {item.resolvedNote && (

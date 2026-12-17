@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { BookingHandover } from "@/lib/api";
 import { MediaLightbox } from "@/components/common/media-lightbox";
-import { isVideoUrl } from "@/lib/media";
+import { MediaThumbnailButton } from "@/components/common/media-thumbnail";
 import { ClipboardCheck, CheckCircle2, Circle, ShieldAlert } from "lucide-react";
 
 type Props = {
@@ -130,27 +130,13 @@ export function HandoverSummary({ handover, compact = false }: Props) {
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-stone-500">Ảnh tại thời điểm bàn giao</p>
           <div className="mt-3 flex flex-wrap gap-3">
             {handover.images.map((image, index) => (
-              isVideoUrl(image) ? (
-                <video
-                  key={`${image}-${index}`}
-                  src={image}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  className="h-24 w-32 rounded-xl border border-sand bg-black object-cover"
-                />
-              ) : (
-                <button
-                  key={`${image}-${index}`}
-                  type="button"
-                  onClick={() => setLightboxIndex(index)}
-                  className="group block cursor-zoom-in overflow-hidden rounded-xl border border-sand bg-mist transition hover:border-lotus hover:shadow-sm"
-                  title="Bấm để xem ảnh phóng to"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={image} alt={`Ảnh bàn giao ${index + 1}`} className="h-24 w-24 object-cover" />
-                </button>
-              )
+              <MediaThumbnailButton
+                key={`${image}-${index}`}
+                url={image}
+                alt={`Ảnh bàn giao ${index + 1}`}
+                onClick={() => setLightboxIndex(index)}
+                className="h-24 w-24 rounded-xl border border-sand bg-mist transition hover:border-lotus hover:shadow-sm"
+              />
             ))}
           </div>
         </div>

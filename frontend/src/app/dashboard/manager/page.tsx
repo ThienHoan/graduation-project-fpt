@@ -114,6 +114,7 @@ import {
   type AccessoryInspectionLogEntry,
   type GarmentSummary,
   type GarmentDetail,
+  type GarmentMeasurements,
   type GarmentCategory,
   type GarmentSizeOption,
   type GarmentAccessoryLink,
@@ -2950,9 +2951,12 @@ function InventoryTab({
       if (garmentFilter === "deleted" && !isDeleted) return false;
 
       if (q) {
-        return [g.name, g.categoryName, g.sizeLabel].some((v) =>
-          v?.toLowerCase().includes(q),
-        );
+        return [
+          g.name,
+          g.categoryName,
+          g.sizeLabel,
+          ...(g.sizes ?? []).map((s) => s.sizeLabel),
+        ].some((v) => v?.toLowerCase().includes(q));
       }
       return true;
     });
@@ -2962,9 +2966,12 @@ function InventoryTab({
     const q = assetSearch.trim().toLowerCase();
     return assets.filter((asset) => {
       const byText = q
-        ? [asset.assetCode, asset.garmentName, asset.conditionNote].some((v) =>
-            v?.toLowerCase().includes(q),
-          )
+        ? [
+            asset.assetCode,
+            asset.garmentName,
+            asset.sizeLabel,
+            asset.conditionNote,
+          ].some((v) => v?.toLowerCase().includes(q))
         : true;
       const byStatus =
         assetStatusFilter === "all" ? true : asset.status === assetStatusFilter;
@@ -3122,11 +3129,30 @@ function InventoryTab({
                           {g.name}
                         </h3>
                         <div className="mt-1 text-xs text-stone-500">
-                          Size: {g.sizeLabel ?? "—"} • Màu: {g.color ?? "—"}
+                          Size:{" "}
+                          {g.sizes && g.sizes.length > 0
+                            ? g.sizes
+                                .map((s) => s.sizeLabel)
+                                .filter(Boolean)
+                                .join(", ") || "—"
+                            : (g.sizeLabel ?? "—")}{" "}
+                          • Màu: {g.color ?? "—"}
                         </div>
                         <div className="mt-2 flex justify-between items-center border-t border-surface-variant pt-2 text-xs">
                           <span className="font-semibold text-lotus">
-                            {formatVND(g.dailyPrice)}/ngày
+                            {(() => {
+                              const prices = (g.sizes ?? [])
+                                .map((s) => s.dailyPrice)
+                                .filter((p) => p > 0);
+                              if (prices.length > 1) {
+                                const minP = Math.min(...prices);
+                                const maxP = Math.max(...prices);
+                                if (minP !== maxP) {
+                                  return `${formatVND(minP)} – ${formatVND(maxP)}/ngày`;
+                                }
+                              }
+                              return `${formatVND(g.dailyPrice)}/ngày`;
+                            })()}
                           </span>
                           <span className="text-stone-500">
                             Cọc {formatVND(g.depositAmount)}
@@ -3247,6 +3273,9 @@ function InventoryTab({
                       Mã hiện vật
                     </th>
                     <th className="font-label-sm text-label-sm text-on-surface-variant py-3 px-4 font-semibold uppercase tracking-wider">
+                      Size
+                    </th>
+                    <th className="font-label-sm text-label-sm text-on-surface-variant py-3 px-4 font-semibold uppercase tracking-wider">
                       Trạng thái
                     </th>
                     <th className="font-label-sm text-label-sm text-on-surface-variant py-3 px-4 font-semibold uppercase tracking-wider">
@@ -3275,6 +3304,11 @@ function InventoryTab({
                           className={`py-4 px-4 font-label-md text-label-md text-on-surface border-l-4 ${isSelected ? "border-primary" : "border-transparent"}`}
                         >
                           {a.assetCode}
+                        </td>
+                        <td className="py-4 px-4">
+                          <span className="inline-flex items-center rounded-md border border-sand bg-stone-50 px-2 py-0.5 text-xs font-semibold text-ink">
+                            {a.sizeLabel ?? "—"}
+                          </span>
                         </td>
                         <td className="py-4 px-4">
                           <span
@@ -3532,10 +3566,66 @@ function GarmentFormModal({
   onCategoryCreated: (cat: GarmentCategory) => void;
   onSizeCreated: (label: string) => void;
 }) {
+  type SizeRowDraft = {
+    key: string;
+    id?: string;
+    sizeLabel: string;
+    dailyPrice: string;
+    depositAmount: string;
+    measurements: {
+      shoulderCm: string;
+      bustCm: string;
+      waistCm: string;
+      hipCm: string;
+      lengthCm: string;
+      sleeveLengthCm: string;
+    };
+  };
+
+  const toMeasurementDraft = (m?: GarmentMeasurements | null) => ({
+    shoulderCm: m?.shoulderCm != null ? String(m.shoulderCm) : "",
+    bustCm: m?.bustCm != null ? String(m.bustCm) : "",
+    waistCm: m?.waistCm != null ? String(m.waistCm) : "",
+    hipCm: m?.hipCm != null ? String(m.hipCm) : "",
+    lengthCm: m?.lengthCm != null ? String(m.lengthCm) : "",
+    sleeveLengthCm: m?.sleeveLengthCm != null ? String(m.sleeveLengthCm) : "",
+  });
+
+  const makeEmptySizeRow = (idx: number): SizeRowDraft => ({
+    key: `new-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    sizeLabel: "",
+    dailyPrice: "",
+    depositAmount: "",
+    measurements: toMeasurementDraft(null),
+  });
+
+  const [sizeRows, setSizeRows] = useState<SizeRowDraft[]>(() => {
+    if (garment?.sizes && garment.sizes.length > 0) {
+      return garment.sizes.map((s, idx) => ({
+        key: s.id || `existing-${idx}`,
+        id: s.id,
+        sizeLabel: s.sizeLabel ?? "",
+        dailyPrice: s.dailyPrice ? s.dailyPrice.toLocaleString("vi-VN") : "",
+        depositAmount: s.depositAmount ? s.depositAmount.toLocaleString("vi-VN") : "",
+        measurements: toMeasurementDraft(s.measurements),
+      }));
+    }
+    if (garment) {
+      return [{
+        key: garment.sizeId || "existing-0",
+        id: garment.sizeId ?? undefined,
+        sizeLabel: garment.sizeLabel ?? "",
+        dailyPrice: garment.dailyPrice ? garment.dailyPrice.toLocaleString("vi-VN") : "",
+        depositAmount: garment.depositAmount ? garment.depositAmount.toLocaleString("vi-VN") : "",
+        measurements: toMeasurementDraft(garment.measurements),
+      }];
+    }
+    return [makeEmptySizeRow(0)];
+  });
+
   const [name, setName] = useState(garment?.name ?? "");
   const [categoryId, setCategoryId] = useState(garment?.categoryId ?? "");
   const [description, setDescription] = useState(garment?.description ?? "");
-  const [sizeLabel, setSizeLabel] = useState(garment?.sizeLabel ?? "");
   const STANDARD_COLORS = [
     "Đỏ",
     "Trắng",
@@ -3572,32 +3662,6 @@ function GarmentFormModal({
   const [usageConditions, setUsageConditions] = useState(
     (garment?.usageConditions ?? []).join("\n"),
   );
-  const [measurements, setMeasurements] = useState({
-    shoulderCm:
-      garment?.measurements?.shoulderCm != null
-        ? String(garment.measurements.shoulderCm)
-        : "",
-    bustCm:
-      garment?.measurements?.bustCm != null
-        ? String(garment.measurements.bustCm)
-        : "",
-    waistCm:
-      garment?.measurements?.waistCm != null
-        ? String(garment.measurements.waistCm)
-        : "",
-    hipCm:
-      garment?.measurements?.hipCm != null
-        ? String(garment.measurements.hipCm)
-        : "",
-    lengthCm:
-      garment?.measurements?.lengthCm != null
-        ? String(garment.measurements.lengthCm)
-        : "",
-    sleeveLengthCm:
-      garment?.measurements?.sleeveLengthCm != null
-        ? String(garment.measurements.sleeveLengthCm)
-        : "",
-  });
 
   useEffect(() => {
     getCanonicalOccasions().then((res) => {
@@ -3610,12 +3674,6 @@ function GarmentFormModal({
       prev.includes(value) ? prev.filter((o) => o !== value) : [...prev, value],
     );
   }
-  const [dailyPrice, setDailyPrice] = useState(
-    garment?.dailyPrice ? garment.dailyPrice.toLocaleString("vi-VN") : "",
-  );
-  const [depositAmount, setDepositAmount] = useState(
-    garment?.depositAmount ? garment.depositAmount.toLocaleString("vi-VN") : "",
-  );
 
   // Inline add state
   const [addingCategory, setAddingCategory] = useState(false);
@@ -3649,7 +3707,18 @@ function GarmentFormModal({
     setSavingSize(false);
     if (res.success && res.data) {
       onSizeCreated(res.data.sizeLabel);
-      setSizeLabel(res.data.sizeLabel);
+      setSizeRows((prev) => {
+        const emptyIdx = prev.findIndex((r) => !r.sizeLabel.trim());
+        if (emptyIdx >= 0) {
+          return prev.map((r, i) =>
+            i === emptyIdx ? { ...r, sizeLabel: res.data!.sizeLabel } : r,
+          );
+        }
+        return [
+          ...prev,
+          { ...makeEmptySizeRow(prev.length), sizeLabel: res.data!.sizeLabel },
+        ];
+      });
       setNewSizeLabel("");
       setAddingSize(false);
     } else {
@@ -3675,20 +3744,21 @@ function GarmentFormModal({
     deleteUploadedFile(urlToRemove, "products").catch(() => false);
   }
 
-  function handleCurrencyChange(
-    e: React.ChangeEvent<HTMLInputElement>,
-    setter: (v: string) => void,
+  function handleSizeCurrencyChange(
+    rowKey: string,
+    field: "dailyPrice" | "depositAmount",
+    raw: string,
   ) {
-    const numeric = e.target.value.replace(/\D/g, "");
-    if (!numeric) return setter("");
-    setter(Number(numeric).toLocaleString("vi-VN"));
+    const numeric = raw.replace(/\D/g, "");
+    const formatted = numeric ? Number(numeric).toLocaleString("vi-VN") : "";
+    setSizeRows((prev) =>
+      prev.map((r) => (r.key === rowKey ? { ...r, [field]: formatted } : r)),
+    );
   }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    const parsedDailyPrice = Number(dailyPrice.replace(/\D/g, ""));
-    const parsedDeposit = Number(depositAmount.replace(/\D/g, ""));
     const splitList = (v: string) =>
       v
         .split(/[,;\n]+/)
@@ -3704,16 +3774,39 @@ function GarmentFormModal({
     const newErrors: Record<string, string> = {};
     if (!name.trim()) newErrors.name = "Vui lòng nhập tên trang phục.";
     if (!categoryId) newErrors.categoryId = "Vui lòng chọn danh mục.";
-    if (!sizeLabel.trim()) newErrors.sizeLabel = "Vui lòng nhập size.";
+
     const effectiveColor =
       colorSelect === CUSTOM_COLOR_VALUE
         ? customColor.trim()
         : colorSelect.trim();
     if (!effectiveColor) newErrors.color = "Vui lòng nhập màu sắc.";
-    if (!parsedDailyPrice || parsedDailyPrice <= 0)
-      newErrors.dailyPrice = "Giá thuê phải lớn hơn 0.";
-    if (!parsedDeposit || parsedDeposit <= 0)
-      newErrors.depositAmount = "Tiền cọc phải lớn hơn 0.";
+
+    if (sizeRows.length === 0) {
+      newErrors.sizes = "Vui lòng thêm ít nhất một size.";
+    } else {
+      const seenLabels = new Set<string>();
+      sizeRows.forEach((row, idx) => {
+        const label = row.sizeLabel.trim();
+        if (!label) {
+          newErrors[`size_${idx}_label`] = "Vui lòng chọn size.";
+        } else {
+          const lk = label.toLowerCase();
+          if (seenLabels.has(lk)) {
+            newErrors[`size_${idx}_label`] = `Size "${label}" bị trùng.`;
+          }
+          seenLabels.add(lk);
+        }
+        const price = Number(row.dailyPrice.replace(/\D/g, ""));
+        const dep = Number(row.depositAmount.replace(/\D/g, ""));
+        if (!price || price <= 0) {
+          newErrors[`size_${idx}_price`] = "Giá thuê phải > 0.";
+        }
+        if (!dep || dep <= 0) {
+          newErrors[`size_${idx}_deposit`] = "Tiền cọc phải > 0.";
+        }
+      });
+    }
+
     if (!description.trim()) newErrors.description = "Vui lòng nhập mô tả.";
     if (existingImages.length + pendingImages.length === 0) {
       newErrors.images = "Vui lòng thêm ít nhất 1 ảnh.";
@@ -3725,30 +3818,36 @@ function GarmentFormModal({
     }
 
     setErrors({});
+    const mappedSizes = sizeRows.map((row) => ({
+      ...(row.id ? { id: row.id } : {}),
+      sizeLabel: row.sizeLabel.trim(),
+      dailyPrice: Number(row.dailyPrice.replace(/\D/g, "")),
+      depositAmount: Number(row.depositAmount.replace(/\D/g, "")),
+      measurements: {
+        shoulderCm: parseMeasure(row.measurements.shoulderCm),
+        bustCm: parseMeasure(row.measurements.bustCm),
+        waistCm: parseMeasure(row.measurements.waistCm),
+        hipCm: parseMeasure(row.measurements.hipCm),
+        lengthCm: parseMeasure(row.measurements.lengthCm),
+        sleeveLengthCm: parseMeasure(row.measurements.sleeveLengthCm),
+      },
+    }));
+
     onSubmit(
       {
         name,
         categoryId: categoryId || undefined,
         description: description || undefined,
-        sizeLabel: sizeLabel || undefined,
-        color:
-          (colorSelect === CUSTOM_COLOR_VALUE
-            ? customColor.trim()
-            : colorSelect.trim()) || undefined,
+        sizeLabel: mappedSizes[0]?.sizeLabel,
+        dailyPrice: mappedSizes[0]?.dailyPrice,
+        depositAmount: mappedSizes[0]?.depositAmount,
+        measurements: mappedSizes[0]?.measurements,
+        sizes: mappedSizes,
+        color: effectiveColor || undefined,
         material: splitList(material),
         occasion,
         careInstructions: splitList(careInstructions),
         usageConditions: splitList(usageConditions),
-        measurements: {
-          shoulderCm: parseMeasure(measurements.shoulderCm),
-          bustCm: parseMeasure(measurements.bustCm),
-          waistCm: parseMeasure(measurements.waistCm),
-          hipCm: parseMeasure(measurements.hipCm),
-          lengthCm: parseMeasure(measurements.lengthCm),
-          sleeveLengthCm: parseMeasure(measurements.sleeveLengthCm),
-        },
-        dailyPrice: parsedDailyPrice,
-        depositAmount: parsedDeposit,
       },
       pendingImages,
       removedImageIds,
@@ -3890,146 +3989,271 @@ function GarmentFormModal({
               </p>
             )}
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="text-xs font-semibold uppercase tracking-wider text-stone-500">
-                  Size *
+          <div>
+            <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">
+              Màu *
+            </label>
+            <select
+              value={colorSelect}
+              onChange={(e) => setColorSelect(e.target.value)}
+              className={`w-full rounded-lg border ${errors.color ? "border-red-500" : "border-sand"} bg-white px-3 py-2 text-sm outline-none focus:border-antique`}
+            >
+              <option value="">— Chọn màu —</option>
+              {STANDARD_COLORS.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+              <option value={CUSTOM_COLOR_VALUE}>
+                Màu khác (nhập tay)...
+              </option>
+            </select>
+            {colorSelect === CUSTOM_COLOR_VALUE && (
+              <input
+                value={customColor}
+                onChange={(e) => setCustomColor(e.target.value)}
+                className={`mt-2 w-full rounded-lg border ${errors.color ? "border-red-500" : "border-sand"} px-3 py-2 text-sm outline-none focus:border-antique`}
+                placeholder="Vd: Tím lavender, Xanh rêu..."
+              />
+            )}
+            {errors.color && (
+              <p className="mt-1 text-xs text-red-500">{errors.color}</p>
+            )}
+          </div>
+
+          <div className="space-y-3 rounded-lg border border-sand bg-stone-50/50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-stone-500">
+                  Biến thể Size & Giá thuê *
                 </label>
+                <p className="text-[11px] text-stone-400">
+                  Một mẫu trang phục có thể có nhiều size (M, L, XL...) với giá và số đo riêng.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
                 {!addingSize && (
                   <button
                     type="button"
                     onClick={() => setAddingSize(true)}
-                    className="flex items-center gap-0.5 text-xs font-semibold text-lotus hover:text-oxblood"
+                    className="flex items-center gap-0.5 text-xs font-semibold text-stone-600 hover:text-lotus"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Thêm mới
+                    <Plus className="h-3.5 w-3.5" /> Tạo nhãn size mới
                   </button>
                 )}
-              </div>
-              {addingSize ? (
-                <div className="space-y-2">
-                  <input
-                    autoFocus
-                    value={newSizeLabel}
-                    onChange={(e) => setNewSizeLabel(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddSize();
-                      }
-                      if (e.key === "Escape") {
-                        setAddingSize(false);
-                        setNewSizeLabel("");
-                      }
-                    }}
-                    className="w-full rounded-lg border border-antique px-3 py-2 text-sm outline-none focus:border-lotus"
-                    placeholder="VD: XS, 3XL, 90cm"
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={handleAddSize}
-                      disabled={savingSize || !newSizeLabel.trim()}
-                      className="rounded-lg bg-lotus px-3 py-2 text-xs font-semibold text-white disabled:opacity-50 hover:bg-oxblood"
-                    >
-                      {savingSize ? "..." : "Lưu"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAddingSize(false);
-                        setNewSizeLabel("");
-                      }}
-                      className="rounded-lg border border-sand px-3 py-2 text-xs font-semibold text-stone-500 hover:bg-stone-50"
-                    >
-                      Huỷ
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <select
-                  value={sizeLabel}
-                  onChange={(e) => setSizeLabel(e.target.value)}
-                  className={`w-full rounded-lg border ${errors.sizeLabel ? "border-red-500" : "border-sand"} bg-white px-3 py-2 text-sm outline-none focus:border-antique`}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSizeRows((prev) => [...prev, makeEmptySizeRow(prev.length)])
+                  }
+                  className="flex items-center gap-1 rounded-lg bg-lotus px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-oxblood transition"
                 >
-                  <option value="">— Chọn Size —</option>
-                  {[
-                    ...new Set([...sizes, garment?.sizeLabel].filter(Boolean)),
-                  ].map((s) => (
-                    <option key={s as string} value={s as string}>
-                      {s as string}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {errors.sizeLabel && (
-                <p className="mt-1 text-xs text-red-500">{errors.sizeLabel}</p>
-              )}
+                  <Plus className="h-3.5 w-3.5" /> Thêm size
+                </button>
+              </div>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">
-                Màu *
-              </label>
-              <select
-                value={colorSelect}
-                onChange={(e) => setColorSelect(e.target.value)}
-                className={`w-full rounded-lg border ${errors.color ? "border-red-500" : "border-sand"} bg-white px-3 py-2 text-sm outline-none focus:border-antique`}
-              >
-                <option value="">— Chọn màu —</option>
-                {STANDARD_COLORS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-                <option value={CUSTOM_COLOR_VALUE}>
-                  Màu khác (nhập tay)...
-                </option>
-              </select>
-              {colorSelect === CUSTOM_COLOR_VALUE && (
+
+            {addingSize && (
+              <div className="flex items-center gap-2 rounded-lg border border-antique/40 bg-white p-2">
                 <input
-                  value={customColor}
-                  onChange={(e) => setCustomColor(e.target.value)}
-                  className={`mt-2 w-full rounded-lg border ${errors.color ? "border-red-500" : "border-sand"} px-3 py-2 text-sm outline-none focus:border-antique`}
-                  placeholder="Vd: Tím lavender, Xanh rêu..."
+                  autoFocus
+                  value={newSizeLabel}
+                  onChange={(e) => setNewSizeLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddSize();
+                    }
+                    if (e.key === "Escape") {
+                      setAddingSize(false);
+                      setNewSizeLabel("");
+                    }
+                  }}
+                  className="flex-1 rounded-lg border border-sand px-3 py-1.5 text-sm outline-none focus:border-lotus"
+                  placeholder="VD: XS, 3XL, 90cm"
                 />
-              )}
-              {errors.color && (
-                <p className="mt-1 text-xs text-red-500">{errors.color}</p>
-              )}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">
-                Giá thuê/ngày (VNĐ) *
-              </label>
-              <input
-                value={dailyPrice}
-                onChange={(e) => handleCurrencyChange(e, setDailyPrice)}
-                type="text"
-                className={`w-full rounded-lg border ${errors.dailyPrice ? "border-red-500" : "border-sand"} px-3 py-2 text-sm outline-none focus:border-antique`}
-                placeholder="350.000"
-              />
-              {errors.dailyPrice && (
-                <p className="mt-1 text-xs text-red-500">{errors.dailyPrice}</p>
-              )}
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">
-                Tiền cọc (VNĐ) *
-              </label>
-              <input
-                value={depositAmount}
-                onChange={(e) => handleCurrencyChange(e, setDepositAmount)}
-                type="text"
-                className={`w-full rounded-lg border ${errors.depositAmount ? "border-red-500" : "border-sand"} px-3 py-2 text-sm outline-none focus:border-antique`}
-                placeholder="1.000.000"
-              />
-              {errors.depositAmount && (
-                <p className="mt-1 text-xs text-red-500">
-                  {errors.depositAmount}
-                </p>
-              )}
+                <button
+                  type="button"
+                  onClick={handleAddSize}
+                  disabled={savingSize || !newSizeLabel.trim()}
+                  className="rounded-lg bg-lotus px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 hover:bg-oxblood"
+                >
+                  {savingSize ? "..." : "Lưu"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingSize(false);
+                    setNewSizeLabel("");
+                  }}
+                  className="rounded-lg border border-sand px-3 py-1.5 text-xs font-semibold text-stone-500 hover:bg-stone-50"
+                >
+                  Huỷ
+                </button>
+              </div>
+            )}
+
+            {errors.sizes && (
+              <p className="text-xs text-red-500">{errors.sizes}</p>
+            )}
+
+            <div className="space-y-3">
+              {sizeRows.map((row, idx) => {
+                const allSizeOptions = [
+                  ...new Set(
+                    [...sizes, ...sizeRows.map((r) => r.sizeLabel)].filter(Boolean),
+                  ),
+                ];
+                return (
+                  <div
+                    key={row.key}
+                    className="rounded-lg border border-sand bg-white p-3 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-ink">
+                        Size #{idx + 1}
+                      </span>
+                      {sizeRows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSizeRows((prev) =>
+                              prev.filter((r) => r.key !== row.key),
+                            )
+                          }
+                          className="text-xs font-semibold text-red-600 hover:text-red-700"
+                        >
+                          Xoá size này
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-medium text-stone-500">
+                          Size *
+                        </label>
+                        <select
+                          value={row.sizeLabel}
+                          onChange={(e) =>
+                            setSizeRows((prev) =>
+                              prev.map((r) =>
+                                r.key === row.key
+                                  ? { ...r, sizeLabel: e.target.value }
+                                  : r,
+                              ),
+                            )
+                          }
+                          className={`w-full rounded-lg border ${errors[`size_${idx}_label`] ? "border-red-500" : "border-sand"} bg-white px-2.5 py-2 text-sm outline-none focus:border-antique`}
+                        >
+                          <option value="">— Chọn —</option>
+                          {allSizeOptions.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                        {errors[`size_${idx}_label`] && (
+                          <p className="mt-1 text-[11px] text-red-500">
+                            {errors[`size_${idx}_label`]}
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-medium text-stone-500">
+                          Giá thuê/ngày *
+                        </label>
+                        <input
+                          value={row.dailyPrice}
+                          onChange={(e) =>
+                            handleSizeCurrencyChange(
+                              row.key,
+                              "dailyPrice",
+                              e.target.value,
+                            )
+                          }
+                          type="text"
+                          className={`w-full rounded-lg border ${errors[`size_${idx}_price`] ? "border-red-500" : "border-sand"} px-2.5 py-2 text-sm outline-none focus:border-antique`}
+                          placeholder="350.000"
+                        />
+                        {errors[`size_${idx}_price`] && (
+                          <p className="mt-1 text-[11px] text-red-500">
+                            {errors[`size_${idx}_price`]}
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-medium text-stone-500">
+                          Tiền cọc *
+                        </label>
+                        <input
+                          value={row.depositAmount}
+                          onChange={(e) =>
+                            handleSizeCurrencyChange(
+                              row.key,
+                              "depositAmount",
+                              e.target.value,
+                            )
+                          }
+                          type="text"
+                          className={`w-full rounded-lg border ${errors[`size_${idx}_deposit`] ? "border-red-500" : "border-sand"} px-2.5 py-2 text-sm outline-none focus:border-antique`}
+                          placeholder="1.000.000"
+                        />
+                        {errors[`size_${idx}_deposit`] && (
+                          <p className="mt-1 text-[11px] text-red-500">
+                            {errors[`size_${idx}_deposit`]}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-stone-500">
+                        Số đo áo (cm) — tuỳ chọn
+                      </label>
+                      <div className="grid grid-cols-6 gap-2">
+                        {(
+                          [
+                            ["shoulderCm", "Vai"],
+                            ["bustCm", "Ngực"],
+                            ["waistCm", "Eo"],
+                            ["hipCm", "Hông"],
+                            ["lengthCm", "Dài áo"],
+                            ["sleeveLengthCm", "Dài tay"],
+                          ] as const
+                        ).map(([mKey, mLabel]) => (
+                          <div key={mKey}>
+                            <label className="mb-0.5 block text-[10px] text-stone-400">
+                              {mLabel}
+                            </label>
+                            <input
+                              value={row.measurements[mKey]}
+                              onChange={(e) =>
+                                setSizeRows((prev) =>
+                                  prev.map((r) =>
+                                    r.key === row.key
+                                      ? {
+                                          ...r,
+                                          measurements: {
+                                            ...r.measurements,
+                                            [mKey]: e.target.value,
+                                          },
+                                        }
+                                      : r,
+                                  ),
+                                )
+                              }
+                              type="number"
+                              min={0}
+                              step="0.5"
+                              className="w-full rounded-lg border border-sand px-2 py-1.5 text-xs outline-none focus:border-antique"
+                              placeholder="—"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
           <div>
@@ -4086,43 +4310,6 @@ function GarmentFormModal({
                 Đang tải danh sách dịp sử dụng...
               </p>
             )}
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-stone-500">
-              Số đo áo (cm)
-            </label>
-            <div className="grid grid-cols-3 gap-3">
-              {(
-                [
-                  ["shoulderCm", "Vai"],
-                  ["bustCm", "Ngực"],
-                  ["waistCm", "Eo"],
-                  ["hipCm", "Hông"],
-                  ["lengthCm", "Dài áo"],
-                  ["sleeveLengthCm", "Dài tay"],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key}>
-                  <label className="mb-1 block text-[11px] font-medium text-stone-500">
-                    {label}
-                  </label>
-                  <input
-                    value={measurements[key]}
-                    onChange={(e) =>
-                      setMeasurements((m) => ({ ...m, [key]: e.target.value }))
-                    }
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    className="w-full rounded-lg border border-sand px-3 py-2 text-sm outline-none focus:border-antique"
-                    placeholder="—"
-                  />
-                </div>
-              ))}
-            </div>
-            <p className="mt-1 text-xs text-stone-400">
-              Số đo thực tế của áo, dùng để khách đối chiếu khi chọn size.
-            </p>
           </div>
           <div className="grid grid-cols-1 gap-3">
             <div>

@@ -145,6 +145,15 @@ export async function getSecurityActivity(limit = 10) {
 
 // ---------- Garment types ----------
 
+export type GarmentSizeItem = {
+  id: string;
+  sizeLabel: string | null;
+  dailyPrice: number;
+  depositAmount: number;
+  measurements: GarmentMeasurements | null;
+  isActive?: boolean;
+};
+
 export type GarmentSummary = {
   id: string;
   name: string;
@@ -154,6 +163,7 @@ export type GarmentSummary = {
   color: string | null;
   dailyPrice: number;
   depositAmount: number;
+  sizes?: GarmentSizeItem[];
   isActive?: boolean;
   deletedAt?: string | null;
   images?: GarmentImage[];
@@ -2394,6 +2404,15 @@ export type GarmentMeasurementsInput = {
   sleeveLengthCm?: number;
 };
 
+export type GarmentSizeInput = {
+  id?: string;
+  sizeLabel: string;
+  dailyPrice: number;
+  depositAmount: number;
+  measurements?: GarmentMeasurementsInput;
+  isActive?: boolean;
+};
+
 export async function createGarment(payload: {
   name: string;
   categoryId?: string;
@@ -2405,8 +2424,9 @@ export async function createGarment(payload: {
   careInstructions?: string[];
   usageConditions?: string[];
   measurements?: GarmentMeasurementsInput;
-  dailyPrice: number;
-  depositAmount: number;
+  dailyPrice?: number;
+  depositAmount?: number;
+  sizes?: GarmentSizeInput[];
   isActive?: boolean;
 }) {
   return apiRequest<GarmentDetail>("/garments", {
@@ -2428,6 +2448,7 @@ export async function updateGarment(id: string, payload: {
   measurements?: GarmentMeasurementsInput;
   dailyPrice?: number;
   depositAmount?: number;
+  sizes?: GarmentSizeInput[];
   isActive?: boolean;
 }) {
   return apiRequest<GarmentDetail>(`/garments/${id}`, {

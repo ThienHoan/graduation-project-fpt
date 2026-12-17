@@ -17,7 +17,18 @@ type UploadPolicy = {
 const IMAGE_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+
+function inferMimeFromName(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".mp4") || lower.endsWith(".m4v")) return "video/mp4";
+  if (lower.endsWith(".webm")) return "video/webm";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  return "";
+}
 
 function configuredBucket(name: string, fallback: string) {
   return process.env[name]?.trim() || fallback;
@@ -172,7 +183,8 @@ export async function POST(req: NextRequest) {
     if (!policy || !file || typeof file === "string") return errorResponse("Invalid upload purpose or file", 400);
     if (!policy.roles.includes(identity.role)) return errorResponse("You are not allowed to upload this file", 403);
 
-    const contentType = file.type.split(";")[0].trim().toLowerCase();
+    const rawContentType = file.type.split(";")[0].trim().toLowerCase();
+    const contentType = rawContentType || inferMimeFromName(file.name);
     const isImage = IMAGE_TYPES.has(contentType);
     const isVideo = VIDEO_TYPES.has(contentType);
     if (

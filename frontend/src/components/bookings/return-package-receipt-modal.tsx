@@ -11,7 +11,7 @@ import {
 } from "@/lib/api";
 import { MediaEvidenceUploader } from "@/components/common/media-evidence-uploader";
 import { MediaLightbox } from "@/components/common/media-lightbox";
-import { isVideoUrl } from "@/lib/media";
+import { MediaThumbnailButton } from "@/components/common/media-thumbnail";
 
 /** Phải khớp backend RETURN_PACKAGE_MIN_IMAGES. */
 const MIN_PACKAGE_IMAGES = 2;
@@ -171,20 +171,13 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
               <p className="mt-0.5 text-[11px] text-stone-500">Đối chiếu kiện đang nhận với ảnh khách đã gửi.</p>
               <div className="mt-2 grid grid-cols-5 gap-2">
                 {customerEvidence.images.slice(0, 10).map((url, idx) => (
-                  <div key={`${url}-${idx}`} className="aspect-square overflow-hidden rounded-lg border border-sand bg-white">
-                    {isVideoUrl(url) ? (
-                      <video src={url} controls playsInline preload="metadata" className="h-full w-full bg-black object-cover" />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setCustomerLightboxIndex(idx)}
-                        className="block h-full w-full cursor-zoom-in"
-                        title="Bấm để xem ảnh phóng to"
-                      >
-                        <img src={url} alt={`Ảnh khách gửi ${idx + 1}`} className="h-full w-full object-cover" />
-                      </button>
-                    )}
-                  </div>
+                  <MediaThumbnailButton
+                    key={`${url}-${idx}`}
+                    url={url}
+                    alt={`Ảnh khách gửi ${idx + 1}`}
+                    onClick={() => setCustomerLightboxIndex(idx)}
+                    className="aspect-square rounded-lg border border-sand bg-white"
+                  />
                 ))}
               </div>
             </div>
@@ -306,20 +299,13 @@ export function ReturnPackageReceiptView({
       {receipt.images.length > 0 && (
         <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-6">
           {receipt.images.map((url, idx) => (
-            <div key={`${url}-${idx}`} className="aspect-square overflow-hidden rounded-lg border border-sand bg-white">
-              {isVideoUrl(url) ? (
-                <video src={url} controls playsInline preload="metadata" className="h-full w-full bg-black object-cover" />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setLightboxIndex(idx)}
-                  className="block h-full w-full cursor-zoom-in"
-                  title="Bấm để xem ảnh phóng to"
-                >
-                  <img src={url} alt={`Ảnh kiện ${idx + 1}`} className="h-full w-full object-cover" />
-                </button>
-              )}
-            </div>
+            <MediaThumbnailButton
+              key={`${url}-${idx}`}
+              url={url}
+              alt={`Ảnh kiện ${idx + 1}`}
+              onClick={() => setLightboxIndex(idx)}
+              className="aspect-square rounded-lg border border-sand bg-white"
+            />
           ))}
         </div>
       )}

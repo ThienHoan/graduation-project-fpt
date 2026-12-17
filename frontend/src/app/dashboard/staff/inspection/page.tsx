@@ -5,6 +5,8 @@ import { StaffPortalShell } from "@/components/heritage/ui";
 import { useRealtimeInvalidation } from "@/lib/use-realtime-invalidation";
 import { uploadFile } from "@/lib/upload";
 import { MediaEvidenceUploader } from "@/components/common/media-evidence-uploader";
+import { MediaLightbox } from "@/components/common/media-lightbox";
+import { MediaThumbnailButton } from "@/components/common/media-thumbnail";
 import {
   getStaffReturnBookings,
   getBookingInspections,
@@ -2250,15 +2252,13 @@ async function handleComplete(finalAssetStatus: string) {
                       return (
                         <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                           {layer2Imgs.map((url: string, idx: number) => (
-                            <button
+                            <MediaThumbnailButton
                               key={`pre-l2-${url}-${idx}`}
-                              type="button"
+                              url={url}
+                              alt={`Lớp 2 ${idx + 1}`}
                               onClick={() => setLightboxUrl(url)}
-                              className="aspect-square overflow-hidden rounded-lg border border-emerald-300 bg-white"
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={url} alt={`Lớp 2 ${idx + 1}`} className="h-full w-full object-cover" />
-                            </button>
+                              className="aspect-square rounded-lg border border-emerald-300 bg-white"
+                            />
                           ))}
                         </div>
                       );
@@ -3086,16 +3086,13 @@ async function handleComplete(finalAssetStatus: string) {
                         <>
                           <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5">
                             {activeSession.customerReturnEvidence.images.map((url: string, idx: number) => (
-                              <button
+                              <MediaThumbnailButton
                                 key={`return-ev-${url}-${idx}`}
-                                type="button"
+                                url={url}
+                                alt={`Ảnh khách gửi trả ${idx + 1}`}
                                 onClick={() => setLightboxUrl(url)}
-                                className="group relative aspect-square overflow-hidden rounded-lg border border-emerald-300 bg-white shadow-xs transition hover:opacity-90"
-                                title="Xem phóng to ảnh khách gửi trả"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={url} alt={`Ảnh khách gửi trả ${idx + 1}`} className="h-full w-full object-cover" />
-                              </button>
+                                className="aspect-square rounded-lg border border-emerald-300 bg-white shadow-xs"
+                              />
                             ))}
                           </div>
                           {activeSession.customerReturnEvidence.note && (
@@ -3153,23 +3150,13 @@ async function handleComplete(finalAssetStatus: string) {
                           return (
                             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                               {handoverPhotos.map((url: string, idx: number) => (
-                                <button
+                                <MediaThumbnailButton
                                   key={`handover-${url}-${idx}`}
-                                  type="button"
+                                  url={url}
+                                  alt={`Ảnh bàn giao ${idx + 1}`}
                                   onClick={() => setLightboxUrl(url)}
-                                  className="group relative aspect-square overflow-hidden rounded-lg border border-sand bg-white shadow-xs transition hover:opacity-90"
-                                  title="Xem phóng to ảnh bàn giao"
-                                >
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={url}
-                                    alt={`Ảnh bàn giao ${idx + 1}`}
-                                    className="h-full w-full object-cover"
-                                  />
-                                  <span className="absolute bottom-1 right-1 flex items-center gap-0.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white">
-                                    <ZoomIn className="h-3 w-3" />
-                                  </span>
-                                </button>
+                                  className="aspect-square rounded-lg border border-sand bg-white shadow-xs"
+                                />
                               ))}
                             </div>
                           );
@@ -3902,35 +3889,12 @@ async function handleComplete(finalAssetStatus: string) {
         </div>
       )}
 
-      {/* Lightbox phóng to ảnh */}
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setLightboxUrl(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Ảnh phóng to"
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxUrl(null)}
-            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/25"
-            aria-label="Đóng ảnh phóng to"
-          >
-            <X className="h-6 w-6" />
-          </button>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={lightboxUrl}
-            alt="Ảnh phóng to"
-            className="max-h-[88vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          />
-          <p className="absolute bottom-4 left-1/2 -translate-x-1/2 text-xs text-white/70">
-            Bấm ra ngoài hoặc phím Esc để đóng
-          </p>
-        </div>
-      )}
+      {/* Lightbox phóng to ảnh / phát video */}
+      <MediaLightbox
+        urls={lightboxUrl ? [lightboxUrl] : []}
+        activeIndex={lightboxUrl ? 0 : null}
+        onClose={() => setLightboxUrl(null)}
+      />
 
       <ReturnPackageReceiptModal
         booking={returnReceiptOpen ? booking : null}
