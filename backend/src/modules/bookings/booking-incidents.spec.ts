@@ -184,12 +184,12 @@ beforeEach(() => {
 });
 
 describe("BookingIncidentsService.scanIncidents — cửa sổ N ngày", () => {
-  it("chỉ quét đơn có ngày thuê trong [hôm nay, hôm nay + 2 ngày]", async () => {
+  it("chỉ quét đơn có ngày thuê trong [hôm nay, hôm nay + 10 ngày]", async () => {
     const { service, prisma } = createHarness();
     await service.scanIncidents(today);
     const where = prisma.booking.findMany.mock.calls[0][0].where;
     expect(where.rentalStartDate.gte.getTime()).toBe(today.getTime());
-    expect(where.rentalStartDate.lte.getTime()).toBe(day("2026-11-12").getTime());
+    expect(where.rentalStartDate.lte.getTime()).toBe(day("2026-11-20").getTime());
     expect(where.status.in).toContain("paid");
   });
 });
@@ -246,7 +246,7 @@ describe("BookingIncidentsService.evaluateBooking — mở/đóng sự cố", ()
 
   it("bỏ qua đơn ngoài cửa sổ ngày thuê", async () => {
     const { service, prisma } = createHarness({
-      booking: makeBooking({ rentalStartDate: day("2026-11-20") }),
+      booking: makeBooking({ rentalStartDate: day("2026-11-21") }),
     });
     const result = await service.evaluateBooking(BOOKING_ID, today);
     expect(result).toEqual({ opened: 0, resolved: 0 });

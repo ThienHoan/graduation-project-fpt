@@ -3281,10 +3281,13 @@ export class BookingChangeRequestsService {
   }
 
   /**
-   * Gợi ý thay thế còn trống đúng khoảng ngày thuê (tối đa 8 lựa chọn).
+   * Gợi ý thay thế còn trống đúng khoảng ngày thuê.
    *
-   * - **Trang phục**: cùng mẫu/cùng danh mục + ĐÚNG size của món bị sự cố, kèm
-   *   danh sách phụ kiện đi kèm (`garment_accessories`) + ảnh để khách chọn.
+   * - **Trang phục**: MỌI mẫu đang cho thuê ở mọi danh mục (FE lọc theo category),
+   *   mọi size đang hoạt động (khách chọn size khác size gốc được), mẫu gốc xếp
+   *   trước. Mỗi size chỉ vào danh sách khi còn asset trống trong ngày thuê SAU khi
+   *   loại asset hiện tại của đơn (gồm asset gốc bị sự cố) khỏi pool khả dụng.
+   *   Kèm danh mục của mẫu để FE dựng thanh lọc + phụ kiện đi kèm + ảnh.
    * - **Phụ kiện** (đơn chỉ lỗi phụ kiện): các MẪU phụ kiện KHÁC của cùng trang
    *   phục còn hàng và không trùng lịch thuê, kèm giá thuê theo liên kết.
    */
@@ -3321,6 +3324,9 @@ export class BookingChangeRequestsService {
       sizeLabel: string | null;
       name: string;
       imageUrl: string | null;
+      /** Danh mục của mẫu (để FE lọc theo category); null = mẫu chưa gắn danh mục. */
+      categoryId: string | null;
+      categoryName: string | null;
       available: number;
       /** Giá/ngày của size (trước giảm giá) để hiện trên card gợi ý. */
       dailyPrice: number;
@@ -3330,24 +3336,6 @@ export class BookingChangeRequestsService {
       depositAmount: number;
       accessories: AccessoryOption[];
     };
-    type GarmentRow = {
-      id: string;
-      name: string;
-      images: Array<{ imageUrl: string | null }>;
-      garment_sizes: Array<{
-        id: string;
-        size_label: string | null;
-        daily_price: Prisma.Decimal | number | null;
-        deposit_amount: Prisma.Decimal | number | null;
-      }>;
-      garment_accessories: Array<{
-        quantity: number | null;
-        is_included: boolean;
-        extra_price: Prisma.Decimal | number | null;
-        accessories: { id: string; name: string; image_url: string | null };
-      }>;
-    };
-
     const garmentOptionsByIncident = new Map<string, GarmentOption[]>();
     const accessoryOptionsByIncident = new Map<
       string,
@@ -3359,18 +3347,23 @@ export class BookingChangeRequestsService {
       if (incident.itemKind === "garment" && incident.bookingItemId) {
         const item = booking.items.find((row) => row.id === incident.bookingItemId);
         if (!item) continue;
-        const targetLabel = item.garment_sizes?.size_label ?? null;
-        const sizeFilter = targetLabel
-          ? { size_label: { equals: targetLabel, mode: Prisma.QueryMode.insensitive } }
-          : {};
+        // Mở mọi size đang hoạt động (khách được chọn size KHÁC size gốc bị sự cố),
+        // nhưng chỉ giữ size còn asset trống thật trong ngày thuê — và asset gốc của
+        // đơn (đang lỗi/khách không muốn thuê nữa) không được tính vào tồn khả dụng.
+        const currentBookingAssetIds = booking.items
+          .map((row) => row.garmentAssetId)
+          .filter((id): id is string => Boolean(id));
         const selectShape = {
           id: true,
           name: true,
+          categoryId: true,
+          category: { select: { id: true, name: true } },
           images: { orderBy: { sortOrder: "asc" as const }, take: 1, select: { imageUrl: true } },
           garment_sizes: {
-            where: { is_active: true, ...sizeFilter },
+            where: { is_active: true },
             select: { id: true, size_label: true, daily_price: true, deposit_amount: true },
-            take: 1,
+            orderBy: { size_label: "asc" as const },
+            take: 12,
           },
           garment_accessories: {
             select: {
@@ -3383,47 +3376,31 @@ export class BookingChangeRequestsService {
           },
         } satisfies Prisma.GarmentSelect;
 
-        const target = await this.prisma.garment.findUnique({
-          where: { id: item.garmentId },
-          select: { categoryId: true },
+        // Lấy TẤT CẢ mẫu đang cho thuê (mọi danh mục, mọi size) — FE có thanh lọc
+        // theo category để khách/manager tự thu hẹp. Mẫu gốc vẫn xếp lên trước để
+        // các size của chính mẫu đó dễ thấy nhất, phần còn lại theo tên.
+        let rows = await this.prisma.garment.findMany({
+          where: {
+            isActive: true,
+            deletedAt: null,
+            garment_sizes: { some: { is_active: true } },
+          },
+          select: selectShape,
+          orderBy: { name: "asc" },
         });
-        let rows: GarmentRow[];
-        if (target?.categoryId) {
-          // Cùng mẫu HOẶC cùng danh mục, nhưng luôn ĐÚNG size của món bị sự cố.
-          rows = await this.prisma.garment.findMany({
-            where: {
-              isActive: true,
-              deletedAt: null,
-              OR: [{ id: item.garmentId }, { categoryId: target.categoryId }],
-              garment_sizes: { some: { is_active: true, ...sizeFilter } },
-            },
-            select: selectShape,
-            orderBy: { name: "asc" },
-            take: 8,
-          });
-        } else {
-          // Mẫu gốc thiếu danh mục → không đoán mẫu khác, chỉ xét cùng mẫu.
-          const sizes = await this.prisma.garment_sizes.findMany({
-            where: { garment_id: item.garmentId, is_active: true, ...sizeFilter },
-            select: { id: true, size_label: true, daily_price: true, deposit_amount: true },
-            take: 8,
-          });
-          rows = sizes.map((size) => ({
-            id: item.garmentId,
-            name: item.garment_sizes?.garments?.name ?? "Trang phục",
-            images: item.garment_sizes?.garments?.images ?? [],
-            garment_sizes: [size],
-            garment_accessories: [],
-          }));
-        }
+        rows = rows.sort(
+          (a, b) => Number(b.id === item.garmentId) - Number(a.id === item.garmentId),
+        );
 
         const options: GarmentOption[] = [];
         for (const row of rows) {
-          const size = row.garment_sizes?.[0];
-          if (!size) continue;
+          for (const size of row.garment_sizes ?? []) {
           const availability = sizeAvailability(
             await loadSizeInventory(this.prisma, size.id, startDay, endDay, {
               excludeBookingId: booking.id,
+              // Asset đang gắn với đơn này (gồm asset gốc bị sự cố) không được tính
+              // là "còn hàng" cho mẫu thay thế — tránh gợi ý đổi sang chính chiếc đã lỗi.
+              excludeAssetIds: currentBookingAssetIds,
             }),
           );
           if (availability.available <= 0) continue;
@@ -3448,13 +3425,15 @@ export class BookingChangeRequestsService {
             sizeLabel: size.size_label ?? null,
             name: row.name,
             imageUrl: row.images?.[0]?.imageUrl ?? null,
+            categoryId: row.categoryId ?? row.category?.id ?? null,
+            categoryName: row.category?.name ?? null,
             available: availability.available,
             dailyPrice,
             rentalTotal: dailyPrice * days,
             depositAmount: Number(size.deposit_amount ?? 0),
             accessories,
           });
-          if (options.length >= 8) break;
+          }
         }
         if (options.length > 0) garmentOptionsByIncident.set(incident.id, options);
         continue;

@@ -71,6 +71,12 @@ export interface SizeInventorySnapshot {
   assets: InventoryAsset[];
   items: InventoryItem[];
   excludeBookingId?: string;
+  /**
+   * Asset cụ thể loại khỏi "pool" khả dụng (vd asset gốc bị sự cố của chính đơn
+   * đang đổi mẫu): không tính vào capacity, demand/hold của nó cũng không trừ.
+   * Khác `excludeBookingId` (loại demand của một đơn) — đây loại cả chiếc vật lý.
+   */
+  excludeAssetIds?: string[];
   /** Số ngày khoá lịch sau ngày trả để giặt hấp. 0 = không khoá. */
   laundryBufferDays?: number;
   /** Hold của yêu cầu đổi mẫu đang giữ asset cụ thể (§10). Đã khử trùng. */
@@ -212,7 +218,13 @@ export async function loadSizeInventory(
   garmentSizeId: string,
   startDay: Date,
   endDay: Date,
-  options: { now?: Date; excludeBookingId?: string; laundryBufferDays?: number; excludeChangeRequestId?: string } = {},
+  options: {
+    now?: Date;
+    excludeBookingId?: string;
+    excludeAssetIds?: string[];
+    laundryBufferDays?: number;
+    excludeChangeRequestId?: string;
+  } = {},
 ): Promise<SizeInventorySnapshot> {
   const range = parseRentalDateRange(startDay, endDay);
   const buffer = options.laundryBufferDays !== undefined ? options.laundryBufferDays : DEFAULT_LAUNDRY_BUFFER_DAYS;
@@ -243,6 +255,7 @@ export async function loadSizeInventory(
     items,
     today: vietnamToday(options.now),
     excludeBookingId: options.excludeBookingId,
+    excludeAssetIds: options.excludeAssetIds,
     laundryBufferDays: buffer,
     holds,
   };
@@ -281,9 +294,18 @@ async function loadSizeHolds(
  * reserved/rented assets remain unavailable until an operator resolves ownership.
  */
 function inventoryEvents(snapshot: SizeInventorySnapshot) {
-  const { startDay, endDay, today, assets, excludeBookingId, laundryBufferDays } = snapshot;
+  const { startDay, endDay, today, excludeBookingId, laundryBufferDays } = snapshot;
   const buffer = laundryBufferDays ?? 0;
-  const activeItems = snapshot.items.filter((item) => !INVENTORY_RELEASED_STATUSES.includes(item.booking.status));
+  // Asset bị loại khỏi pool (vd asset gốc lỗi của đơn đang đổi mẫu): không vào
+  // capacity, demand/hold gắn với nó cũng bỏ qua — nếu không, "available" sẽ báo
+  // còn hàng chỉ nhờ chính chiếc đã lỗi/khách không muốn thuê lại.
+  const excludeAssetIds = new Set(snapshot.excludeAssetIds ?? []);
+  const assets = snapshot.assets.filter((asset) => !excludeAssetIds.has(asset.id));
+  const activeItems = snapshot.items.filter(
+    (item) =>
+      !INVENTORY_RELEASED_STATUSES.includes(item.booking.status) &&
+      !(item.garmentAssetId && excludeAssetIds.has(item.garmentAssetId)),
+  );
   const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
   const capacity = assets.filter((asset) => RENTABLE_ASSET_STATUSES.includes(asset.status)).length;
   const events = new Map<number, number>();
@@ -333,6 +355,7 @@ function inventoryEvents(snapshot: SizeInventorySnapshot) {
   // Hold của yêu cầu đổi mẫu: asset cụ thể đang giữ tạm, +1 demand (đã khử trùng).
   const holdAssets = new Set<string>();
   for (const hold of snapshot.holds ?? []) {
+    if (excludeAssetIds.has(hold.garmentAssetId)) continue;
     if (itemAssetIds.has(hold.garmentAssetId) || holdAssets.has(hold.garmentAssetId)) continue;
     holdAssets.add(hold.garmentAssetId);
     addSpan(+hold.startDay, +hold.endDay + buffer * DAY_MS);

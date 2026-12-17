@@ -4041,8 +4041,9 @@ export type BookingIncidentItem = {
  * Gợi ý thay thế — cùng nguồn `buildSuggestions` ở server cho cả trang khách và
  * trang quản lý.
  *
- * - Trang phục: cùng mẫu/cùng danh mục + đúng size, kèm ảnh + danh sách phụ kiện
- *   đi kèm để FE dựng checklist sau khi khách chọn mẫu.
+ * - Trang phục: mọi mẫu đang cho thuê (mọi danh mục), mọi size còn asset trống
+ *   trong ngày thuê (không gồm asset gốc của đơn), kèm category để FE lọc +
+ *   ảnh + danh sách phụ kiện đi kèm để dựng checklist sau khi khách chọn mẫu.
  * - Phụ kiện (đơn chỉ lỗi phụ kiện): các MẪU phụ kiện khác của cùng trang phục
  *   còn hàng và không trùng lịch thuê.
  */
@@ -4072,6 +4073,9 @@ export type IncidentSuggestion =
       sizeLabel: string | null;
       name: string;
       imageUrl: string | null;
+      /** Danh mục của mẫu để lọc gợi ý theo category; null = chưa gắn danh mục. */
+      categoryId: string | null;
+      categoryName: string | null;
       available: number;
       /** Giá thuê 1 ngày của size (trước giảm giá). */
       dailyPrice: number;
