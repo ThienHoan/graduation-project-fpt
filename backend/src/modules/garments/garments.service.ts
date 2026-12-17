@@ -57,7 +57,7 @@ export class GarmentsService {
       where,
       include: {
         category: true,
-        garment_sizes: { where: { is_active: true } },
+        garment_sizes: { where: { is_active: true }, orderBy: { size_label: "asc" } },
         images: { orderBy: { sortOrder: "asc" } },
       },
       orderBy: { createdAt: "desc" },
@@ -71,6 +71,14 @@ export class GarmentsService {
       color: g.color ?? null,
       dailyPrice: Number(g.garment_sizes[0]?.daily_price ?? 0),
       depositAmount: Number(g.garment_sizes[0]?.deposit_amount ?? 0),
+      sizes: g.garment_sizes.map((s) => ({
+        id: s.id,
+        sizeLabel: s.size_label ?? null,
+        dailyPrice: Number(s.daily_price ?? 0),
+        depositAmount: Number(s.deposit_amount ?? 0),
+        measurements: this.toSizeMeasurements(s),
+        isActive: s.is_active ?? true,
+      })),
       isActive: g.isActive,
       deletedAt: g.deletedAt ? g.deletedAt.toISOString() : null,
       images: g.images.map((img) => ({
@@ -87,7 +95,7 @@ export class GarmentsService {
       where: { id },
       include: {
         category: true,
-        garment_sizes: { where: { is_active: true } },
+        garment_sizes: { where: { is_active: true }, orderBy: { size_label: "asc" } },
         images: { orderBy: { sortOrder: "asc" } },
       },
     });
@@ -97,6 +105,42 @@ export class GarmentsService {
 
   // ── Manager / Owner: Create ────────────────────────────────────────────────
 
+  private buildSizeRowsForCreate(dto: CreateGarmentDto) {
+    if (dto.sizes && dto.sizes.length > 0) {
+      const seen = new Set<string>();
+      return dto.sizes.map((s) => {
+        const label = s.sizeLabel?.trim();
+        if (!label) {
+          throw new BadRequestException("Tên size không được để trống.");
+        }
+        const key = label.toLowerCase();
+        if (seen.has(key)) {
+          throw new BadRequestException(`Size "${label}" bị trùng lặp trong cùng một trang phục.`);
+        }
+        seen.add(key);
+        return {
+          size_label: label,
+          daily_price: s.dailyPrice ?? 0,
+          deposit_amount: s.depositAmount ?? 0,
+          ...this.toSizeMeasurementColumns(s.measurements),
+          is_active: s.isActive ?? true,
+        };
+      });
+    }
+
+    if (dto.dailyPrice === undefined || dto.depositAmount === undefined) {
+      throw new BadRequestException("Vui lòng cung cấp ít nhất một size với giá thuê và tiền cọc.");
+    }
+
+    return [{
+      size_label: dto.sizeLabel?.trim() || null,
+      daily_price: dto.dailyPrice,
+      deposit_amount: dto.depositAmount,
+      ...this.toSizeMeasurementColumns(dto.measurements),
+      is_active: true,
+    }];
+  }
+
   async create(dto: CreateGarmentDto) {
     if (dto.categoryId) {
       const category = await this.prisma.garmentCategory.findUnique({
@@ -104,6 +148,8 @@ export class GarmentsService {
       });
       if (!category) throw new NotFoundException("Category not found.");
     }
+
+    const sizeRows = this.buildSizeRowsForCreate(dto);
 
     const garment = await this.prisma.garment.create({
       data: {
@@ -116,20 +162,14 @@ export class GarmentsService {
         careInstructions: normalizeStringArray(dto.careInstructions),
         usageConditions: normalizeStringArray(dto.usageConditions),
         garment_sizes: {
-          create: [{
-            size_label: dto.sizeLabel ?? null,
-            daily_price: dto.dailyPrice ?? 0,
-            deposit_amount: dto.depositAmount ?? 0,
-            ...this.toSizeMeasurementColumns(dto.measurements),
-            is_active: true,
-          }],
+          create: sizeRows,
         },
         isActive: dto.isActive ?? true,
       },
       include: {
         category: true,
         images: { orderBy: { sortOrder: "asc" } },
-        garment_sizes: true,
+        garment_sizes: { where: { is_active: true }, orderBy: { size_label: "asc" } },
       },
     });
 
@@ -143,26 +183,131 @@ export class GarmentsService {
     const garment = await this.prisma.garment.findUnique({ where: { id } });
     if (!garment) throw new NotFoundException("Garment not found.");
 
-    if (dto.categoryId !== undefined) {
-      if (dto.categoryId) {
-        const category = await this.prisma.garmentCategory.findUnique({
-          where: { id: dto.categoryId },
-        });
-        if (!category) throw new NotFoundException("Category not found.");
+    if (dto.categoryId !== undefined && dto.categoryId) {
+      const category = await this.prisma.garmentCategory.findUnique({
+        where: { id: dto.categoryId },
+      });
+      if (!category) throw new NotFoundException("Category not found.");
+    }
+
+    const scalarData: Prisma.GarmentUpdateInput = {
+      ...(dto.name !== undefined ? { name: dto.name } : {}),
+      ...(dto.categoryId !== undefined
+        ? dto.categoryId
+          ? { category: { connect: { id: dto.categoryId } } }
+          : { category: { disconnect: true } }
+        : {}),
+      ...(dto.description !== undefined ? { description: dto.description } : {}),
+      ...(dto.color !== undefined ? { color: dto.color } : {}),
+      ...(dto.material !== undefined ? { material: normalizeStringArray(dto.material) } : {}),
+      ...(dto.occasion !== undefined ? { occasion: normalizeStringArray(dto.occasion) } : {}),
+      ...(dto.careInstructions !== undefined ? { careInstructions: normalizeStringArray(dto.careInstructions) } : {}),
+      ...(dto.usageConditions !== undefined ? { usageConditions: normalizeStringArray(dto.usageConditions) } : {}),
+      ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+    };
+
+    if (dto.sizes !== undefined) {
+      if (dto.sizes.length === 0) {
+        throw new BadRequestException("Trang phục phải có ít nhất một size.");
       }
+
+      const seen = new Set<string>();
+      for (const s of dto.sizes) {
+        const label = s.sizeLabel?.trim();
+        if (!label) {
+          throw new BadRequestException("Tên size không được để trống.");
+        }
+        const key = label.toLowerCase();
+        if (seen.has(key)) {
+          throw new BadRequestException(`Size "${label}" bị trùng lặp trong cùng một trang phục.`);
+        }
+        seen.add(key);
+      }
+
+      const updated = await this.prisma.$transaction(async (tx) => {
+        await tx.garment.update({
+          where: { id },
+          data: scalarData,
+        });
+
+        const existingSizes = await tx.garment_sizes.findMany({
+          where: { garment_id: id },
+        });
+        const keptIds = new Set<string>();
+
+        for (const s of dto.sizes!) {
+          const label = s.sizeLabel.trim();
+          const matched =
+            (s.id ? existingSizes.find((e) => e.id === s.id) : undefined) ??
+            existingSizes.find(
+              (e) =>
+                !keptIds.has(e.id) &&
+                (e.size_label ?? "").trim().toLowerCase() === label.toLowerCase(),
+            );
+
+          if (matched) {
+            keptIds.add(matched.id);
+            await tx.garment_sizes.update({
+              where: { id: matched.id },
+              data: {
+                size_label: label,
+                daily_price: s.dailyPrice,
+                deposit_amount: s.depositAmount,
+                ...this.toSizeMeasurementColumns(s.measurements),
+                is_active: s.isActive ?? true,
+              },
+            });
+          } else {
+            const created = await tx.garment_sizes.create({
+              data: {
+                garment_id: id,
+                size_label: label,
+                daily_price: s.dailyPrice,
+                deposit_amount: s.depositAmount,
+                ...this.toSizeMeasurementColumns(s.measurements),
+                is_active: s.isActive ?? true,
+              },
+            });
+            keptIds.add(created.id);
+          }
+        }
+
+        const removedActive = existingSizes.filter(
+          (e) => e.is_active && !keptIds.has(e.id),
+        );
+        for (const rem of removedActive) {
+          const assetCount = await tx.garmentAsset.count({
+            where: { garment_size_id: rem.id },
+          });
+          if (assetCount > 0) {
+            throw new BadRequestException(
+              `Không thể xoá size "${rem.size_label ?? ""}" vì đang có ${assetCount} tài sản vật lý gắn với size này.`,
+            );
+          }
+          await tx.garment_sizes.update({
+            where: { id: rem.id },
+            data: { is_active: false },
+          });
+        }
+
+        return tx.garment.findUniqueOrThrow({
+          where: { id },
+          include: {
+            category: true,
+            images: { orderBy: { sortOrder: "asc" } },
+            garment_sizes: { where: { is_active: true }, orderBy: { size_label: "asc" } },
+          },
+        });
+      });
+
+      await this.redisService?.delPattern("garments:*");
+      return ok(this.serialize(updated));
     }
 
     const updated = await this.prisma.garment.update({
       where: { id },
       data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
-        ...(dto.description !== undefined ? { description: dto.description } : {}),
-        ...(dto.color !== undefined ? { color: dto.color } : {}),
-        ...(dto.material !== undefined ? { material: normalizeStringArray(dto.material) } : {}),
-        ...(dto.occasion !== undefined ? { occasion: normalizeStringArray(dto.occasion) } : {}),
-        ...(dto.careInstructions !== undefined ? { careInstructions: normalizeStringArray(dto.careInstructions) } : {}),
-        ...(dto.usageConditions !== undefined ? { usageConditions: normalizeStringArray(dto.usageConditions) } : {}),
+        ...scalarData,
         garment_sizes: {
           updateMany: {
             where: { is_active: true },
@@ -174,12 +319,11 @@ export class GarmentsService {
             },
           },
         },
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
       include: {
         category: true,
         images: { orderBy: { sortOrder: "asc" } },
-        garment_sizes: true,
+        garment_sizes: { where: { is_active: true }, orderBy: { size_label: "asc" } },
       },
     });
 
@@ -391,167 +535,60 @@ export class GarmentsService {
       orderBy: { name: "asc" },
     });
 
-    // Gom nhóm theo tên (không phân biệt hoa/thường, trim)
-    const grouped = new Map<string, {
-      garmentId: string;
-      name: string;
-      categoryName: string | null;
-      description: string | null;
-      color: string | null;
-      material: string[];
-      occasion: string[];
-      careInstructions: string[];
-      usageConditions: string[];
-      imageUrl: string | null;
-      images: Array<{ id: string; imageUrl: string; altText: string | null; sortOrder: number }>;
-      imageIdsSeen: Set<string>;
-      accessoryMap: Map<string, {
-        accessoryId: string;
-        code: string;
-        name: string;
-        imageUrl: string | null;
-        quantity: number;
-        isIncluded: boolean;
-        extraPrice: number;
-      }>;
-      sizeMap: Map<string, {
-        garmentSizeId: string;
-        sizeLabel: string | null;
-        dailyPrice: number;
-        depositAmount: number;
-        measurements: {
-          shoulderCm: number | null;
-          bustCm: number | null;
-          waistCm: number | null;
-          hipCm: number | null;
-          lengthCm: number | null;
-          sleeveLengthCm: number | null;
-        } | null;
-        accessories: Array<{
-          accessoryId: string;
-          code: string;
-          name: string;
-          imageUrl: string | null;
-          quantity: number;
-          isIncluded: boolean;
-          extraPrice: number;
-        }>;
-      }>;
-    }>();
+    // Mỗi Garment là 1 sản phẩm độc lập, sở hữu danh sách garment_sizes của chính nó.
+    // Không gom nhóm theo tên để tránh đổi tên bị tách/gộp nhầm sản phẩm.
+    const items = garments
+      .filter((g) => g.garment_sizes.length > 0)
+      .map((g) => {
+        const accessories = (g.garment_accessories ?? [])
+          .filter((link) => link.accessories)
+          .map((link) => ({
+            accessoryId: link.accessories.id,
+            code: link.accessories.code,
+            name: link.accessories.name,
+            imageUrl: link.accessories.image_url ?? null,
+            quantity: link.quantity ?? 1,
+            isIncluded: link.is_included ?? true,
+            extraPrice: Number(link.extra_price ?? 0),
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name, "vi"));
 
-    const mergeUnique = (target: string[], values: string[] | null | undefined) => {
-      for (const v of values ?? []) {
-        const t = v?.trim();
-        if (t && !target.includes(t)) target.push(t);
-      }
-    };
-
-    for (const g of garments) {
-      if (g.garment_sizes.length === 0) continue;
-      const key = g.name.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-
-      if (!grouped.has(key)) {
-        grouped.set(key, {
-          garmentId: g.id,
-          name: g.name.trim(),
-          categoryName: g.category?.name ?? null,
-          description: g.description,
-          color: g.color ?? null,
-          material: [],
-          occasion: [],
-          careInstructions: [],
-          usageConditions: [],
-          imageUrl: g.images[0]?.imageUrl ?? null,
-          images: [],
-          imageIdsSeen: new Set(),
-          sizeMap: new Map(),
-          accessoryMap: new Map(),
-        });
-      }
-
-      const group = grouped.get(key)!;
-      if (!group.color && g.color) group.color = g.color;
-      if (!group.description && g.description) group.description = g.description;
-      mergeUnique(group.material, g.material);
-      mergeUnique(group.occasion, g.occasion);
-      mergeUnique(group.careInstructions, g.careInstructions);
-      mergeUnique(group.usageConditions, g.usageConditions);
-
-      // Merge images, deduplicate by id
-      for (const img of g.images) {
-        if (!group.imageIdsSeen.has(img.id)) {
-          group.imageIdsSeen.add(img.id);
-          group.images.push({
-            id: img.id,
-            imageUrl: img.imageUrl,
-            altText: img.altText,
-            sortOrder: img.sortOrder,
-          });
-        }
-      }
-
-      // Merge sizes, deduplicate by sizeLabel.
-      // Mỗi size mang theo phụ kiện của garment row đang xét, để trang chi tiết
-      // hiện đúng phụ kiện của size được chọn (các row trùng tên có thể gắn khác nhau).
-      const rowAccessories = (g.garment_accessories ?? [])
-        .filter((link) => link.accessories)
-        .map((link) => ({
-          accessoryId: link.accessories.id,
-          code: link.accessories.code,
-          name: link.accessories.name,
-          imageUrl: link.accessories.image_url ?? null,
-          quantity: link.quantity ?? 1,
-          isIncluded: link.is_included ?? true,
-          extraPrice: Number(link.extra_price ?? 0),
-        }));
-      for (const s of g.garment_sizes) {
-        const sk = (s.size_label ?? "__nosize__").trim().toLowerCase();
-        if (!group.sizeMap.has(sk)) {
-          group.sizeMap.set(sk, {
+        const sizes = g.garment_sizes
+          .map((s) => ({
             garmentSizeId: s.id,
+            garmentId: g.id,
             sizeLabel: s.size_label,
             dailyPrice: Number(s.daily_price ?? 0),
             depositAmount: Number(s.deposit_amount ?? 0),
             measurements: this.toSizeMeasurements(s),
-            accessories: rowAccessories,
-          });
-        }
-      }
+            accessories,
+          }))
+          .sort((a, b) => (a.sizeLabel ?? "").localeCompare(b.sizeLabel ?? ""));
 
-      // Merge accessories, deduplicate by accessory id
-      for (const link of g.garment_accessories ?? []) {
-        const acc = link.accessories;
-        if (!acc || group.accessoryMap.has(acc.id)) continue;
-        group.accessoryMap.set(acc.id, {
-          accessoryId: acc.id,
-          code: acc.code,
-          name: acc.name,
-          imageUrl: acc.image_url ?? null,
-          quantity: link.quantity ?? 1,
-          isIncluded: link.is_included ?? true,
-          extraPrice: Number(link.extra_price ?? 0),
-        });
-      }
-    }
+        return {
+          name: g.name.trim(),
+          slug: g.id,
+          garmentId: g.id,
+          categoryName: g.category?.name ?? null,
+          description: g.description,
+          color: g.color ?? null,
+          material: g.material ?? [],
+          occasion: g.occasion ?? [],
+          careInstructions: g.careInstructions ?? [],
+          usageConditions: g.usageConditions ?? [],
+          imageUrl: g.images[0]?.imageUrl ?? null,
+          images: g.images.map((img) => ({
+            id: img.id,
+            imageUrl: img.imageUrl,
+            altText: img.altText,
+            sortOrder: img.sortOrder,
+          })),
+          sizes,
+          accessories,
+        };
+      });
 
-    const result = ok(
-      Array.from(grouped.values()).map((group, idx) => ({
-        name: group.name,
-        slug: `group-${idx}-${group.name.toLowerCase().replace(/\s+/g, "-")}`,
-        garmentId: group.garmentId,
-        categoryName: group.categoryName,
-        description: group.description,
-        color: group.color,
-        material: group.material,
-        occasion: group.occasion,
-        careInstructions: group.careInstructions,
-        usageConditions: group.usageConditions,
-        imageUrl: group.imageUrl,
-        images: group.images.sort((a, b) => a.sortOrder - b.sortOrder),
-        sizes: Array.from(group.sizeMap.values()).sort((a, b) => (a.sizeLabel ?? "").localeCompare(b.sizeLabel ?? "")),
-        accessories: Array.from(group.accessoryMap.values()).sort((a, b) => a.name.localeCompare(b.name, "vi")),
-      })),
-    );
+    const result = ok(items);
     await this.redisService?.set(cacheKey, result, 300); // 5 phút TTL
     return result;
   }
@@ -1067,21 +1104,32 @@ export class GarmentsService {
   // ── Serialization ──────────────────────────────────────────────────────────
 
   private serialize(garment: GarmentWithImages) {
+    const sizes = (garment.garment_sizes ?? []).map((s) => ({
+      id: s.id,
+      sizeLabel: s.size_label ?? null,
+      dailyPrice: Number(s.daily_price ?? 0),
+      depositAmount: Number(s.deposit_amount ?? 0),
+      measurements: this.toSizeMeasurements(s),
+      isActive: s.is_active ?? true,
+    }));
+
     return {
       id: garment.id,
       name: garment.name,
       description: garment.description,
       categoryName: garment.category?.name ?? null,
       categoryId: (garment as any).categoryId ?? null,
-      sizeLabel: garment.garment_sizes?.[0]?.size_label ?? null,
+      sizeId: sizes[0]?.id ?? null,
+      sizeLabel: sizes[0]?.sizeLabel ?? null,
       color: garment.color,
       material: garment.material ?? [],
       occasion: garment.occasion ?? [],
       careInstructions: garment.careInstructions ?? [],
       usageConditions: garment.usageConditions ?? [],
-      dailyPrice: Number(garment.garment_sizes?.[0]?.daily_price ?? 0),
-      depositAmount: Number(garment.garment_sizes?.[0]?.deposit_amount ?? 0),
-      measurements: garment.garment_sizes?.[0] ? this.toSizeMeasurements(garment.garment_sizes[0]) : null,
+      dailyPrice: sizes[0]?.dailyPrice ?? 0,
+      depositAmount: sizes[0]?.depositAmount ?? 0,
+      measurements: sizes[0]?.measurements ?? null,
+      sizes,
       isActive: garment.isActive,
       images: (garment.images ?? []).map((img) => ({
         id: img.id,

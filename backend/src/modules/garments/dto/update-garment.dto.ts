@@ -12,6 +12,7 @@ import { Transform, Type } from "class-transformer";
 import { normalizeOptionalString } from "../../users/dto/transformers";
 import { CANONICAL_UUID_REGEX } from "../../../common/validation/uuid-pattern";
 import { GarmentMeasurementsDto } from "./garment-details.dto";
+import { GarmentSizeInputDto } from "./create-garment.dto";
 
 export class UpdateGarmentDto {
   @IsOptional()
@@ -68,6 +69,12 @@ export class UpdateGarmentDto {
   @IsOptional()
   @IsNumber()
   depositAmount?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => GarmentSizeInputDto)
+  sizes?: GarmentSizeInputDto[];
 
   @IsOptional()
   @IsBoolean()

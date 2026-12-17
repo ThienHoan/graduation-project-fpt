@@ -20,7 +20,7 @@ import {
 } from "@/lib/api";
 import { ReturnPackageReceiptView } from "@/components/bookings/return-package-receipt-modal";
 import { MediaLightbox } from "@/components/common/media-lightbox";
-import { isVideoUrl } from "@/lib/media";
+import { MediaThumbnailButton } from "@/components/common/media-thumbnail";
 
 const CATEGORY_LABELS: Record<string, string> = {
   delivery_mismatch: "Giao sai mẫu / size / thiếu đồ",
@@ -380,29 +380,13 @@ export function ManagerComplaintsTab({
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {item.evidenceImages.map((url, idx) => (
-                        isVideoUrl(url) ? (
-                          <video
-                            key={`${url}-${idx}`}
-                            src={url}
-                            controls
-                            playsInline
-                            preload="metadata"
-                            className="h-16 w-20 rounded-lg border border-sand bg-black object-cover"
-                          />
-                        ) : (
-                          <button
-                            key={`${url}-${idx}`}
-                            type="button"
-                            onClick={() => setLightbox({ urls: item.evidenceImages, index: idx })}
-                            className="group relative h-16 w-16 cursor-zoom-in overflow-hidden rounded-lg border border-sand bg-white"
-                            title="Bấm để xem ảnh phóng to"
-                          >
-                            <img src={url} alt={`Evidence ${idx + 1}`} className="h-full w-full object-cover" />
-                            <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition group-hover:opacity-100">
-                              <Maximize2 className="h-3.5 w-3.5 text-white" />
-                            </span>
-                          </button>
-                        )
+                        <MediaThumbnailButton
+                          key={`${url}-${idx}`}
+                          url={url}
+                          alt={`Evidence ${idx + 1}`}
+                          onClick={() => setLightbox({ urls: item.evidenceImages, index: idx })}
+                          className="h-16 w-16 rounded-lg border border-sand bg-white"
+                        />
                       ))}
                     </div>
                   </div>
@@ -420,19 +404,13 @@ export function ManagerComplaintsTab({
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
                           {layer1.map((url, i) => (
-                            isVideoUrl(url) ? (
-                              <video key={`l1-${i}`} src={url} controls playsInline preload="metadata" className="h-14 w-14 rounded border border-sand bg-black object-cover" />
-                            ) : (
-                              <button
-                                key={`l1-${i}`}
-                                type="button"
-                                onClick={() => setLightbox({ urls: layer1, index: i })}
-                                className="h-14 w-14 cursor-zoom-in overflow-hidden rounded border border-sand bg-white"
-                                title="Bấm để xem ảnh phóng to"
-                              >
-                                <img src={url} alt={`Lớp 1 ${i + 1}`} className="h-full w-full object-cover" />
-                              </button>
-                            )
+                            <MediaThumbnailButton
+                              key={`l1-${i}`}
+                              url={url}
+                              alt={`Lớp 1 ${i + 1}`}
+                              onClick={() => setLightbox({ urls: layer1, index: i })}
+                              className="h-14 w-14 rounded border border-sand bg-white"
+                            />
                           ))}
                         </div>
                       )}
@@ -448,19 +426,13 @@ export function ManagerComplaintsTab({
                         <>
                           <div className="flex flex-wrap gap-1.5">
                             {layer2.images.map((url, i) => (
-                              isVideoUrl(url) ? (
-                                <video key={`l2-${i}`} src={url} controls playsInline preload="metadata" className="h-14 w-14 rounded border border-emerald-300 bg-black object-cover" />
-                              ) : (
-                                <button
-                                  key={`l2-${i}`}
-                                  type="button"
-                                  onClick={() => setLightbox({ urls: layer2.images, index: i })}
-                                  className="h-14 w-14 cursor-zoom-in overflow-hidden rounded border border-emerald-300 bg-white"
-                                  title="Bấm để xem ảnh phóng to"
-                                >
-                                  <img src={url} alt={`Lớp 2 ${i + 1}`} className="h-full w-full object-cover" />
-                                </button>
-                              )
+                              <MediaThumbnailButton
+                                key={`l2-${i}`}
+                                url={url}
+                                alt={`Lớp 2 ${i + 1}`}
+                                onClick={() => setLightbox({ urls: layer2.images, index: i })}
+                                className="h-14 w-14 rounded border border-emerald-300 bg-white"
+                              />
                             ))}
                           </div>
                           {(layer2.carrierName || layer2.trackingCode) && (
@@ -484,21 +456,15 @@ export function ManagerComplaintsTab({
                             {(() => {
                               const l3Photos = layer3.flatMap((s) => s.photos);
                               const l3Urls = l3Photos.map((p) => p.imageUrl);
-                              return l3Photos.map((p, i) =>
-                                isVideoUrl(p.imageUrl) ? (
-                                  <video key={p.id} src={p.imageUrl} controls playsInline preload="metadata" className="h-14 w-14 rounded border border-lotus/30 bg-black object-cover" />
-                                ) : (
-                                  <button
-                                    key={p.id}
-                                    type="button"
-                                    onClick={() => setLightbox({ urls: l3Urls, index: i })}
-                                    className="h-14 w-14 cursor-zoom-in overflow-hidden rounded border border-lotus/30 bg-white"
-                                    title="Bấm để xem ảnh phóng to"
-                                  >
-                                    <img src={p.imageUrl} alt="Lớp 3" className="h-full w-full object-cover" />
-                                  </button>
-                                ),
-                              );
+                              return l3Photos.map((p, i) => (
+                                <MediaThumbnailButton
+                                  key={p.id}
+                                  url={p.imageUrl}
+                                  alt="Lớp 3"
+                                  onClick={() => setLightbox({ urls: l3Urls, index: i })}
+                                  className="h-14 w-14 rounded border border-lotus/30 bg-white"
+                                />
+                              ));
                             })()}
                           </div>
                           {layer3.flatMap((s) => {

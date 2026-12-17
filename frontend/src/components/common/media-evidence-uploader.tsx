@@ -5,7 +5,6 @@ import {
   Camera,
   FolderOpen,
   Loader2,
-  Maximize2,
   Smartphone,
   Trash2,
   Video,
@@ -14,10 +13,10 @@ import { uploadFile, type UploadPurpose } from "@/lib/upload";
 import {
   ACCEPTED_IMAGE_MIME,
   ACCEPTED_MEDIA_MIME,
-  isVideoUrl,
   validateMediaFileBeforeUpload,
 } from "@/lib/media";
 import { MediaLightbox } from "./media-lightbox";
+import { MediaThumbnailButton } from "./media-thumbnail";
 import { WebcamCaptureModal } from "./webcam-capture-modal";
 
 type Props = {
@@ -256,32 +255,12 @@ export function MediaEvidenceUploader({
                 key={`${url}-${idx}`}
                 className="group relative aspect-square overflow-hidden rounded-lg border border-sand bg-parchment"
               >
-                {isVideoUrl(url) ? (
-                  <video
-                    src={url}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className="h-full w-full bg-black object-cover"
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setLightboxIndex(idx)}
-                    className="relative block h-full w-full cursor-zoom-in"
-                    title="Bấm để xem ảnh phóng to"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={url}
-                      alt={`Bằng chứng ${idx + 1}`}
-                      className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
-                    />
-                    <span className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-black/55 p-1 text-white opacity-0 transition group-hover:opacity-100">
-                      <Maximize2 className="h-3 w-3" />
-                    </span>
-                  </button>
-                )}
+                <MediaThumbnailButton
+                  url={url}
+                  alt={`Bằng chứng ${idx + 1}`}
+                  onClick={() => setLightboxIndex(idx)}
+                  className="h-full w-full"
+                />
                 {!disabled && (
                   <button
                     type="button"

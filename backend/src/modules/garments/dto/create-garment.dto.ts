@@ -13,6 +13,31 @@ import { normalizeOptionalString } from "../../users/dto/transformers";
 import { CANONICAL_UUID_REGEX } from "../../../common/validation/uuid-pattern";
 import { GarmentMeasurementsDto } from "./garment-details.dto";
 
+export class GarmentSizeInputDto {
+  @IsOptional()
+  @Matches(CANONICAL_UUID_REGEX, { message: "size id must be a UUID" })
+  id?: string;
+
+  @IsNotEmpty()
+  @IsString()
+  sizeLabel!: string;
+
+  @IsNumber()
+  dailyPrice!: number;
+
+  @IsNumber()
+  depositAmount!: number;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => GarmentMeasurementsDto)
+  measurements?: GarmentMeasurementsDto;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
 export class CreateGarmentDto {
   @IsNotEmpty()
   @IsString()
@@ -60,11 +85,19 @@ export class CreateGarmentDto {
   @Type(() => GarmentMeasurementsDto)
   measurements?: GarmentMeasurementsDto;
 
+  @IsOptional()
   @IsNumber()
-  dailyPrice!: number;
+  dailyPrice?: number;
 
+  @IsOptional()
   @IsNumber()
-  depositAmount!: number;
+  depositAmount?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => GarmentSizeInputDto)
+  sizes?: GarmentSizeInputDto[];
 
   @IsOptional()
   @IsBoolean()
