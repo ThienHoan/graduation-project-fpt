@@ -47,9 +47,13 @@ function allowedActionsForComplaint(
   item: BookingComplaintResponse,
 ): Array<{ value: ResolveBookingComplaintPayload["action"]; label: string; disabled?: boolean; reason?: string }> {
   const bookingStatus = item.bookingSummary?.status ?? "";
-  const stillWithCustomer = bookingStatus === "renting" || bookingStatus === "overdue";
+  const stillWithCustomer =
+    bookingStatus === "delivering" || bookingStatus === "renting" || bookingStatus === "overdue";
   const alreadyClosedBooking =
-    bookingStatus === "cancelled" || bookingStatus === "rejected" || bookingStatus === "completed";
+    bookingStatus === "cancelled" ||
+    bookingStatus === "rejected" ||
+    bookingStatus === "completed" ||
+    bookingStatus === "refund_pending";
 
   if (item.category === "penalty_dispute") {
     return [
@@ -80,6 +84,31 @@ function allowedActionsForComplaint(
   }
 
   // delivery_mismatch | delivery_damage | not_liked
+  if (
+    item.resolutionOption === "exchange" &&
+    (item.status === "awaiting_return" || item.status === "under_review")
+  ) {
+    return [
+      {
+        value: "confirm_exchange_return",
+        label: "Đã nhận lại mẫu cũ — Hoàn tất đổi mẫu",
+      },
+      {
+        value: "mark_awaiting_return",
+        label: "Yêu cầu khách bổ sung ảnh / gửi trả lại mẫu cũ",
+      },
+      {
+        value: "approve_return_refund",
+        label: stillWithCustomer
+          ? "Hoàn tất trả hàng & Tạo phiếu hoàn tiền (Khóa: chờ shop nhận lại đồ)"
+          : "Đã nhận lại hàng — Hủy đơn & Tạo phiếu hoàn tiền",
+        disabled: stillWithCustomer,
+        reason: stillWithCustomer ? "Đơn đang ở tay khách, phải nhận lại đồ trước khi hoàn tiền." : undefined,
+      },
+      { value: "reject", label: "Từ chối khiếu nại" },
+    ];
+  }
+
   return [
     {
       value: "mark_awaiting_return",
@@ -95,7 +124,7 @@ function allowedActionsForComplaint(
     },
     {
       value: "approve_exchange",
-      label: "Duyệt đổi mẫu (Mở luồng chọn mẫu thay thế cho khách)",
+      label: "Duyệt đổi mẫu (Mở luồng chọn mẫu thay thế + chờ thu hồi mẫu cũ)",
     },
     { value: "reject", label: "Từ chối khiếu nại" },
   ];
@@ -140,6 +169,7 @@ export function ManagerComplaintsTab({
   const [lightbox, setLightbox] = useState<{ urls: string[]; index: number } | null>(null);
   const [action, setAction] = useState<ResolveBookingComplaintPayload["action"]>("mark_awaiting_return");
   const [faultParty, setFaultParty] = useState<ResolveBookingComplaintPayload["faultParty"]>("shop");
+  const [bookingItemId, setBookingItemId] = useState<string>("");
   const [adjustedPenalty, setAdjustedPenalty] = useState<string>("0");
   const [resolvedNote, setResolvedNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -171,6 +201,7 @@ export function ManagerComplaintsTab({
   function openResolveModal(item: BookingComplaintResponse) {
     setSelected(item);
     setResolvedNote("");
+    setBookingItemId(item.bookingSummary?.items?.[0]?.id ?? "");
     const options = allowedActionsForComplaint(item);
     const firstEnabled = options.find((o) => !o.disabled) ?? options[0];
 
@@ -178,6 +209,12 @@ export function ManagerComplaintsTab({
       setAction("adjust_penalty");
       setFaultParty("customer");
       setAdjustedPenalty(String(getDisputedSessionPenalty(item)));
+    } else if (
+      item.resolutionOption === "exchange" &&
+      (item.status === "awaiting_return" || item.status === "under_review")
+    ) {
+      setFaultParty(item.faultParty === "customer" || item.faultParty === "carrier" ? item.faultParty : "shop");
+      setAction("confirm_exchange_return");
     } else if (item.category === "not_liked") {
       setFaultParty("customer");
       if (item.resolutionOption === "exchange") {
@@ -211,7 +248,8 @@ export function ManagerComplaintsTab({
     try {
       const res = await resolveStaffComplaint(selected.id, {
         action,
-        faultParty,
+        faultParty: action === "reject" ? "customer" : faultParty,
+        bookingItemId: action === "approve_exchange" && bookingItemId ? bookingItemId : undefined,
         adjustedPenaltyTotal: action === "adjust_penalty" ? Math.max(0, Number(adjustedPenalty) || 0) : undefined,
         resolvedNote: resolvedNote.trim(),
       });
@@ -519,7 +557,8 @@ export function ManagerComplaintsTab({
             <div>
               <label className="mb-1 block font-semibold text-ink">Bên chịu trách nhiệm</label>
               <select
-                value={faultParty}
+                value={action === "reject" ? "customer" : faultParty}
+                disabled={action === "reject"}
                 onChange={(e) => {
                   const nextFault = e.target.value as "shop" | "customer" | "carrier";
                   setFaultParty(nextFault);
@@ -527,7 +566,7 @@ export function ManagerComplaintsTab({
                     setAdjustedPenalty(String(getDisputedSessionPenalty(selected)));
                   }
                 }}
-                className="w-full rounded-xl border border-sand bg-white px-3 py-2 text-xs text-ink"
+                className="w-full rounded-xl border border-sand bg-white px-3 py-2 text-xs text-ink disabled:bg-stone-100"
               >
                 {selected.category === "other" || selected.category === "refund_issue" || selected.bookingSummary?.status === "cancelled" ? (
                   <>
@@ -554,7 +593,13 @@ export function ManagerComplaintsTab({
               <label className="mb-1 block font-semibold text-ink">Hành động xử lý</label>
               <select
                 value={action}
-                onChange={(e) => setAction(e.target.value as any)}
+                onChange={(e) => {
+                  const nextAction = e.target.value as ResolveBookingComplaintPayload["action"];
+                  setAction(nextAction);
+                  if (nextAction === "reject") {
+                    setFaultParty("customer");
+                  }
+                }}
                 className="w-full rounded-xl border border-sand bg-white px-3 py-2 text-xs text-ink"
               >
                 {availableActions.map((opt) => (
@@ -564,6 +609,25 @@ export function ManagerComplaintsTab({
                 ))}
               </select>
             </div>
+
+            {action === "approve_exchange" && (selected.bookingSummary?.items?.length ?? 0) > 0 && (
+              <div>
+                <label className="mb-1 block font-semibold text-ink">Chọn món cần đổi mẫu</label>
+                <select
+                  value={bookingItemId}
+                  onChange={(e) => setBookingItemId(e.target.value)}
+                  className="w-full rounded-xl border border-sand bg-white px-3 py-2 text-xs text-ink"
+                >
+                  {(selected.bookingSummary?.items ?? []).map((it) => (
+                    <option key={it.id} value={it.id}>
+                      {it.garmentName}
+                      {it.sizeLabel ? ` · Size ${it.sizeLabel}` : ""}
+                      {it.assetCode ? ` (${it.assetCode})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {/* Thông tin phiếu hoàn tiền của đơn (dành riêng cho refund_issue) */}
             {selected.category === "refund_issue" && selected.bookingSummary && (

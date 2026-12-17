@@ -202,4 +202,45 @@ describe("CustomerDashboardPage", () => {
       "/booking/incidents/bk-active-001",
     );
   });
+
+  it("keeps exchange-return photo upload button visible even after booking switches to delivering", async () => {
+    mockGetMyBookings.mockResolvedValue({
+      success: true,
+      data: [
+        {
+          ...sampleActiveBooking,
+          id: "bk-exchange-001",
+          status: "delivering",
+          complaints: [
+            {
+              id: "comp-ex-1",
+              category: "delivery_mismatch",
+              status: "awaiting_return",
+              resolutionOption: "exchange",
+              faultParty: "shop",
+              resolvedNote: "Duyệt đổi size L, vui lòng gửi trả mẫu cũ size M",
+              createdAt: "2026-10-30T10:00:00.000Z",
+            },
+          ],
+          exchangeOldItem: {
+            complaintId: "comp-ex-1",
+            garmentName: "Áo Nhật Bình Cung Đình",
+            sizeLabel: "M",
+            assetCode: "NB-01",
+            imageUrl: null,
+          },
+          exchangeReturnEvidence: null,
+        },
+      ],
+    });
+
+    render(<CustomerDashboardPage />);
+
+    expect(
+      await screen.findByText(/Yêu cầu đổi mẫu đã được chấp thuận — Chờ gửi trả mẫu cũ/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Áo Nhật Bình Cung Đình · Size M \(NB-01\)/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Chụp ảnh & Gửi trả mẫu cũ/i })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Chụp ảnh gửi trả mẫu cũ$/i }).length).toBeGreaterThanOrEqual(1);
+  });
 });

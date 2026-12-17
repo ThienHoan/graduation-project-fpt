@@ -9,6 +9,7 @@ import { ReturnPackageReceiptModal } from "@/components/bookings/return-package-
 import {
   getStaffBooking,
   advanceBookingStatus,
+  confirmBookingExchangeReturn,
   markBookingDelivered,
   markBookingReturned,
   markBookingPaid,
@@ -115,6 +116,7 @@ export default function StaffBookingDetailPage() {
   const [refundDialog, setRefundDialog] = useState(false);
   const [handoverBooking, setHandoverBooking] = useState<StaffBookingResponse | null>(null);
   const [returnReceiptOpen, setReturnReceiptOpen] = useState(false);
+  const [returnReceiptMode, setReturnReceiptMode] = useState<"return" | "exchange_return">("return");
   const [confirmDialog, setConfirmDialog] = useState<{title:string; message:string; danger?:boolean; onConfirm:()=>void} | null>(null);
   const [refundBankName, setRefundBankName] = useState("");
   const [refundBankAccount, setRefundBankAccount] = useState("");
@@ -189,6 +191,20 @@ export default function StaffBookingDetailPage() {
     setHandoverBooking(null);
     setBooking((prev) => (prev ? { ...prev, ...updated } : prev));
     showToast("success", message);
+  }
+
+  async function handleConfirmExchangeReturnStore() {
+    if (!booking) return;
+    setActioning(true);
+    setActionError(null);
+    const res = await confirmBookingExchangeReturn(booking.id);
+    setActioning(false);
+    if (res.success && res.data) {
+      setBooking((prev) => (prev ? { ...prev, ...res.data } : prev));
+      showToast("success", "Đã xác nhận thu hồi mẫu cũ từ yêu cầu đổi mẫu.");
+    } else {
+      setActionError(res.message ?? "Không thể xác nhận thu hồi mẫu cũ.");
+    }
   }
 
   async function handleOperationalTransition(action: "delivered" | "returned") {
@@ -747,15 +763,37 @@ export default function StaffBookingDetailPage() {
               {actioning ? "Đang xử lý..." : "Xác nhận bàn giao"}
             </button>
           )}
+          {(booking.complaints ?? []).some(
+            (c) => c.resolutionOption === "exchange" && (c.status === "awaiting_return" || c.status === "under_review"),
+          ) && (
+            <button
+              type="button"
+              disabled={actioning}
+              onClick={() => {
+                if (booking.pickupMethod === "delivery") {
+                  setReturnReceiptMode("exchange_return");
+                  setReturnReceiptOpen(true);
+                } else {
+                  void handleConfirmExchangeReturnStore();
+                }
+              }}
+              className="rounded-lg border border-amber-300 bg-amber-50 px-5 py-2.5 text-sm font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50"
+            >
+              {actioning ? "Đang xử lý..." : "Thu hồi mẫu cũ (Đổi mẫu)"}
+            </button>
+          )}
           {(booking.status === "renting" || booking.status === "overdue") && (
             <button
               type="button"
               disabled={actioning}
-              onClick={() =>
-                booking.pickupMethod === "delivery"
-                  ? setReturnReceiptOpen(true)
-                  : void handleOperationalTransition("returned")
-              }
+              onClick={() => {
+                if (booking.pickupMethod === "delivery") {
+                  setReturnReceiptMode("return");
+                  setReturnReceiptOpen(true);
+                } else {
+                  void handleOperationalTransition("returned");
+                }
+              }}
               className="rounded-lg bg-lotus px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-oxblood disabled:opacity-50"
             >
               {actioning ? "Đang xử lý..." : "Ghi nhận đã trả đồ"}
@@ -867,6 +905,7 @@ export default function StaffBookingDetailPage() {
       />
       <ReturnPackageReceiptModal
         booking={returnReceiptOpen ? booking : null}
+        mode={returnReceiptMode}
         onClose={() => setReturnReceiptOpen(false)}
         onCompleted={(updated, message) => {
           setReturnReceiptOpen(false);

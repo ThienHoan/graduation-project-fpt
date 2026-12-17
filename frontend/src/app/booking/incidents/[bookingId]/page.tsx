@@ -884,6 +884,12 @@ export default function BookingIncidentsPage() {
       router.push("/dashboard/customer");
       return;
     }
+    // Đổi mẫu phát sinh từ khiếu nại giao nhận (đơn đang giao / đang thuê):
+    // đưa khách về dashboard để tiếp tục chụp ảnh & gửi trả mẫu cũ.
+    if (data?.booking.status === "delivering" || data?.booking.status === "renting") {
+      router.push(`/dashboard/customer?bookingId=${encodeURIComponent(bookingId)}`);
+      return;
+    }
     router.push(`/booking/success?bookingId=${encodeURIComponent(bookingId)}`);
   }
 

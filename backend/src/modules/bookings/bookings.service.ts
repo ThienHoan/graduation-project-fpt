@@ -882,6 +882,11 @@ export class BookingsService {
         },
         deliveryRecords: { orderBy: { createdAt: "desc" } },
         complaints: { orderBy: { createdAt: "desc" } },
+        incidents: {
+          where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
+          orderBy: { detectedAt: "desc" },
+          take: 5,
+        },
         inspections: { select: { id: true, status: true, completedAt: true, findings: { select: { id: true, penaltyAmount: true } } } },
       },
     });
@@ -913,6 +918,11 @@ export class BookingsService {
         },
         deliveryRecords: { orderBy: { createdAt: "desc" } },
         complaints: { orderBy: { createdAt: "desc" } },
+        incidents: {
+          where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
+          orderBy: { detectedAt: "desc" },
+          take: 5,
+        },
         inspections: { select: { id: true, status: true, completedAt: true, findings: { select: { id: true, penaltyAmount: true } } } },
       },
     });
@@ -1130,6 +1140,11 @@ export class BookingsService {
         deliveryAddress: true,
         deliveryRecords: { orderBy: { createdAt: "desc" } },
         complaints: { orderBy: { createdAt: "desc" } },
+        incidents: {
+          where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
+          orderBy: { detectedAt: "desc" },
+          take: 5,
+        },
         inspections: { select: { id: true, status: true, completedAt: true, findings: { select: { id: true, penaltyAmount: true } } } },
       },
     });
@@ -1553,6 +1568,10 @@ export class BookingsService {
             status: BookingStatus.delivering,
             complaints: { some: { status: { in: ["awaiting_return", "under_review"] } } },
           },
+          {
+            status: BookingStatus.renting,
+            complaints: { some: { resolutionOption: "exchange", status: { in: ["awaiting_return", "under_review"] } } },
+          },
         ],
         ...(search?.trim() ? {
           AND: [
@@ -1583,6 +1602,12 @@ export class BookingsService {
         customer: { select: { profile: { select: { fullName: true, phone: true } }, email: true } },
         payments: { where: { status: PaymentStatus.paid }, take: 1 },
         deliveryRecords: { orderBy: { createdAt: "desc" } },
+        complaints: { orderBy: { createdAt: "desc" } },
+        incidents: {
+          where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
+          orderBy: { detectedAt: "desc" },
+          take: 5,
+        },
       },
     });
     return ok(bookings.map((b) => this.serializeStaffBooking(b)));
@@ -1635,6 +1660,12 @@ export class BookingsService {
         customer: { select: { profile: { select: { fullName: true, phone: true } }, email: true } },
         payments: { where: { status: PaymentStatus.paid }, take: 1 },
         deliveryRecords: { orderBy: { createdAt: "desc" } },
+        complaints: { orderBy: { createdAt: "desc" } },
+        incidents: {
+          where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
+          orderBy: { detectedAt: "desc" },
+          take: 5,
+        },
       },
     });
     const serialized = bookings.map((b) => this.serializeStaffBooking(b));
@@ -1804,7 +1835,13 @@ export class BookingsService {
           deliveryAddress: true,
           deliveryRecords: { orderBy: { createdAt: "desc" } },
           items: { include: { garmentAsset: true } },
-          complaints: { where: { status: { in: ["awaiting_return", "under_review"] } }, select: { id: true } },
+          complaints: {
+            where: {
+              status: { in: ["awaiting_return", "under_review"] },
+              resolutionOption: { not: "exchange" },
+            },
+            select: { id: true },
+          },
         },
       });
       if (!booking) throw new NotFoundException("Booking not found.");
@@ -1873,6 +1910,121 @@ export class BookingsService {
   }
 
   /**
+   * Nhân viên xác nhận đã thu hồi mẫu cũ từ yêu cầu đổi mẫu (khiếu nại giao nhận).
+   * Không làm thay đổi trạng thái đơn đang giao/đang thuê mẫu mới; chỉ chốt nhận kiện mẫu cũ và đóng khiếu nại.
+   */
+  async confirmExchangeReturn(id: string, dto: MarkDeliveryDto, actorId: string) {
+    const updated = await this.prisma.runSerializable(async (tx) => {
+      const booking = await tx.booking.findUnique({
+        where: { id },
+        include: {
+          deliveryAddress: true,
+          deliveryRecords: { orderBy: { createdAt: "desc" } },
+          items: { include: { garment_sizes: { include: { garments: true } }, garmentAsset: true } },
+          complaints: {
+            where: {
+              resolutionOption: "exchange",
+              status: { in: ["awaiting_return", "under_review"] },
+            },
+            orderBy: { createdAt: "desc" },
+          },
+          incidents: {
+            where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
+            orderBy: { detectedAt: "desc" },
+            take: 5,
+          },
+        },
+      });
+      if (!booking) throw new NotFoundException("Booking not found.");
+      if (booking.complaints.length === 0) {
+        throw new ConflictException("Đơn không có yêu cầu thu hồi mẫu cũ đang chờ xử lý.");
+      }
+
+      const deliverySnapshot = readBookingDeliverySnapshot(booking);
+      const packageReceipt = this.buildReturnPackageReceipt(booking.pickupMethod, dto, actorId);
+      const now = new Date();
+      const existingPendingExchangeReturn =
+        booking.deliveryRecords.find((record) => record.method === "exchange_return" && !record.receivedAt) ??
+        booking.deliveryRecords.find((record) => record.method === "return" && !record.receivedAt);
+
+      if (existingPendingExchangeReturn) {
+        await tx.deliveryRecord.update({
+          where: { id: existingPendingExchangeReturn.id },
+          data: {
+            receivedAt: now,
+            note: dto.note?.trim() || existingPendingExchangeReturn.note,
+            ...(packageReceipt ?? {}),
+          },
+        });
+      } else {
+        await tx.deliveryRecord.create({
+          data: {
+            bookingId: id,
+            method: "exchange_return",
+            addressSnapshot: deliverySnapshot ? JSON.stringify(deliverySnapshot) : null,
+            receivedAt: now,
+            note: dto.note?.trim() || "Đã thu hồi mẫu cũ từ yêu cầu đổi mẫu.",
+            ...(packageReceipt ?? {}),
+          },
+        });
+      }
+
+      const complaintIds = booking.complaints.map((c) => c.id);
+      await tx.bookingComplaint.updateMany({
+        where: { id: { in: complaintIds } },
+        data: {
+          status: "resolved",
+          resolvedBy: actorId,
+          resolvedAt: now,
+          updatedAt: now,
+        },
+      });
+
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: id,
+          fromStatus: booking.status,
+          toStatus: booking.status,
+          changedBy: actorId,
+          note: [
+            dto.note?.trim() || "Đã thu hồi mẫu cũ của yêu cầu đổi mẫu.",
+            packageReceipt
+              ? `Biên bản nhận kiện: ${RETURN_PACKAGE_CONDITION_LABELS[packageReceipt.packageCondition]} (${packageReceipt.packageImages.length} ảnh).`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        },
+      });
+
+      return tx.booking.findUniqueOrThrow({
+        where: { id },
+        include: {
+          items: { include: { garment_sizes: { include: { garments: true } }, garmentAsset: true } },
+          payments: true,
+          deliveryAddress: true,
+          deliveryRecords: { orderBy: { createdAt: "desc" } },
+          complaints: { orderBy: { createdAt: "desc" } },
+          incidents: {
+            where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
+            orderBy: { detectedAt: "desc" },
+            take: 5,
+          },
+        },
+      });
+    });
+
+    this.realtime.bookingChanged({ id: updated.id, bookingId: updated.id, status: updated.status });
+    this.realtime.bookingChangedForCustomer(updated.customerId, {
+      id: updated.id,
+      bookingId: updated.id,
+      status: updated.status,
+    });
+    this.realtime.assetChanged({ bookingId: updated.id });
+    return ok(this.serializeBooking(updated));
+  }
+
+  /**
    * Biên bản nhận kiện hàng trả (Lớp 2.5) — bắt buộc với đơn giao tận nơi.
    * Nhân viên chụp kiện CHƯA MỞ khi nhận từ đơn vị vận chuyển, để sau này phân định
    * hư hỏng do khách, do vận chuyển hay phát sinh tại shop. Khách mang trả trực tiếp
@@ -1923,7 +2075,10 @@ export class BookingsService {
           deliveryAddress: true,
           deliveryRecords: { orderBy: { createdAt: "desc" } },
           items: { include: { garment_sizes: { include: { garments: true } }, garmentAsset: true } },
-          complaints: { where: { status: { in: ["open", "awaiting_return", "under_review"] } }, select: { id: true, status: true } },
+          complaints: {
+            where: { status: { in: ["open", "awaiting_return", "under_review"] } },
+            select: { id: true, status: true, resolutionOption: true },
+          },
         },
       });
       if (!booking) throw new NotFoundException("Booking not found.");
@@ -1941,8 +2096,10 @@ export class BookingsService {
         );
       }
 
+      const activeExchangeComplaint = booking.complaints.find((c) => c.resolutionOption === "exchange");
+      const targetMethod = activeExchangeComplaint ? "exchange_return" : "return";
       const existingPendingReturn = booking.deliveryRecords.find(
-        (record) => record.method === "return" && !record.receivedAt,
+        (record) => record.method === targetMethod && !record.receivedAt,
       );
       const deliverySnapshot = readBookingDeliverySnapshot(booking);
       const now = new Date();
@@ -1962,13 +2119,17 @@ export class BookingsService {
         await tx.deliveryRecord.create({
           data: {
             bookingId,
-            method: "return",
+            method: targetMethod,
             addressSnapshot: deliverySnapshot ? JSON.stringify(deliverySnapshot) : null,
             returnImages,
             customerSubmittedAt: now,
             carrierName: dto.carrierName?.trim() || null,
             trackingCode: dto.trackingCode?.trim() || null,
-            note: dto.note?.trim() || "Khách đã gửi ảnh bằng chứng trước khi hoàn trả.",
+            note:
+              dto.note?.trim() ||
+              (activeExchangeComplaint
+                ? "Khách đã gửi ảnh bằng chứng trước khi hoàn trả mẫu cũ (đổi mẫu)."
+                : "Khách đã gửi ảnh bằng chứng trước khi hoàn trả."),
           },
         });
       }
@@ -1989,7 +2150,7 @@ export class BookingsService {
           fromStatus: booking.status,
           toStatus: booking.status,
           changedBy: actor.id,
-          note: `Khách gửi ${returnImages.length} ảnh bằng chứng trả đồ${dto.trackingCode ? ` (Mã vận đơn: ${dto.trackingCode.trim()})` : ""}.`,
+          note: `${activeExchangeComplaint ? "Khách gửi" : "Khách gửi"} ${returnImages.length} ảnh bằng chứng trả ${activeExchangeComplaint ? "mẫu cũ (đổi mẫu)" : "đồ"}${dto.trackingCode ? ` (Mã vận đơn: ${dto.trackingCode.trim()})` : ""}.`,
         },
       });
 
@@ -2001,6 +2162,11 @@ export class BookingsService {
           deliveryAddress: true,
           deliveryRecords: { orderBy: { createdAt: "desc" } },
           complaints: { orderBy: { createdAt: "desc" } },
+          incidents: {
+            where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
+            orderBy: { detectedAt: "desc" },
+            take: 5,
+          },
         },
       });
     });
@@ -3784,6 +3950,25 @@ export class BookingsService {
     };
   }
 
+  private serializeReturnEvidence(deliveryRecords: any[] | undefined | null, method: "return" | "exchange_return") {
+    const records = (deliveryRecords ?? []).filter((r: any) => r.method === method);
+    const record =
+      records.find((r: any) => Array.isArray(r.returnImages) && r.returnImages.length > 0) ??
+      records[0];
+    if (!record) return null;
+    return {
+      images: Array.isArray(record.returnImages) ? record.returnImages : [],
+      customerSubmittedAt: record.customerSubmittedAt ? new Date(record.customerSubmittedAt).toISOString() : null,
+      carrierName: record.carrierName ?? null,
+      trackingCode: record.trackingCode ?? null,
+      note: record.note ?? null,
+      receivedAt: record.receivedAt ? new Date(record.receivedAt).toISOString() : null,
+      packageReceipt: serializeReturnPackageReceipt(
+        records.find((r: any) => Boolean(r.packageCondition)) ?? null,
+      ),
+    };
+  }
+
   private serializeBooking(booking: any, days?: number) {
     const start = new Date(booking.rentalStartDate);
     const end = new Date(booking.rentalEndDate);
@@ -3832,22 +4017,27 @@ export class BookingsService {
         (booking.payments ?? []).find((p: any) => p.status === PaymentStatus.paid)?.paymentMethod ?? null,
       createdAt: booking.createdAt.toISOString(),
       handover: this.serializeHandover(booking),
-      returnEvidence: (() => {
-        const returnRecords = (booking.deliveryRecords ?? []).filter((r: any) => r.method === "return");
-        const record =
-          returnRecords.find((r: any) => Array.isArray(r.returnImages) && r.returnImages.length > 0) ??
-          returnRecords[0];
-        if (!record) return null;
+      returnEvidence: this.serializeReturnEvidence(booking.deliveryRecords, "return"),
+      exchangeReturnEvidence: this.serializeReturnEvidence(booking.deliveryRecords, "exchange_return"),
+      exchangeOldItem: (() => {
+        const exchangeComplaint = (booking.complaints ?? []).find(
+          (c: any) =>
+            c.resolutionOption === "exchange" &&
+            (c.status === "open" || c.status === "awaiting_return" || c.status === "under_review"),
+        );
+        if (!exchangeComplaint) return null;
+        const incidents: any[] = booking.incidents ?? [];
+        const matched =
+          incidents.find((inc: any) => (inc.snapshot as any)?.complaintId === exchangeComplaint.id) ??
+          incidents[0];
+        if (!matched) return null;
+        const snap = (matched.snapshot ?? {}) as Record<string, unknown>;
         return {
-          images: Array.isArray(record.returnImages) ? record.returnImages : [],
-          customerSubmittedAt: record.customerSubmittedAt ? new Date(record.customerSubmittedAt).toISOString() : null,
-          carrierName: record.carrierName ?? null,
-          trackingCode: record.trackingCode ?? null,
-          note: record.note ?? null,
-          receivedAt: record.receivedAt ? new Date(record.receivedAt).toISOString() : null,
-          packageReceipt: serializeReturnPackageReceipt(
-            returnRecords.find((r: any) => Boolean(r.packageCondition)) ?? null,
-          ),
+          complaintId: exchangeComplaint.id,
+          garmentName: (snap.garmentName as string) ?? (snap.name as string) ?? "Mẫu cũ",
+          sizeLabel: (snap.sizeLabel as string | null) ?? null,
+          assetCode: (snap.assetCode as string | null) ?? matched.assetCode ?? null,
+          imageUrl: (snap.imageUrl as string | null) ?? null,
         };
       })(),
       deliveredAt: (() => {

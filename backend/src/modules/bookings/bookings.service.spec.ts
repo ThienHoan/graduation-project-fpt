@@ -763,7 +763,10 @@ describe("BookingsService delivery workflow", () => {
     longitude: 106.69,
   };
 
-  function createDeliveryService(status: "ready_for_pickup" | "renting") {
+  function createDeliveryService(
+    status: "ready_for_pickup" | "renting" | "delivering",
+    extras?: { complaints?: any[]; incidents?: any[]; deliveryRecords?: any[] },
+  ) {
     const createdAt = new Date("2026-10-01T00:00:00.000Z");
     const assetStatus = status === "renting" ? "rented" : "reserved";
     let booking: any = {
@@ -771,6 +774,8 @@ describe("BookingsService delivery workflow", () => {
       pickupMethod: "delivery",
       customerId: CUSTOMER_ID,
       penalties: [],
+      complaints: extras?.complaints ?? [],
+      incidents: extras?.incidents ?? [],
       deliveryAddress: {
         receiverName: "Edited Receiver",
         phone: "0999999999",
@@ -781,7 +786,7 @@ describe("BookingsService delivery workflow", () => {
         latitude: 1,
         longitude: 2,
       },
-      deliveryRecords: [{
+      deliveryRecords: extras?.deliveryRecords ?? [{
         id: "delivery-original",
         method: "delivery",
         addressSnapshot: JSON.stringify(immutableSnapshot),
@@ -843,6 +848,23 @@ describe("BookingsService delivery workflow", () => {
           };
           booking = { ...booking, deliveryRecords: [record, ...booking.deliveryRecords] };
           return record;
+        }),
+        update: vi.fn().mockImplementation(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+          booking = {
+            ...booking,
+            deliveryRecords: booking.deliveryRecords.map((r: any) => (r.id === where.id ? { ...r, ...data } : r)),
+          };
+          return booking.deliveryRecords.find((r: any) => r.id === where.id);
+        }),
+      },
+      bookingComplaint: {
+        updateMany: vi.fn().mockImplementation(async ({ where, data }: { where: { id?: { in?: string[] } }; data: Record<string, unknown> }) => {
+          const ids = new Set(where.id?.in ?? []);
+          booking = {
+            ...booking,
+            complaints: (booking.complaints ?? []).map((c: any) => (ids.has(c.id) ? { ...c, ...data } : c)),
+          };
+          return { count: ids.size };
         }),
       },
       bookingStatusHistory: { create: vi.fn().mockResolvedValue({ id: "history-1" }) },
@@ -975,6 +997,118 @@ describe("BookingsService delivery workflow", () => {
       expect(tx.bookingStatusHistory.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ note: expect.stringContaining("Kiện móp/rách/ướt") }),
       });
+    });
+  });
+
+  describe("đổi mẫu khiếu nại — gửi ảnh trả mẫu cũ & thu hồi tách biệt", () => {
+    const returnUrl = (n: number) =>
+      `https://example.supabase.co/storage/v1/object/public/products/return-evidence/${CUSTOMER_ID}/0000000${n}-0000-4000-8000-000000000000.jpg`;
+    const packageUrl = (n: number) =>
+      `https://example.supabase.co/storage/v1/object/public/products/return-package/${STAFF_ID}/0000000${n}-0000-4000-8000-000000000000.jpg`;
+
+    it("stores exchange return photos in exchange_return record while booking is delivering new item", async () => {
+      const { service, tx } = createDeliveryService("delivering", {
+        complaints: [
+          {
+            id: "comp-ex-1",
+            category: "delivery_mismatch",
+            resolutionOption: "exchange",
+            status: "awaiting_return",
+          },
+        ],
+        incidents: [
+          {
+            id: "inc-ex-1",
+            reason: "complaint_shop_fault",
+            assetCode: "AO-OLD",
+            snapshot: {
+              complaintId: "comp-ex-1",
+              garmentName: "Áo Tấc Cũ",
+              sizeLabel: "M",
+              assetCode: "AO-OLD",
+            },
+          },
+        ],
+      });
+
+      const res = await service.submitReturnEvidence(
+        BOOKING_ID,
+        {
+          returnImages: [returnUrl(1), returnUrl(2)],
+          carrierName: "GHN",
+          trackingCode: "GHN999",
+        },
+        { id: CUSTOMER_ID, role: "customer" as never },
+      );
+
+      expect(tx.deliveryRecord.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          bookingId: BOOKING_ID,
+          method: "exchange_return",
+          returnImages: [returnUrl(1), returnUrl(2)],
+        }),
+      });
+      expect(tx.bookingComplaint.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: { in: ["comp-ex-1"] } },
+          data: expect.objectContaining({ status: "under_review" }),
+        }),
+      );
+      expect(res.data!.exchangeReturnEvidence?.images).toEqual([returnUrl(1), returnUrl(2)]);
+      expect(res.data!.returnEvidence).toBeNull();
+      expect(res.data!.exchangeOldItem).toMatchObject({
+        complaintId: "comp-ex-1",
+        garmentName: "Áo Tấc Cũ",
+        assetCode: "AO-OLD",
+      });
+    });
+
+    it("confirmExchangeReturn resolves exchange complaint without changing booking status", async () => {
+      const { service, tx } = createDeliveryService("delivering", {
+        complaints: [
+          {
+            id: "comp-ex-1",
+            category: "delivery_mismatch",
+            resolutionOption: "exchange",
+            status: "under_review",
+          },
+        ],
+        deliveryRecords: [
+          {
+            id: "dr-ex-1",
+            method: "exchange_return",
+            returnImages: [returnUrl(1), returnUrl(2)],
+            receivedAt: null,
+            note: null,
+            createdAt: new Date("2026-10-08T00:00:00.000Z"),
+          },
+        ],
+      });
+
+      const res = await service.confirmExchangeReturn(
+        BOOKING_ID,
+        {
+          packageCondition: "intact",
+          packageImages: [packageUrl(1), packageUrl(2)],
+          note: "Đã thu hồi áo cũ nguyên vẹn",
+        },
+        STAFF_ID,
+      );
+
+      expect(res.data!.status).toBe("delivering");
+      expect(tx.deliveryRecord.update).toHaveBeenCalledWith({
+        where: { id: "dr-ex-1" },
+        data: expect.objectContaining({
+          receivedAt: expect.any(Date),
+          packageCondition: "intact",
+        }),
+      });
+      expect(tx.bookingComplaint.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: { in: ["comp-ex-1"] } },
+          data: expect.objectContaining({ status: "resolved" }),
+        }),
+      );
     });
   });
 });

@@ -85,10 +85,19 @@ function resolveNextStepGuidance(input: ComplaintResolvedEmailInput): {
   if (input.action === "approve_exchange") {
     return {
       type: "gold",
-      title: "Hướng dẫn chọn mẫu thay thế",
-      text: "Yêu cầu đổi mẫu đã được mở trên hệ thống. Vui lòng truy cập trang xử lý sự cố của đơn để chọn mẫu/size mới trong thời gian giữ chỗ.",
+      title: "Hướng dẫn chọn mẫu thay thế & gửi trả mẫu cũ",
+      text: "Yêu cầu đổi mẫu đã được duyệt. Bạn có thể vào trang xử lý sự cố để chọn mẫu/size mới ngay, đồng thời nhớ vào mục Đơn thuê → \"Chụp ảnh & Gửi trả mẫu cũ\" để gửi trả món đồ cũ về cửa hàng.",
       ctaLabel: "Chọn mẫu thay thế",
       linkPath: `/booking/incidents/${input.bookingId}`,
+    };
+  }
+  if (input.action === "confirm_exchange_return") {
+    return {
+      type: "success",
+      title: "Đã nhận lại mẫu cũ & hoàn tất đổi mẫu",
+      text: "Cửa hàng đã xác nhận nhận lại mẫu đồ cũ từ yêu cầu đổi mẫu của bạn. Khiếu nại đã được hoàn tất.",
+      ctaLabel: "Xem đơn thuê của tôi",
+      linkPath: "/dashboard/customer",
     };
   }
   if (input.action === "approve_return_refund") {

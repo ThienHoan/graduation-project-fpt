@@ -31,7 +31,8 @@ export const COMPLAINT_RESOLUTION_LABELS: Record<string, string> = {
 
 export const COMPLAINT_ACTION_LABELS: Record<string, string> = {
   mark_awaiting_return: "Chấp thuận trả hàng — vui lòng chụp ảnh hiện trạng và gửi trả hàng về cửa hàng",
-  approve_exchange: "Đã duyệt đổi mẫu — vui lòng vào mục Sự cố để chọn mẫu thay thế",
+  approve_exchange: "Đã duyệt đổi mẫu — vui lòng vào mục Sự cố để chọn mẫu thay thế và chụp ảnh gửi trả mẫu cũ về cửa hàng",
+  confirm_exchange_return: "Đã nhận lại mẫu cũ và hoàn tất quy trình đổi mẫu",
   approve_return_refund: "Đã nhận lại hàng, hủy đơn và tạo phiếu hoàn tiền",
   adjust_penalty: "Đã thẩm định lại mức phạt biên bản kiểm tra",
   resolve_note_only: "Đã kiểm tra và phản hồi khiếu nại",

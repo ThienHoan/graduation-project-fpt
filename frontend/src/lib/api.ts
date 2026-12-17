@@ -472,6 +472,22 @@ export type BookingResponse = {
     receivedAt: string | null;
     packageReceipt?: ReturnPackageReceipt | null;
   } | null;
+  exchangeReturnEvidence?: {
+    images: string[];
+    customerSubmittedAt: string | null;
+    carrierName: string | null;
+    trackingCode: string | null;
+    note: string | null;
+    receivedAt: string | null;
+    packageReceipt?: ReturnPackageReceipt | null;
+  } | null;
+  exchangeOldItem?: {
+    complaintId: string;
+    garmentName: string;
+    sizeLabel: string | null;
+    assetCode: string | null;
+    imageUrl: string | null;
+  } | null;
   deliveredAt?: string | null;
   confirmedAt?: string | null;
   complaints?: Array<{
@@ -767,6 +783,14 @@ export async function markBookingReturned(id: string, payload: MarkReturnedPaylo
   });
 }
 
+export async function confirmBookingExchangeReturn(id: string, payload: MarkReturnedPayload | string = {}) {
+  const body = typeof payload === "string" ? { note: payload } : payload;
+  return apiRequest<BookingResponse>(`/bookings/${id}/confirm-exchange-return`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
 export type SubmitReturnEvidencePayload = {
   returnImages: string[];
   carrierName?: string;
@@ -877,8 +901,16 @@ export type CreateBookingComplaintPayload = {
 };
 
 export type ResolveBookingComplaintPayload = {
-  action: "approve_exchange" | "approve_return_refund" | "mark_awaiting_return" | "adjust_penalty" | "resolve_note_only" | "reject";
+  action:
+    | "approve_exchange"
+    | "confirm_exchange_return"
+    | "approve_return_refund"
+    | "mark_awaiting_return"
+    | "adjust_penalty"
+    | "resolve_note_only"
+    | "reject";
   faultParty: "shop" | "customer" | "carrier";
+  bookingItemId?: string;
   adjustedPenaltyTotal?: number;
   resolvedNote: string;
 };
