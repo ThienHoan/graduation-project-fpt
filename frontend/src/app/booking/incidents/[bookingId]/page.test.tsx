@@ -33,6 +33,7 @@ vi.mock("@/lib/api", () => ({
 
 import {
   applyStaffIncidentAction,
+  cancelBooking,
   cancelBookingChangeRequest,
   confirmBookingChangeRequest,
   createBookingChangeRequest,
@@ -49,6 +50,7 @@ const mockedPreview = vi.mocked(previewBookingChangeRequest);
 const mockedConfirm = vi.mocked(confirmBookingChangeRequest);
 const mockedCancelRequest = vi.mocked(cancelBookingChangeRequest);
 const mockedGetRequest = vi.mocked(getBookingChangeRequest);
+const mockedCancelBooking = vi.mocked(cancelBooking);
 const mockedManagerAction = vi.mocked(applyStaffIncidentAction);
 const mockedManagerPreview = vi.mocked(previewStaffIncidentEmail);
 
@@ -1252,6 +1254,34 @@ describe("BookingIncidentsPage", () => {
 
     expect(await screen.findByText(/Đơn đã qua bàn giao nên không thể huỷ/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Huỷ đơn thuê" })).not.toBeInTheDocument();
+  });
+
+  it("khách hủy được đơn ĐÃ THANH TOÁN khi đang xử lý sự cố (gọi cancelBooking)", async () => {
+    const user = userEvent.setup();
+    mockedIncidents.mockResolvedValue(
+      incidentData({
+        booking: {
+          id: "book-12345678",
+          status: "paid",
+          rentalStartDate: "2026-11-20",
+          rentalEndDate: "2026-11-22",
+          paid: true,
+        },
+      }) as never,
+    );
+    mockedCancelBooking.mockResolvedValue({ success: true, data: { id: "book-12345678", status: "cancelled" } } as never);
+
+    render(<BookingIncidentsPage />);
+
+    await screen.findByText("Áo Nhật Bình");
+    await user.click(screen.getByRole("button", { name: "Huỷ đơn" }));
+    expect(screen.getByText(/toàn bộ tiền đã thu sẽ được tạo yêu cầu hoàn/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Huỷ đơn thuê" }));
+    await user.click(await screen.findByRole("button", { name: "Xác nhận huỷ đơn" }));
+
+    await waitFor(() => expect(mockedCancelBooking).toHaveBeenCalledWith("book-12345678"));
+    expect(mockPush).toHaveBeenCalledWith("/dashboard/customer");
   });
 
   it("quản lý gửi đề xuất đổi mẫu: gửi toàn bộ sự cố đang mở + lý do, không điều hướng", async () => {

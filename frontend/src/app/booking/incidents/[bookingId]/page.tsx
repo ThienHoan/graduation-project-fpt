@@ -117,7 +117,11 @@ type AccessoryGroup = {
   defaultQuantity: number;
 };
 
-/** Các trạng thái đơn còn hủy được qua API hủy đơn thường của khách. */
+/**
+ * Các trạng thái đơn khách tự hủy được qua API hủy đơn thường. Đơn đã thanh toán
+ * (`paid/preparing/ready_for_pickup`) chỉ hủy được khi đơn có sự cố đang mở —
+ * xem `canCancelBooking` (khớp điều kiện ở backend `BookingsService.cancel`).
+ */
 const CUSTOMER_CANCELLABLE = new Set(["draft", "pending_confirmation", "confirmed", "awaiting_payment"]);
 
 /**
@@ -1151,10 +1155,15 @@ export default function BookingIncidentsPage() {
   // Bỏ hết trang phục = huỷ đơn: panel xác nhận hiện tiền hoàn (nếu đã thanh
   // toán) thay vì bảng báo giá thuê/cọc vô nghĩa.
   const cancellingWholeBooking = Boolean(quote) && quote?.requiresHold === false && removingAllGarments;
-  // Manager/Admin huỷ được cả đơn chưa thanh toán; khách chỉ huỷ trước khi xác nhận/thanh toán.
+  // Manager/Admin huỷ được mọi đơn trước bàn giao. Khách hủy được đơn thường ở
+  // trạng thái chưa thanh toán, và được hủy cả đơn ĐÃ THANH TOÁN khi đơn đang có
+  // sự cố mở (trang này chỉ có mặt khi còn sự cố) — tiền đã thu sẽ được tạo yêu
+  // cầu hoàn để cửa hàng duyệt, khớp điều kiện ở backend.
+  const hasOpenIncident = garmentIncidents.length + accessoryIncidents.length > 0;
   const canCancelBooking = isManager
     ? STAFF_CANCELLABLE.has(data.booking.status)
-    : CUSTOMER_CANCELLABLE.has(data.booking.status);
+    : CUSTOMER_CANCELLABLE.has(data.booking.status) ||
+      (hasOpenIncident && STAFF_CANCELLABLE.has(data.booking.status));
 
   return (
     <Shell>
@@ -1720,7 +1729,7 @@ export default function BookingIncidentsPage() {
                   <p className="text-sm leading-7 text-stone-600">
                     {isManager
                       ? `Huỷ toàn bộ đơn ${bookingCode}. Quản lý được huỷ đơn trước bàn giao; đơn đã thanh toán sẽ được hoàn tiền theo chính sách.`
-                      : `Huỷ toàn bộ đơn ${bookingCode}. Nếu đơn đã thanh toán, cửa hàng sẽ liên hệ xử lý hoàn tiền theo chính sách.`}
+                      : `Huỷ toàn bộ đơn ${bookingCode}. Nếu đơn đã thanh toán, toàn bộ tiền đã thu sẽ được tạo yêu cầu hoàn để cửa hàng duyệt hoàn theo chính sách.`}
                   </p>
                   <label className="block text-xs font-semibold text-stone-600">
                     Lý do huỷ đơn {isManager ? "(bắt buộc)" : "(tuỳ chọn)"}

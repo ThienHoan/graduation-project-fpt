@@ -921,6 +921,25 @@ export class BookingsService {
     return ok(this.serializeBooking(booking));
   }
 
+  /**
+   * Khách tự hủy: trạng thái thường (`CANCELLABLE_STATUSES`) luôn hủy được; đơn đã
+   * thanh toán/chuẩn bị/sẵn sàng nhận (`STAFF_CANCELLABLE_STATUSES`) chỉ hủy được
+   * khi đơn đang có sự cố mở — đúng bề mặt xử lý sự cố của khách, kèm hoàn toàn bộ
+   * tiền đã thu qua `cancelBookingTx`. Đơn paid không có sự cố vẫn không tự hủy được.
+   */
+  private async canCustomerCancelBooking(
+    client: Pick<Prisma.TransactionClient, "bookingIncident">,
+    bookingId: string,
+    status: BookingStatus,
+  ): Promise<boolean> {
+    if (CANCELLABLE_STATUSES.includes(status)) return true;
+    if (!STAFF_CANCELLABLE_STATUSES.includes(status)) return false;
+    const openIncidents = await client.bookingIncident.count({
+      where: { bookingId, status: { in: ["open", "awaiting_customer", "needs_manager"] } },
+    });
+    return openIncidents > 0;
+  }
+
   async cancel(customerId: string, id: string) {
     const booking = await this.prisma.booking.findUnique({
       where: { id },
@@ -928,7 +947,7 @@ export class BookingsService {
     });
     if (!booking) throw new NotFoundException("Booking not found.");
     if (booking.customerId !== customerId) throw new ForbiddenException("You do not have access to this booking.");
-    if (!CANCELLABLE_STATUSES.includes(booking.status)) {
+    if (!(await this.canCustomerCancelBooking(this.prisma, id, booking.status))) {
       throw new BadRequestException("This booking can no longer be cancelled.");
     }
 
@@ -938,7 +957,7 @@ export class BookingsService {
         include: { items: true },
       });
       if (!current) throw new NotFoundException("Booking not found.");
-      if (!CANCELLABLE_STATUSES.includes(current.status)) {
+      if (!(await this.canCustomerCancelBooking(tx, id, current.status))) {
         throw new ConflictException("Booking đã được xử lý bởi một thao tác khác.");
       }
 

@@ -641,6 +641,115 @@ describe("BookingsService.staffCancel (§8.2)", () => {
   });
 });
 
+describe("BookingsService.cancel — khách hủy đơn đã thanh toán khi có sự cố mở", () => {
+  function createCustomerCancelService(options: { status?: string; openIncidents?: number } = {}) {
+    const booking = {
+      id: BOOKING_ID,
+      customerId: CUSTOMER_ID,
+      status: options.status ?? "paid",
+      rentalStartDate: new Date("2026-10-10T00:00:00.000Z"),
+      rentalEndDate: new Date("2026-10-12T00:00:00.000Z"),
+      subtotal: 100,
+      discountTotal: 0,
+      rentalTotal: 100,
+      depositTotal: 50,
+      shippingFee: 0,
+      pickupMethod: "store_pickup",
+      note: null,
+      createdAt: new Date("2026-10-01T00:00:00.000Z"),
+      items: [
+        {
+          id: ITEM_ID,
+          garmentId: GARMENT_ID,
+          garment_size_id: SIZE_ID,
+          garmentAssetId: ASSET_ID,
+          garment_sizes: { garments: { name: "Áo A" } },
+          garmentAsset: { id: ASSET_ID, status: "reserved" },
+        },
+      ],
+      payments: [],
+      refunds: [],
+    };
+    const tx = {
+      booking: {
+        findUnique: vi.fn().mockResolvedValue({ ...booking, payments: [], refunds: [] }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue(booking),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      voucher_usages: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      garmentAsset: { findUnique: vi.fn().mockResolvedValue(null), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      bookingItem: { findMany: vi.fn().mockResolvedValue(booking.items.map((it) => ({ garmentAssetId: it.garmentAssetId }))) },
+      bookingAccessoryItem: { findMany: vi.fn().mockResolvedValue([]) },
+      bookingStatusHistory: { create: vi.fn().mockResolvedValue({ id: "h1" }) },
+      bookingAdjustment: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      bookingIncident: {
+        count: vi.fn().mockResolvedValue(options.openIncidents ?? 1),
+        updateMany: vi.fn().mockResolvedValue({ count: options.openIncidents ?? 1 }),
+      },
+      refund: { create: vi.fn() },
+      financialTransaction: { create: vi.fn() },
+      $queryRawUnsafe: vi.fn().mockResolvedValue([{ id: BOOKING_ID }]),
+    };
+    const prisma = {
+      booking: {
+        findUnique: vi.fn().mockResolvedValue(booking),
+      },
+      bookingIncident: { count: vi.fn().mockResolvedValue(options.openIncidents ?? 1) },
+      userAccount: {
+        findUnique: vi.fn().mockResolvedValue({ email: "customer@example.com", profile: { fullName: "Test Customer" } }),
+      },
+      runSerializable: vi.fn().mockImplementation(async (cb: (c: typeof tx) => Promise<unknown>) => cb(tx)),
+    };
+    const notifications = { sendBookingNotification: vi.fn().mockResolvedValue(undefined), notifyStaffBooking: vi.fn().mockResolvedValue(undefined) };
+    const realtime = { bookingChanged: vi.fn(), bookingChangedForCustomer: vi.fn(), assetChanged: vi.fn() };
+    const service = new BookingsService(
+      prisma as never,
+      notifications as never,
+      {} as never,
+      {} as never,
+      realtime as never,
+    );
+    return { service, tx, prisma };
+  }
+
+  it("đơn paid CÓ sự cố mở → khách hủy được (qua cancelBookingTx: void credit + cancelled)", async () => {
+    const { service, tx } = createCustomerCancelService({ status: "paid", openIncidents: 1 });
+    const result = await service.cancel(CUSTOMER_ID, BOOKING_ID);
+
+    expect(tx.booking.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "cancelled" }) }),
+    );
+    expect(tx.bookingAdjustment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: { in: ["accrued", "pending_payment"] } }) }),
+    );
+    expect(result.data).toBeDefined();
+  });
+
+  it("đơn paid KHÔNG có sự cố mở → khách vẫn không tự hủy được", async () => {
+    const { service } = createCustomerCancelService({ status: "paid", openIncidents: 0 });
+    await expect(service.cancel(CUSTOMER_ID, BOOKING_ID)).rejects.toThrow(
+      "This booking can no longer be cancelled.",
+    );
+  });
+
+  it("đơn preparing CÓ sự cố mở → khách hủy được", async () => {
+    const { service, tx } = createCustomerCancelService({ status: "preparing", openIncidents: 1 });
+    const result = await service.cancel(CUSTOMER_ID, BOOKING_ID);
+
+    expect(tx.booking.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "cancelled" }) }),
+    );
+    expect(result.data).toBeDefined();
+  });
+
+  it("đơn đã qua bàn giao (delivering) dù có sự cố → vẫn không hủy được", async () => {
+    const { service } = createCustomerCancelService({ status: "delivering", openIncidents: 1 });
+    await expect(service.cancel(CUSTOMER_ID, BOOKING_ID)).rejects.toThrow(
+      "This booking can no longer be cancelled.",
+    );
+  });
+});
+
 describe("BookingsService delivery workflow", () => {
   const immutableSnapshot = {
     version: 1 as const,
