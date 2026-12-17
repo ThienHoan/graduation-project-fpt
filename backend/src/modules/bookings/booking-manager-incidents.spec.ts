@@ -313,15 +313,27 @@ describe("BookingChangeRequestsService.getStaffIncident — gợi ý mẫu thay 
       }),
     });
 
-    // 1 size đang hoạt động của garment → có cơ hội gợi ý.
-    prisma.garment_sizes.findMany.mockResolvedValue([
-      { id: "size-1", size_label: "M" },
-      { id: "size-2", size_label: "L" },
+    // Mọi mẫu đang cho thuê đều là ứng viên (không cần cùng danh mục); mẫu gốc có 2 size đang hoạt động.
+    prisma.garment.findMany.mockResolvedValue([
+      {
+        id: "garment-1",
+        name: "Áo A",
+        categoryId: null,
+        category: null,
+        images: [],
+        garment_sizes: [
+          { id: "size-1", size_label: "M" },
+          { id: "size-2", size_label: "L" },
+        ],
+        garment_accessories: [],
+      },
     ]);
-    // size-1 còn 1 asset trống; size-2 không có asset → available 0 nên bị loại.
+    // Cả hai size đều còn asset trống trong ngày thuê → khách/manager chọn được size khác size gốc.
     prisma.garmentAsset.findMany.mockImplementation(
       async (args: { where?: { garment_size_id?: string } }) =>
-        args?.where?.garment_size_id === "size-1" ? [{ id: "asset-1", status: "available" }] : [],
+        args?.where?.garment_size_id === "size-1"
+          ? [{ id: "asset-1", status: "available" }]
+          : [{ id: "asset-2", status: "available" }],
     );
     prisma.bookingItem.findMany.mockResolvedValue([]);
 
@@ -334,6 +346,7 @@ describe("BookingChangeRequestsService.getStaffIncident — gợi ý mẫu thay 
     expect(detail.suggestions[0]).toMatchObject({ incidentId: INCIDENT_ID, garmentId: "garment-1" });
     expect(detail.suggestions[0].options).toEqual([
       expect.objectContaining({ sizeId: "size-1", sizeLabel: "M", name: "Áo A", available: 1 }),
+      expect.objectContaining({ sizeId: "size-2", sizeLabel: "L", name: "Áo A", available: 1 }),
     ]);
   });
 

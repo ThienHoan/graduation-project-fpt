@@ -7,7 +7,7 @@ import { BookingStatus } from "@prisma/client";
  */
 
 /** Quét các đơn có ngày thuê trong vòng N ngày tới (so sánh `<=`). */
-export const INCIDENT_SCAN_WINDOW_DAYS = 2;
+export const INCIDENT_SCAN_WINDOW_DAYS = 10;
 /** Thời gian giữ chỗ tạm (phút) cho một yêu cầu đổi do khách tạo. */
 export const INCIDENT_HOLD_MINUTES = 10;
 /**

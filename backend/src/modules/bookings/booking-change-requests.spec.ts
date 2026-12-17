@@ -1591,7 +1591,7 @@ describe("BookingChangeRequestsService.listMyIncidents — tab Sự cố của k
 });
 
 describe("BookingChangeRequestsService.listIncidents — gợi ý mẫu tương tự", () => {
-  it("mẫu gốc hết size còn hàng → gợi ý mẫu CÙNG danh mục, cùng size", async () => {
+  it("mẫu gốc hết size còn hàng → gợi ý mẫu danh mục KHÁC còn hàng (lấy tất cả mẫu)", async () => {
     const { service, prisma } = createHarness({
       sizes: [],
       garmentTarget: { categoryId: "cat-1" },
@@ -1599,6 +1599,8 @@ describe("BookingChangeRequestsService.listIncidents — gợi ý mẫu tương 
         {
           id: "garment-2",
           name: "Áo tứ thân",
+          categoryId: "cat-9",
+          category: { id: "cat-9", name: "Cổ phục" },
           garment_sizes: [{ id: "size-2", size_label: "M" }],
         },
       ],
@@ -1613,16 +1615,95 @@ describe("BookingChangeRequestsService.listIncidents — gợi ý mẫu tương 
     expect(detail.suggestions).toHaveLength(1);
     expect(detail.suggestions[0]).toMatchObject({ itemKind: "garment" });
     expect(detail.suggestions[0].options).toEqual([
-      expect.objectContaining({ sizeId: "size-2", sizeLabel: "M", name: "Áo tứ thân", available: 1 }),
+      expect.objectContaining({
+        sizeId: "size-2",
+        sizeLabel: "M",
+        name: "Áo tứ thân",
+        available: 1,
+        // Category đi kèm từng option để FE dựng thanh lọc theo danh mục.
+        categoryId: "cat-9",
+        categoryName: "Cổ phục",
+      }),
     ]);
-    // Tìm mẫu tương tự theo đúng danh mục của mẫu gốc (OR cùng mẫu / cùng danh mục).
+    // Gợi ý lấy TẤT CẢ mẫu đang cho thuê — không còn ràng buộc cùng danh mục với mẫu gốc.
     expect(prisma.garment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          OR: expect.arrayContaining([{ categoryId: "cat-1" }]),
-        }),
+        where: expect.objectContaining({ isActive: true, deletedAt: null }),
       }),
     );
+    const garmentWhere = prisma.garment.findMany.mock.calls[0][0].where as Record<string, unknown>;
+    expect(garmentWhere).not.toHaveProperty("OR");
+    expect(garmentWhere).not.toHaveProperty("categoryId");
+  });
+
+  it("cho chọn size KHÁC size gốc; size gốc chỉ còn asset đã lỗi thì bị loại khỏi gợi ý", async () => {
+    const { service, prisma } = createHarness({
+      sizes: [
+        { id: "size-1", size_label: "M", daily_price: new Prisma.Decimal(200_000), deposit_amount: new Prisma.Decimal(300_000) },
+        { id: NEW_SIZE_ID, size_label: "L", daily_price: new Prisma.Decimal(220_000), deposit_amount: new Prisma.Decimal(300_000) },
+      ],
+      similarGarments: [
+        {
+          id: "garment-1",
+          name: "Áo A",
+          garment_sizes: [
+            { id: "size-1", size_label: "M", daily_price: new Prisma.Decimal(200_000), deposit_amount: new Prisma.Decimal(300_000) },
+            { id: NEW_SIZE_ID, size_label: "L", daily_price: new Prisma.Decimal(220_000), deposit_amount: new Prisma.Decimal(300_000) },
+          ],
+          garment_accessories: [],
+        },
+      ],
+    });
+    // Size M chỉ còn đúng asset gốc đã lỗi của đơn (ASSET_ID); size L còn 1 chiếc khác trống lịch.
+    prisma.garmentAsset.findMany.mockImplementation(
+      async (args: { where?: { garment_size_id?: string } }) =>
+        args?.where?.garment_size_id === "size-1"
+          ? [{ id: ASSET_ID, status: "available" }]
+          : [{ id: NEW_ASSET_ID, status: "available" }],
+    );
+
+    const result = await service.listIncidents(customer, BOOKING_ID);
+    const detail = result.data as {
+      suggestions: Array<{ options: Array<Record<string, unknown>> }>;
+    };
+
+    expect(detail.suggestions).toHaveLength(1);
+    // Không gợi ý đổi sang chính asset đã lỗi (size M không còn chiếc nào khác) —
+    // khách chọn size L thay thế thay vào đó.
+    expect(detail.suggestions[0].options).toEqual([
+      expect.objectContaining({ sizeId: NEW_SIZE_ID, sizeLabel: "L", available: 1 }),
+    ]);
+  });
+
+  it("size gốc còn asset KHÁC trống lịch → vẫn gợi ý size gốc, available đã trừ asset đã lỗi", async () => {
+    const { service, prisma } = createHarness({
+      sizes: [
+        { id: "size-1", size_label: "M", daily_price: new Prisma.Decimal(200_000), deposit_amount: new Prisma.Decimal(300_000) },
+      ],
+      similarGarments: [
+        {
+          id: "garment-1",
+          name: "Áo A",
+          garment_sizes: [
+            { id: "size-1", size_label: "M", daily_price: new Prisma.Decimal(200_000), deposit_amount: new Prisma.Decimal(300_000) },
+          ],
+          garment_accessories: [],
+        },
+      ],
+    });
+    prisma.garmentAsset.findMany.mockResolvedValue([
+      { id: ASSET_ID, status: "available" },
+      { id: NEW_ASSET_ID, status: "available" },
+    ]);
+
+    const result = await service.listIncidents(customer, BOOKING_ID);
+    const detail = result.data as {
+      suggestions: Array<{ options: Array<Record<string, unknown>> }>;
+    };
+
+    expect(detail.suggestions[0].options).toEqual([
+      expect.objectContaining({ sizeId: "size-1", sizeLabel: "M", available: 1 }),
+    ]);
   });
 
   it("gợi ý trang phục: tính cả chiếc phụ kiện đang nằm trong CHÍNH đơn + giá/cọc/maxQuantity", async () => {
@@ -1706,7 +1787,7 @@ describe("BookingChangeRequestsService.listIncidents — gợi ý mẫu tương 
     ]);
   });
 
-  it("mẫu gốc không có danh mục → không đoán mẫu tương tự", async () => {
+  it("mẫu gốc không có danh mục → vẫn gợi ý mọi mẫu còn asset (không cần trùng danh mục)", async () => {
     const { service, prisma } = createHarness({
       sizes: [],
       garmentTarget: { categoryId: null },
@@ -1715,10 +1796,15 @@ describe("BookingChangeRequestsService.listIncidents — gợi ý mẫu tương 
     });
 
     const result = await service.listIncidents(customer, BOOKING_ID);
-    const detail = result.data as { suggestions: unknown[] };
+    const detail = result.data as {
+      suggestions: Array<{ options: Array<Record<string, unknown>> }>;
+    };
 
-    expect(detail.suggestions).toEqual([]);
-    expect(prisma.garment.findMany).not.toHaveBeenCalled();
+    expect(detail.suggestions).toHaveLength(1);
+    expect(detail.suggestions[0].options).toEqual([
+      expect.objectContaining({ sizeId: "size-2", sizeLabel: "M", name: "Áo khác", available: 1 }),
+    ]);
+    expect(prisma.garment.findMany).toHaveBeenCalled();
   });
 
   it("báo giá đang chờ của yêu cầu BỎ MÓN → requiresHold=false", async () => {
