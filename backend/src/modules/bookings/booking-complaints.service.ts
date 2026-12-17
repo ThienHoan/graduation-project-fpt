@@ -430,9 +430,26 @@ export class BookingComplaintsService {
         nextComplaintStatus = "awaiting_return";
         nextResolutionOption = "return_refund";
       } else if (dto.action === "approve_exchange") {
+        if (complaint.status !== "open") {
+          throw new ConflictException("Khiếu nại này đã được duyệt đổi mẫu trước đó.");
+        }
+        nextResolutionOption = "exchange";
+        const hasSubmittedExchangeReturn = (booking.deliveryRecords ?? []).some(
+          (r: any) =>
+            (r.method === "exchange_return" || r.method === "return") &&
+            Array.isArray(r.returnImages) &&
+            r.returnImages.length > 0 &&
+            !r.receivedAt,
+        );
+        nextComplaintStatus = hasSubmittedExchangeReturn ? "under_review" : "awaiting_return";
+        await this.applyExchangeResolutionTx(tx, { complaint, booking, dto, now });
+      } else if (dto.action === "confirm_exchange_return") {
+        if (complaint.resolutionOption !== "exchange") {
+          throw new BadRequestException("Thao tác xác nhận thu hồi mẫu cũ chỉ áp dụng cho khiếu nại đổi mẫu.");
+        }
         nextResolutionOption = "exchange";
         nextComplaintStatus = "resolved";
-        await this.applyExchangeResolutionTx(tx, { complaint, booking, dto, now });
+        await this.confirmExchangeReturnOnComplaintTx(tx, { booking, actorId: actor.id, dto, now });
       } else if (dto.action === "approve_return_refund") {
         nextResolutionOption = "return_refund";
         nextComplaintStatus = "resolved";
@@ -487,7 +504,7 @@ export class BookingComplaintsService {
           resolutionOption: nextResolutionOption,
           resolvedBy: actor.id,
           resolvedNote: dto.resolvedNote.trim(),
-          resolvedAt: nextComplaintStatus === "awaiting_return" ? null : now,
+          resolvedAt: nextComplaintStatus === "awaiting_return" || nextComplaintStatus === "under_review" ? null : now,
           updatedAt: now,
         },
         include: {
@@ -556,6 +573,8 @@ export class BookingComplaintsService {
     const snapshotPayload = {
       garmentId: targetItem.garmentId,
       garmentSizeId: targetItem.garment_size_id,
+      assetId: targetItem.garmentAssetId ?? null,
+      assetCode: targetItem.garmentAsset?.assetCode ?? null,
       name: garmentName,
       garmentName,
       sizeLabel: targetItem.garment_sizes?.size_label ?? null,
@@ -598,6 +617,46 @@ export class BookingComplaintsService {
         status: "awaiting_customer",
         dueAt,
         note: dto.resolvedNote.trim(),
+      },
+    });
+  }
+
+  private async confirmExchangeReturnOnComplaintTx(
+    tx: Prisma.TransactionClient,
+    input: { booking: any; actorId: string; dto: ResolveComplaintDto; now: Date },
+  ) {
+    const { booking, actorId, dto, now } = input;
+    const records: any[] = booking.deliveryRecords ?? [];
+    const pendingExchangeReturn =
+      records.find((r) => r.method === "exchange_return" && !r.receivedAt) ??
+      records.find((r) => r.method === "return" && !r.receivedAt);
+
+    if (pendingExchangeReturn) {
+      await tx.deliveryRecord.update({
+        where: { id: pendingExchangeReturn.id },
+        data: {
+          receivedAt: now,
+          note: dto.resolvedNote.trim() || pendingExchangeReturn.note,
+        },
+      });
+    } else if (typeof (tx as any).deliveryRecord?.create === "function") {
+      await tx.deliveryRecord.create({
+        data: {
+          bookingId: booking.id,
+          method: "exchange_return",
+          receivedAt: now,
+          note: dto.resolvedNote.trim() || "Đã nhận lại mẫu cũ từ yêu cầu đổi mẫu.",
+        },
+      });
+    }
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: booking.status,
+        toStatus: booking.status,
+        changedBy: actorId,
+        note: `Đã thu hồi mẫu cũ (đổi mẫu): ${dto.resolvedNote.trim()}`,
       },
     });
   }
@@ -967,7 +1026,11 @@ export class BookingComplaintsService {
 
   private serializeComplaint(row: any) {
     const booking = row.booking;
-    const returnRecords = (booking?.deliveryRecords ?? []).filter((r: any) => r.method === "return");
+    const isExchange = row.resolutionOption === "exchange";
+    const exchangeRecords = (booking?.deliveryRecords ?? []).filter((r: any) => r.method === "exchange_return");
+    const regularReturnRecords = (booking?.deliveryRecords ?? []).filter((r: any) => r.method === "return");
+    const returnRecords =
+      isExchange && exchangeRecords.length > 0 ? exchangeRecords : regularReturnRecords;
     const returnRecord =
       returnRecords.find((r: any) => Array.isArray(r.returnImages) && r.returnImages.length > 0) ??
       returnRecords[0];

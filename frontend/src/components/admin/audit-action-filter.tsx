@@ -10,6 +10,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   ADMIN_EXPORT_DATA: "Xuất dữ liệu",
   "notification.sent": "Gửi thông báo thành công",
   "notification.failed": "Gửi thông báo thất bại",
+  "notification.settings.updated": "Cập nhật cấu hình gửi email",
+  "notification.templates.updated": "Cập nhật mẫu thông báo",
   FAQ_UPDATE: "Cập nhật FAQ",
   FAQ_BANK_ACCOUNT_UPDATE: "Cập nhật tài khoản ngân hàng (FAQ)",
   DAMAGE_DEDUCTION: "Trừ tiền hư hỏng",

@@ -22,18 +22,32 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const activeExchangeComplaint = booking
+    ? (booking.complaints ?? []).find(
+        (c) =>
+          c.resolutionOption === "exchange" &&
+          (c.status === "open" || c.status === "awaiting_return" || c.status === "under_review"),
+      )
+    : undefined;
+  const isExchangeReturn = Boolean(activeExchangeComplaint);
+  const activeEvidence = booking
+    ? isExchangeReturn
+      ? booking.exchangeReturnEvidence
+      : booking.returnEvidence
+    : null;
+
   useEffect(() => {
     if (!booking) return;
-    setImages(booking.returnEvidence?.images ?? []);
-    setCarrierName(booking.returnEvidence?.carrierName ?? "");
-    setTrackingCode(booking.returnEvidence?.trackingCode ?? "");
-    setNote(booking.returnEvidence?.note ?? "");
+    setImages(activeEvidence?.images ?? []);
+    setCarrierName(activeEvidence?.carrierName ?? "");
+    setTrackingCode(activeEvidence?.trackingCode ?? "");
+    setNote(activeEvidence?.note ?? "");
     setFormError(null);
-  }, [booking]);
+  }, [booking, activeEvidence]);
 
   if (!booking || typeof document === "undefined") return null;
 
-  const isLocked = Boolean(booking.returnEvidence?.receivedAt);
+  const isLocked = Boolean(activeEvidence?.receivedAt);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -57,7 +71,12 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
         onError(msg);
         return;
       }
-      onSubmitted(res.data, "Đã lưu ảnh bằng chứng gửi trả. Bạn có thể bàn giao gói hàng cho đơn vị vận chuyển.");
+      onSubmitted(
+        res.data,
+        isExchangeReturn
+          ? "Đã lưu ảnh bằng chứng gửi trả mẫu cũ. Vui lòng bàn giao mẫu cũ cho đơn vị vận chuyển về shop."
+          : "Đã lưu ảnh bằng chứng gửi trả. Bạn có thể bàn giao gói hàng cho đơn vị vận chuyển.",
+      );
       onClose();
     } catch {
       const msg = "Không thể kết nối máy chủ. Vui lòng thử lại.";
@@ -76,10 +95,13 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
             <Camera className="h-5 w-5 text-lotus" />
             <div>
               <h3 className="font-display text-lg font-bold text-ink">
-                Chụp Ảnh Bằng Chứng Gửi Trả
+                {isExchangeReturn ? "Chụp Ảnh Gửi Trả Mẫu Cũ (Đổi mẫu)" : "Chụp Ảnh Bằng Chứng Gửi Trả"}
               </h3>
               <p className="text-xs text-stone-500">
-                Đơn #{booking.id.slice(0, 8).toUpperCase()} · Bảo vệ quyền lợi của bạn trước khi bàn giao vận chuyển
+                Đơn #{booking.id.slice(0, 8).toUpperCase()} ·{" "}
+                {isExchangeReturn
+                  ? "Chụp ảnh hiện trạng mẫu cũ trước khi hoàn trả về cửa hàng"
+                  : "Bảo vệ quyền lợi của bạn trước khi bàn giao vận chuyển"}
               </p>
             </div>
           </div>
@@ -93,6 +115,19 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5 text-xs">
+          {isExchangeReturn && booking.exchangeOldItem && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-amber-950">
+              <p className="font-bold text-amber-900">
+                Mẫu cũ cần hoàn trả để đổi mẫu: {booking.exchangeOldItem.garmentName}
+                {booking.exchangeOldItem.sizeLabel ? ` · Size ${booking.exchangeOldItem.sizeLabel}` : ""}
+                {booking.exchangeOldItem.assetCode ? ` · Mã ${booking.exchangeOldItem.assetCode}` : ""}
+              </p>
+              <p className="mt-0.5 text-[11px] text-amber-800">
+                Lưu ý: Đây là bước xác nhận gửi trả <strong>món đồ cũ</strong> về cửa hàng, tách biệt với lần trả đồ mới cuối kỳ thuê.
+              </p>
+            </div>
+          )}
+
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-emerald-950">
             <div className="flex items-center gap-1.5 font-bold text-emerald-800">
               <ShieldCheck className="h-4 w-4 shrink-0" />

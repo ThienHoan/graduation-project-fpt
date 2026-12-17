@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, PackageCheck, PackageX, PackageOpen, Store, ShieldCheck, AlertTriangle } from "lucide-react";
 import {
+  confirmBookingExchangeReturn,
   markBookingReturned,
   type BookingResponse,
   type ReturnPackageCondition,
@@ -56,6 +57,7 @@ const CONDITION_OPTIONS: Array<{
 
 type Props = {
   booking: BookingResponse | null;
+  mode?: "return" | "exchange_return";
   onClose: () => void;
   onCompleted: (updated: BookingResponse, message: string) => void;
   onError?: (message: string) => void;
@@ -65,7 +67,7 @@ type Props = {
  * Biên bản nhận kiện trả (Lớp 2.5) — nhân viên lập khi nhận lại đồ của đơn giao tận nơi.
  * Chụp kiện CHƯA MỞ để sau này phân định hư hỏng do khách, do vận chuyển hay tại shop.
  */
-export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onError }: Props) {
+export function ReturnPackageReceiptModal({ booking, mode = "return", onClose, onCompleted, onError }: Props) {
   const [condition, setCondition] = useState<ReturnPackageCondition | null>(null);
   const [images, setImages] = useState<string[]>([]);
   const [note, setNote] = useState("");
@@ -84,7 +86,10 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
 
   if (!booking || typeof document === "undefined") return null;
 
-  const customerEvidence = booking.returnEvidence;
+  const isExchangeReturn = mode === "exchange_return";
+  const customerEvidence = isExchangeReturn
+    ? (booking.exchangeReturnEvidence ?? booking.returnEvidence)
+    : booking.returnEvidence;
   const needsImages = condition !== null && condition !== "in_person";
 
   async function handleSubmit(e: React.FormEvent) {
@@ -103,13 +108,16 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
     setSubmitting(true);
     setFormError(null);
     try {
-      const res = await markBookingReturned(booking.id, {
+      const payload = {
         packageCondition: condition,
         packageImages: needsImages ? images : [],
         note: note.trim() || undefined,
-      });
+      };
+      const res = isExchangeReturn
+        ? await confirmBookingExchangeReturn(booking.id, payload)
+        : await markBookingReturned(booking.id, payload);
       if (!res.success || !res.data) {
-        const msg = res.message ?? "Không thể ghi nhận trả đồ.";
+        const msg = res.message ?? (isExchangeReturn ? "Không thể xác nhận thu hồi mẫu cũ." : "Không thể ghi nhận trả đồ.");
         setFormError(msg);
         onError?.(msg);
         return;
@@ -117,9 +125,11 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
       const suspicious = condition === "damaged" || condition === "tampered";
       onCompleted(
         res.data,
-        suspicious
-          ? "Đã ghi nhận trả đồ. Kiện về bất thường — mọi khoản phạt của đơn này sẽ chờ Quản lý đối chiếu trước khi thu."
-          : "Đã ghi nhận khách trả trang phục kèm biên bản nhận kiện.",
+        isExchangeReturn
+          ? "Đã xác nhận thu hồi mẫu cũ từ yêu cầu đổi mẫu."
+          : suspicious
+            ? "Đã ghi nhận trả đồ. Kiện về bất thường — mọi khoản phạt của đơn này sẽ chờ Quản lý đối chiếu trước khi thu."
+            : "Đã ghi nhận khách trả trang phục kèm biên bản nhận kiện.",
       );
     } catch {
       const msg = "Không thể kết nối máy chủ. Vui lòng thử lại.";
@@ -137,7 +147,9 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
           <div className="flex items-center gap-2">
             <PackageCheck className="h-5 w-5 text-lotus" />
             <div>
-              <h3 className="font-display text-lg font-bold text-ink">Biên bản nhận kiện trả</h3>
+              <h3 className="font-display text-lg font-bold text-ink">
+                {isExchangeReturn ? "Biên bản thu hồi kiện mẫu cũ (Đổi mẫu)" : "Biên bản nhận kiện trả"}
+              </h3>
               <p className="text-xs text-stone-500">
                 Đơn #{booking.id.slice(0, 8).toUpperCase()} · Chụp kiện <strong>trước khi mở</strong>, ngay khi nhận từ shipper
               </p>
@@ -149,6 +161,19 @@ export function ReturnPackageReceiptModal({ booking, onClose, onCompleted, onErr
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5 text-xs">
+          {isExchangeReturn && booking.exchangeOldItem && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3 text-amber-950">
+              <p className="font-bold text-amber-900">
+                Thu hồi mẫu cũ: {booking.exchangeOldItem.garmentName}
+                {booking.exchangeOldItem.sizeLabel ? ` · Size ${booking.exchangeOldItem.sizeLabel}` : ""}
+                {booking.exchangeOldItem.assetCode ? ` · Mã ${booking.exchangeOldItem.assetCode}` : ""}
+              </p>
+              <p className="mt-0.5 text-[11px] text-amber-800">
+                Xác nhận thu hồi chỉ đóng khiếu nại đổi mẫu, giữ nguyên đơn đang giao/thuê mẫu mới.
+              </p>
+            </div>
+          )}
+
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-emerald-950">
             <div className="flex items-center gap-1.5 font-bold text-emerald-800">
               <ShieldCheck className="h-4 w-4 shrink-0" />

@@ -282,6 +282,14 @@ export class BookingsController {
     return this.bookingsService.markReturned(id, dto, user.id);
   }
 
+  /** Nhân viên xác nhận đã thu hồi mẫu cũ của yêu cầu đổi mẫu (không đổi trạng thái đơn). */
+  @Patch(":id/confirm-exchange-return")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("staff", "manager_owner", "admin")
+  confirmExchangeReturn(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: MarkDeliveryDto) {
+    return this.bookingsService.confirmExchangeReturn(id, dto, user.id);
+  }
+
   /** Khách gửi ảnh bằng chứng tình trạng đồ + gói hàng trước khi hoàn trả qua vận chuyển. */
   @Post(":id/submit-return")
   @UseGuards(JwtAuthGuard)

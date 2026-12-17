@@ -531,7 +531,7 @@ describe("BookingComplaintsService & Shipping Exclusion Logic", () => {
       },
     });
 
-    await service.resolveComplaint(
+    const resolved = await service.resolveComplaint(
       { id: MANAGER_ID, role: AppRole.manager_owner },
       COMPLAINT_ID,
       {
@@ -541,6 +541,8 @@ describe("BookingComplaintsService & Shipping Exclusion Logic", () => {
       },
     );
 
+    expect(resolved.data!.status).toBe("awaiting_return");
+    expect(resolved.data!.resolvedAt).toBeNull();
     expect(createdIncidents).toHaveLength(1);
     expect(createdIncidents[0]).toMatchObject({
       reason: "complaint_shop_fault",
@@ -549,10 +551,65 @@ describe("BookingComplaintsService & Shipping Exclusion Logic", () => {
         name: "Áo Tấc",
         garmentName: "Áo Tấc",
         sizeLabel: "M",
+        assetCode: "AO-01",
         freeTwoWayShipping: true,
         complaintId: COMPLAINT_ID,
       }),
     });
+  });
+
+  it("confirms exchange return and resolves complaint without cancelling booking", async () => {
+    const { service, tx } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.delivering,
+        pickupMethod: "delivery",
+        items: [],
+        deliveryRecords: [
+          {
+            id: "dr-ex-1",
+            method: "exchange_return",
+            returnImages: ["https://example.com/old-item.jpg"],
+            receivedAt: null,
+            note: "Khách gửi trả mẫu cũ",
+          },
+        ],
+        complaints: [],
+        inspections: [],
+      },
+      complaint: {
+        id: COMPLAINT_ID,
+        bookingId: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        category: "delivery_mismatch",
+        status: "under_review",
+        resolutionOption: "exchange",
+        faultParty: "shop",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    (tx as any).deliveryRecord = { update: vi.fn().mockResolvedValue({}), create: vi.fn() };
+
+    const res = await service.resolveComplaint(
+      { id: MANAGER_ID, role: AppRole.manager_owner },
+      COMPLAINT_ID,
+      {
+        action: "confirm_exchange_return",
+        faultParty: "shop",
+        resolvedNote: "Đã nhận lại mẫu cũ nguyên vẹn",
+      },
+    );
+
+    expect(res.data!.status).toBe("resolved");
+    expect((tx as any).deliveryRecord.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "dr-ex-1" },
+        data: expect.objectContaining({ receivedAt: expect.any(Date) }),
+      }),
+    );
+    expect(tx.booking.update).not.toHaveBeenCalled();
   });
 
   it("picks specified bookingItemId and computes multi-day lineRental on approve_exchange", async () => {

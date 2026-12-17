@@ -35,6 +35,7 @@ export type ComplaintFaultParty = (typeof COMPLAINT_FAULT_PARTIES)[number];
 
 export const COMPLAINT_RESOLVE_ACTIONS = [
   "approve_exchange",
+  "confirm_exchange_return",
   "approve_return_refund",
   "mark_awaiting_return",
   "adjust_penalty",

@@ -1341,7 +1341,11 @@ describe("BookingChangeRequestsService.declineIncident — §7.4", () => {
     expect(result.data).toEqual({ id: INCIDENT_ID, status: "needs_manager" });
     expect(complaintUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "complaint-1", bookingId: BOOKING_ID, status: "resolved" },
+        where: {
+          id: "complaint-1",
+          bookingId: BOOKING_ID,
+          status: { in: ["resolved", "awaiting_return", "under_review"] },
+        },
         data: expect.objectContaining({ status: "open", resolvedAt: null }),
       }),
     );

@@ -3082,7 +3082,7 @@ export class BookingChangeRequestsService {
         typeof this.prisma.bookingComplaint?.updateMany === "function"
       ) {
         await this.prisma.bookingComplaint.updateMany({
-          where: { id: complaintId, bookingId, status: "resolved" },
+          where: { id: complaintId, bookingId, status: { in: ["resolved", "awaiting_return", "under_review"] } },
           data: {
             status: "open",
             resolvedAt: null,
