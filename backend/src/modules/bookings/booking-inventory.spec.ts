@@ -37,6 +37,26 @@ describe("booking inventory helper", () => {
     expect(result).toEqual({ capacity: 2, committed: 1, available: 1 });
   });
 
+  it("excludes specific assets from capacity and demand (asset gốc bị sự cố khi đổi mẫu)", () => {
+    // Chỉ còn asset đã lỗi → không còn gì để gợi ý thay thế.
+    expect(
+      sizeAvailability(snapshot({ assets: [asset("a1")], excludeAssetIds: ["a1"] })),
+    ).toEqual({ capacity: 0, committed: 0, available: 0 });
+    // Còn asset khác → tính đúng 1 chiếc còn lại.
+    expect(sizeAvailability(snapshot({ excludeAssetIds: ["a1"] })).available).toBe(1);
+    // Demand của đơn KHÁC trên chính asset đã loại không trừ pool còn lại.
+    expect(
+      sizeAvailability(
+        snapshot({
+          excludeAssetIds: ["a1"],
+          items: [
+            { garmentAssetId: "a1", booking: booking("b-other", BookingStatus.confirmed, "2026-01-01", "2026-01-10") },
+          ],
+        }),
+      ).available,
+    ).toBe(1);
+  });
+
   it("counts same-day ranges concurrently", () => {
     const result = sizeAvailability(snapshot({
       items: [

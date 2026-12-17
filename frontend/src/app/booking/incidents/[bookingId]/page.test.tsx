@@ -266,6 +266,43 @@ describe("BookingIncidentsPage", () => {
     expect(screen.getByText(/Món bị ảnh hưởng/)).toBeInTheDocument();
   });
 
+  it("lọc gợi ý đổi mẫu theo danh mục (thanh filter category)", async () => {
+    const user = userEvent.setup();
+    mockedIncidents.mockResolvedValue(
+      incidentData({
+        suggestions: [
+          {
+            ...garmentSuggestion,
+            options: [
+              { ...garmentSuggestion.options[0], categoryId: "cat-1", categoryName: "Cổ phục" },
+              {
+                garmentId: "g-3",
+                sizeId: "size-3",
+                sizeLabel: "L",
+                name: "Bộ Vest",
+                imageUrl: null,
+                categoryId: "cat-2",
+                categoryName: "Vest",
+                available: 1,
+                accessories: [],
+              },
+            ],
+          },
+        ],
+      }) as never,
+    );
+
+    render(<BookingIncidentsPage />);
+
+    expect(await screen.findByText("Áo Cổ Phục")).toBeInTheDocument();
+    expect(screen.getByText("Bộ Vest")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Lọc gợi ý đổi mẫu theo danh mục"), "cat-2");
+
+    expect(screen.queryByText("Áo Cổ Phục")).not.toBeInTheDocument();
+    expect(screen.getByText("Bộ Vest")).toBeInTheDocument();
+  });
+
   it("creates a quote with a countdown and splits charge vs credit", async () => {
     const user = userEvent.setup();
     mockedCreate.mockResolvedValue(quote() as never);

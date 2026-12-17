@@ -337,6 +337,8 @@ export default function BookingIncidentsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<Tab>("replace");
+  /** Lọc gợi ý đổi mẫu theo danh mục ("all" = mọi danh mục, "__none__" = chưa gắn danh mục). */
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [selectedSizeByIncident, setSelectedSizeByIncident] = useState<Record<string, string>>({});
   // Đơn chỉ lỗi phụ kiện: mẫu phụ kiện KHÁC được chọn (giá tính theo trang phục).
   const [selectedAccessoryModelByIncident, setSelectedAccessoryModelByIncident] = useState<
@@ -450,6 +452,21 @@ export default function BookingIncidentsPage() {
     const map = new Map<string, IncidentSuggestion>();
     for (const suggestion of data?.suggestions ?? []) map.set(suggestion.incidentId, suggestion);
     return map;
+  }, [data]);
+
+  /** Danh mục xuất hiện trong các gợi ý đổi mẫu (để dựng thanh lọc category). */
+  const suggestionCategories = useMemo(() => {
+    const byKey = new Map<string, { key: string; label: string; count: number }>();
+    for (const suggestion of data?.suggestions ?? []) {
+      if (suggestion.itemKind !== "garment") continue;
+      for (const option of suggestion.options) {
+        const key = option.categoryId ?? "__none__";
+        const existing = byKey.get(key);
+        if (existing) existing.count += 1;
+        else byKey.set(key, { key, label: option.categoryName ?? "Chưa phân loại", count: 1 });
+      }
+    }
+    return [...byKey.values()].sort((a, b) => a.label.localeCompare(b.label, "vi"));
   }, [data]);
 
   /**
@@ -1295,12 +1312,35 @@ export default function BookingIncidentsPage() {
                   <div>
                     <p className="text-sm font-semibold text-ink">Bước 1 · Chọn mẫu trang phục mới</p>
                     <p className="mt-1 text-xs text-stone-500">
-                      Gợi ý cùng size và cùng loại với món bị sự cố. Bên dưới mỗi mẫu là phụ kiện đi kèm.
+                      Tất cả mẫu đang cho thuê — có thể chọn size khác. Mỗi lựa chọn chỉ hiện khi còn asset
+                      trống trong ngày thuê của đơn. Bên dưới mỗi mẫu là phụ kiện đi kèm.
                     </p>
+                    {suggestionCategories.length > 0 ? (
+                      <label className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold text-stone-600">
+                        Lọc theo danh mục
+                        <select
+                          value={categoryFilter}
+                          onChange={(event) => setCategoryFilter(event.target.value)}
+                          aria-label="Lọc gợi ý đổi mẫu theo danh mục"
+                          className="rounded-lg border border-sand bg-white px-3 py-1.5 text-sm font-normal outline-none focus:border-antique"
+                        >
+                          <option value="all">Tất cả danh mục</option>
+                          {suggestionCategories.map((category) => (
+                            <option key={category.key} value={category.key}>
+                              {category.label} ({category.count})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null}
                   </div>
                   {garmentIncidents.map((incident) => {
                     const suggestion = suggestionByIncident.get(incident.id);
-                    const options = suggestion?.itemKind === "garment" ? suggestion.options : [];
+                    const allOptions = suggestion?.itemKind === "garment" ? suggestion.options : [];
+                    const options =
+                      categoryFilter === "all"
+                        ? allOptions
+                        : allOptions.filter((option) => (option.categoryId ?? "__none__") === categoryFilter);
                     return (
                       <div key={incident.id} className="rounded-xl border border-sand bg-white/60 p-3">
                         <p className="text-sm font-semibold text-ink">
@@ -1309,7 +1349,9 @@ export default function BookingIncidentsPage() {
                         </p>
                         {options.length === 0 ? (
                           <p className="mt-2 text-sm text-stone-500">
-                            Hiện chưa có mẫu thay thế cùng size/loại còn hàng. Bạn có thể chọn “Bỏ món”.
+                            {allOptions.length > 0
+                              ? "Danh mục đã chọn chưa có mẫu thay thế còn asset trống trong ngày thuê."
+                              : "Hiện chưa có mẫu thay thế còn asset trống trong ngày thuê. Bạn có thể chọn “Bỏ món”."}
                           </p>
                         ) : (
                           <div className="-mx-1 mt-2 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2">
@@ -1351,7 +1393,8 @@ export default function BookingIncidentsPage() {
                                     <span className="min-w-0 flex-1">
                                       <span className="block font-semibold text-ink">{option.name}</span>
                                       <span className="mt-0.5 block text-xs text-stone-500">
-                                        {option.sizeLabel ? `Size ${option.sizeLabel}` : "Cùng size"} · SL thuê 1
+                                        {option.sizeLabel ? `Size ${option.sizeLabel}` : "Size gốc"} · SL thuê 1
+                                        {option.categoryName ? ` · ${option.categoryName}` : ""}
                                       </span>
                                       <span className="mt-1 block text-xs text-ink">
                                         Thuê {formatVND(option.dailyPrice)}/ngày
