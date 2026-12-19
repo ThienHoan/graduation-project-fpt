@@ -265,6 +265,36 @@ describe("BookingComplaintsService & Shipping Exclusion Logic", () => {
     expect(createdComplaints).toHaveLength(1);
   });
 
+  it("blocks delivery complaint when delivering is still in Phase 1 (handoverStatus = PENDING)", async () => {
+    const { service } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.delivering,
+        handoverStatus: "PENDING",
+        pickupMethod: "delivery",
+        confirmedAt: null,
+        items: [],
+        deliveryRecords: [{ method: "delivery", deliveredAt: new Date() }],
+        complaints: [],
+        inspections: [],
+      },
+    });
+
+    await expect(
+      service.createComplaint(
+        { id: CUSTOMER_ID, role: AppRole.customer },
+        BOOKING_ID,
+        {
+          category: "delivery_damage",
+          resolutionOption: "return_refund",
+          description: "Muốn khiếu nại trước khi nhận kiện",
+          evidenceImages: [evidenceUrl(CUSTOMER_ID)],
+        },
+      ),
+    ).rejects.toThrow(/chờ nhận kiện hàng từ shipper/i);
+  });
+
   it("enforces max 1 exchange for not_liked reason", async () => {
     const { service } = createHarness({
       booking: {

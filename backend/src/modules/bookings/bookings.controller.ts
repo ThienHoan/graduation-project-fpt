@@ -15,6 +15,7 @@ import { CheckAccessoryAvailabilityDto } from "./dto/check-accessory-availabilit
 import { InspectBookingAccessoryDto } from "./dto/inspect-booking-accessory.dto";
 import { CheckAvailabilityDto } from "./dto/check-availability.dto";
 import { ConfirmHandoverDto } from "./dto/confirm-handover.dto";
+import { DispatchDeliveryDto } from "./dto/dispatch-delivery.dto";
 import { SizeAvailabilityCalendarDto } from "./dto/size-availability-calendar.dto";
 import { CreateBookingDto } from "./dto/create-booking.dto";
 import { MarkPaidDto } from "./dto/mark-paid.dto";
@@ -271,7 +272,7 @@ export class BookingsController {
   @Patch(":id/mark-delivered")
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles("staff", "manager_owner", "admin")
-  markDelivered(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: MarkDeliveryDto) {
+  markDelivered(@CurrentUser() user: AuthenticatedUser, @Param("id", ParseUUIDPipe) id: string, @Body() dto: DispatchDeliveryDto) {
     return this.bookingsService.markDelivered(id, dto, user.id);
   }
 

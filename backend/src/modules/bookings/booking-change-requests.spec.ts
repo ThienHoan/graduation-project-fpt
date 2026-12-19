@@ -140,6 +140,14 @@ function createHarness(options: {
     runSerializable: vi.fn(),
     bookingIncident: {
       findMany: vi.fn().mockResolvedValue(options.incidents ?? [garmentIncident()]),
+      findFirst: vi.fn().mockImplementation(async (args?: { where?: { reason?: { in?: string[] } } }) => {
+        const list = options.incidents ?? [garmentIncident()];
+        const reasons = args?.where?.reason?.in;
+        if (reasons) {
+          return list.find((inc) => reasons.includes(String(inc.reason))) ?? null;
+        }
+        return list[0] ?? null;
+      }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     bookingStatusHistory: {
@@ -818,6 +826,50 @@ describe("BookingChangeRequestsService.confirmChangeRequest — áp dụng (§7.
       where: { id: NEW_ASSET_ID, status: "available" },
       data: { status: "reserved" },
     });
+  });
+
+  it("đơn khiếu nại giao nhận đổi mẫu (renting): giữ asset cũ ở inspection_pending, giữ asset mới reserved, và đưa đơn về ready_for_pickup + handoverStatus=null để xuất kho Pha 1", async () => {
+    const { service, prisma } = createHarness({
+      booking: makeBooking({ status: "renting" }),
+      incidents: [{ ...garmentIncident(), reason: "complaint_exchange" }],
+      applyRequest: applyRequest(),
+      garmentAssets: [
+        { id: ASSET_ID, status: "rented", garmentId: "garment-1", garment_size_id: "size-1" },
+        { id: NEW_ASSET_ID, status: "available", garmentId: "garment-1", garment_size_id: NEW_SIZE_ID },
+      ],
+    });
+    (prisma.bookingItem.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: ITEM_ID,
+        bookingId: BOOKING_ID,
+        garmentAssetId: ASSET_ID,
+        booking: {
+          id: BOOKING_ID,
+          status: "renting",
+          rentalStartDate: day("2026-11-11"),
+          rentalEndDate: day("2026-11-12"),
+        },
+      },
+    ]);
+
+    await service.confirmChangeRequest(customer, BOOKING_ID, REQUEST_ID);
+
+    expect(prisma.garmentAsset.updateMany).toHaveBeenCalledWith({
+      where: { id: ASSET_ID },
+      data: { status: "inspection_pending" },
+    });
+    expect(prisma.garmentAsset.updateMany).toHaveBeenCalledWith({
+      where: { id: NEW_ASSET_ID, status: "available" },
+      data: { status: "reserved" },
+    });
+    expect(prisma.booking.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "ready_for_pickup",
+          handoverStatus: null,
+        }),
+      }),
+    );
   });
 
   it("đơn chưa sang bước giữ đồ (paid): không đổi trạng thái asset", async () => {

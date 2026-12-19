@@ -1222,7 +1222,10 @@ export default function CustomerDashboardPage() {
                       if (
                         activeBooking.status !== "renting" &&
                         activeBooking.status !== "overdue" &&
-                        !(activeBooking.status === "delivering" && isExchangeReturn)
+                        !(
+                          (activeBooking.status === "delivering" || activeBooking.status === "ready_for_pickup") &&
+                          isExchangeReturn
+                        )
                       ) {
                         return null;
                       }

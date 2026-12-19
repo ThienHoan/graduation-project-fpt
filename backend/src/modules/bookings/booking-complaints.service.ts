@@ -118,6 +118,11 @@ export class BookingComplaintsService {
             "Chỉ có thể gửi khiếu nại giao nhận khi đơn đang giao hoặc vừa nhận hàng.",
           );
         }
+        if (booking.status === BookingStatus.delivering && booking.handoverStatus === "PENDING") {
+          throw new BadRequestException(
+            "Đơn hàng đang được vận chuyển tới bạn — vui lòng chờ nhận kiện hàng từ shipper trước khi gửi khiếu nại giao nhận.",
+          );
+        }
         if (evidenceImages.length === 0) {
           throw new BadRequestException(
             "Vui lòng tải lên ít nhất 1 ảnh/video bằng chứng tình trạng sản phẩm khi nhận hàng.",

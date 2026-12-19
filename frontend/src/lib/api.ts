@@ -361,12 +361,20 @@ export type BookingItem = {
 
 export type HandoverStatus = "PENDING" | "CONFIRMED" | "REJECTED";
 export type ConditionBeforeRental = "GOOD" | "MINOR_DAMAGE" | "MAJOR_DAMAGE";
+export type DeliveryFailureReason = "carrier_issue" | "customer_refused";
 
 export type BookingHandover = {
   status: HandoverStatus | null;
   conditionBeforeRental: ConditionBeforeRental | null;
   images: string[];
+  packagingImages?: string[];
+  deliveryPackageImages?: string[];
   note: string | null;
+  preparedBy?: string | null;
+  preparedAt?: string | null;
+  carrierName?: string | null;
+  trackingCode?: string | null;
+  deliveryFailureReason?: DeliveryFailureReason | null;
   receiverName: string | null;
   deliveryPersonName: string | null;
   receiverPhone: string | null;
@@ -381,8 +389,10 @@ export type BookingHandover = {
 
 export type ConfirmHandoverPayload = {
   handoverStatus: HandoverStatus;
-  conditionBeforeRental: ConditionBeforeRental;
+  conditionBeforeRental?: ConditionBeforeRental;
   conditionImages?: string[];
+  deliveryPackageImages?: string[];
+  deliveryFailureReason?: DeliveryFailureReason;
   note?: string;
   correctProductConfirmed?: boolean;
   noDefectConfirmed?: boolean;
@@ -390,6 +400,18 @@ export type ConfirmHandoverPayload = {
   deliveredBy?: string;
   receivedBy?: string;
   receiverPhone?: string;
+};
+
+export type DispatchDeliveryPayload = {
+  conditionBeforeRental: ConditionBeforeRental;
+  conditionImages: string[];
+  packagingImages?: string[];
+  correctProductConfirmed: boolean;
+  noDefectConfirmed?: boolean;
+  preparedBy?: string;
+  carrierName?: string;
+  trackingCode?: string;
+  note?: string;
 };
 
 export type DeliveryAddressSnapshot = {
@@ -750,10 +772,10 @@ export async function recoverBookingHandover(id: string, payload: HandoverRecove
   });
 }
 
-export async function markBookingDelivered(id: string, note?: string) {
+export async function markBookingDelivered(id: string, payload: DispatchDeliveryPayload) {
   return apiRequest<BookingResponse>(`/bookings/${id}/mark-delivered`, {
     method: "PATCH",
-    body: JSON.stringify(note ? { note } : {}),
+    body: JSON.stringify(payload),
   });
 }
 
