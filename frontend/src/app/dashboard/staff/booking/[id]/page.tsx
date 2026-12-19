@@ -5,12 +5,13 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { StaffPortalShell, ConfirmModal } from "@/components/heritage/ui";
 import { HandoverConfirmationModal } from "@/components/bookings/handover-confirmation-modal";
+import { DispatchDeliveryModal } from "@/components/bookings/dispatch-delivery-modal";
 import { ReturnPackageReceiptModal } from "@/components/bookings/return-package-receipt-modal";
+import { HandoverSummary } from "@/components/customer/handover-summary";
 import {
   getStaffBooking,
   advanceBookingStatus,
   confirmBookingExchangeReturn,
-  markBookingDelivered,
   markBookingReturned,
   markBookingPaid,
   createRefund,
@@ -115,6 +116,7 @@ export default function StaffBookingDetailPage() {
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("cash");
   const [refundDialog, setRefundDialog] = useState(false);
   const [handoverBooking, setHandoverBooking] = useState<StaffBookingResponse | null>(null);
+  const [dispatchBooking, setDispatchBooking] = useState<StaffBookingResponse | null>(null);
   const [returnReceiptOpen, setReturnReceiptOpen] = useState(false);
   const [returnReceiptMode, setReturnReceiptMode] = useState<"return" | "exchange_return">("return");
   const [confirmDialog, setConfirmDialog] = useState<{title:string; message:string; danger?:boolean; onConfirm:()=>void} | null>(null);
@@ -207,15 +209,21 @@ export default function StaffBookingDetailPage() {
     }
   }
 
-  async function handleOperationalTransition(action: "delivered" | "returned") {
+  function handleDispatchCompleted(updated: BookingResponse, message: string) {
+    setDispatchBooking(null);
+    setBooking((prev) => (prev ? { ...prev, ...updated } : prev));
+    showToast("success", message);
+  }
+
+  async function handleOperationalTransition(action: "returned") {
     if (!booking) return;
     setActioning(true);
     setActionError(null);
-    const res = action === "delivered" ? await markBookingDelivered(booking.id) : await markBookingReturned(booking.id);
+    const res = await markBookingReturned(booking.id);
     setActioning(false);
     if (res.success && res.data) {
       setBooking((prev) => (prev ? { ...prev, ...res.data } : prev));
-      showToast("success", action === "delivered" ? "Đã ghi nhận bàn giao cho đơn vị vận chuyển." : "Đã ghi nhận khách trả trang phục.");
+      showToast("success", "Đã ghi nhận khách trả trang phục.");
     } else {
       setActionError(res.message ?? "Thao tác thất bại.");
     }
@@ -442,6 +450,11 @@ export default function StaffBookingDetailPage() {
             <span className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] ${s.color}`}>
               {s.label}
             </span>
+            {booking.pickupMethod === "delivery" && booking.status === "delivering" && booking.handover?.status === "PENDING" && (
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+                Đã xuất kho · Chờ shipper giao kiện
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-3">
             <span className="text-xs text-stone-400">
@@ -707,6 +720,13 @@ export default function StaffBookingDetailPage() {
         );
       })()}
 
+      {/* Biên bản bàn giao (Pha 1 xuất kho & Pha 2 giao kiện / tại quầy) */}
+      {(booking.handover?.status || booking.status === "ready_for_pickup" || booking.status === "delivering") && (
+        <div className="mb-6">
+          <HandoverSummary handover={booking.handover} />
+        </div>
+      )}
+
       {/* Notes */}
       {booking.note && (
         <div className="mb-6 overflow-hidden rounded-xl border border-sand bg-white shadow-sm">
@@ -747,20 +767,26 @@ export default function StaffBookingDetailPage() {
             <button
               type="button"
               disabled={actioning}
-              onClick={() => void handleOperationalTransition("delivered")}
+              onClick={() => setDispatchBooking(booking)}
               className="rounded-lg bg-jade px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-forest disabled:opacity-50"
             >
-              {actioning ? "Đang xử lý..." : "Đã bàn giao cho đơn vị vận chuyển"}
+              {actioning ? "Đang xử lý..." : "Lập biên bản xuất kho & Giao VC"}
             </button>
           )}
-          {((booking.status === "ready_for_pickup" && booking.pickupMethod === "store_pickup") || booking.status === "delivering" || booking.status === "renting") && booking.handover?.status !== "REJECTED" && (
+          {((booking.status === "ready_for_pickup" && booking.pickupMethod === "store_pickup") || booking.status === "delivering" || booking.status === "renting") &&
+            booking.handover?.status !== "CONFIRMED" &&
+            booking.handover?.status !== "REJECTED" && (
             <button
               type="button"
               disabled={actioning}
               onClick={() => setHandoverBooking(booking)}
               className="rounded-lg bg-jade px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-forest disabled:opacity-50"
             >
-              {actioning ? "Đang xử lý..." : "Xác nhận bàn giao"}
+              {actioning
+                ? "Đang xử lý..."
+                : booking.pickupMethod === "delivery" && booking.handover?.status === "PENDING"
+                  ? "Xác nhận giao kiện (Đóng biên bản)"
+                  : "Xác nhận bàn giao"}
             </button>
           )}
           {(booking.complaints ?? []).some(
@@ -901,6 +927,12 @@ export default function StaffBookingDetailPage() {
         booking={handoverBooking}
         onClose={() => setHandoverBooking(null)}
         onCompleted={handleHandoverCompleted}
+        onError={(message) => setActionError(message)}
+      />
+      <DispatchDeliveryModal
+        booking={dispatchBooking}
+        onClose={() => setDispatchBooking(null)}
+        onCompleted={handleDispatchCompleted}
         onError={(message) => setActionError(message)}
       />
       <ReturnPackageReceiptModal

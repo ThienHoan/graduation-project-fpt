@@ -62,10 +62,14 @@ export interface BookingHandoverSlipData {
     } | null;
   }>;
   handover?: {
-    status: string;
+    status: string | null;
     conditionBeforeRental?: string | null;
     deliveredBy?: string | null;
     deliveryPersonName?: string | null;
+    preparedBy?: string | null;
+    preparedAt?: string | null;
+    carrierName?: string | null;
+    trackingCode?: string | null;
     receivedBy?: string | null;
     receiverName?: string | null;
     receiverPhone?: string | null;
@@ -443,23 +447,29 @@ export class BookingsExportService {
 
       rowY += settleBoxH + 12;
 
-      // ── Handover Details (if confirmed / recorded) ──
+      // ── Handover Details (if pending dispatch or confirmed) ──
       const handover = data.handover;
-      if (handover && handover.status === "CONFIRMED") {
+      if (handover && (handover.status === "CONFIRMED" || handover.status === "PENDING")) {
         const condLabel =
           handover.conditionBeforeRental === "GOOD"
             ? "Tốt (Đạt chuẩn 100%, không phát hiện lỗi)"
             : handover.conditionBeforeRental === "MINOR_DAMAGE"
-            ? `Có lỗi nhẹ ghi nhận: ${handover.note || "Đã kiểm đếm cùng khách"}`
+            ? `Có lỗi nhẹ ghi nhận: ${handover.note || "Đã kiểm đếm trước bàn giao"}`
             : handover.conditionBeforeRental || "Đã kiểm tra & bàn giao";
 
+        const isPendingDelivery = handover.status === "PENDING";
         const staffName =
-          handover.deliveredBy || handover.deliveryPersonName || "Nhân viên Cổ Phục Việt";
+          handover.preparedBy || handover.deliveredBy || handover.deliveryPersonName || "Nhân viên Cổ Phục Việt";
+        const shipperName =
+          handover.carrierName || handover.deliveredBy || handover.deliveryPersonName || "Đơn vị vận chuyển";
         const receiver =
           handover.receivedBy || handover.receiverName || custName;
         const phone = handover.receiverPhone || custPhone;
-        const handoverTime = handover.receivedAt || handover.confirmedAt
-          ? new Date(handover.receivedAt || handover.confirmedAt!).toLocaleDateString("vi-VN", {
+        const rawTime = isPendingDelivery
+          ? handover.preparedAt
+          : handover.receivedAt || handover.confirmedAt;
+        const handoverTime = rawTime
+          ? new Date(rawTime).toLocaleDateString("vi-VN", {
               hour: "2-digit",
               minute: "2-digit",
               day: "2-digit",
@@ -469,31 +479,59 @@ export class BookingsExportService {
           : new Date().toLocaleDateString("vi-VN");
 
         doc.fontSize(8.5);
-        const condH = doc.heightOfString(`${txt("Tình trạng lúc giao:")} ${txt(condLabel)}`, { width: 495, lineGap: 1.5 });
-        const handoverBoxH = Math.max(38 + condH, 50);
+        const condH = doc.heightOfString(`${txt("Tình trạng lúc xuất/giao:")} ${txt(condLabel)}`, { width: 495, lineGap: 1.5 });
+        const hasExtraLine = isPendingDelivery || Boolean(handover.preparedBy && isDelivery);
+        const handoverBoxH = Math.max((hasExtraLine ? 52 : 38) + condH, hasExtraLine ? 64 : 50);
 
         if (rowY + handoverBoxH > 740) {
           doc.addPage();
           rowY = 50;
         }
 
-        doc.rect(40, rowY, 515, handoverBoxH).fillAndStroke("#F3F7F4", "#C7DBCB");
+        doc.rect(40, rowY, 515, handoverBoxH).fillAndStroke(
+          isPendingDelivery ? "#FFFBEB" : "#F3F7F4",
+          isPendingDelivery ? "#FDE68A" : "#C7DBCB",
+        );
         doc
-          .fillColor("#1E5631")
+          .fillColor(isPendingDelivery ? "#92400E" : "#1E5631")
           .fontSize(9)
-          .text(txt("BIÊN BẢN XÁC NHẬN BÀN GIAO & TÌNH TRẠNG HIỆN VẬT:"), 50, rowY + 6);
+          .text(
+            txt(
+              isPendingDelivery
+                ? "BIÊN BẢN XUẤT KHO & BÀN GIAO VẬN CHUYỂN (CHỜ SHIPPER XÁC NHẬN GIAO):"
+                : "BIÊN BẢN XÁC NHẬN BÀN GIAO & TÌNH TRẠNG HIỆN VẬT:",
+            ),
+            50,
+            rowY + 6,
+          );
 
         doc
           .fillColor("#2B2625")
           .fontSize(8.5)
-          .text(`${txt("Tình trạng lúc giao:")} ${txt(condLabel)}`, 50, rowY + 19, { width: 495, lineGap: 1.5 })
-          .text(`${txt("Đại diện giao (Staff):")} ${txt(staffName)}`, 50, rowY + 21 + condH)
-          .text(
-            `${txt("Người nhận:")} ${txt(receiver)} ${phone && phone !== "—" ? `(${phone})` : ""}`,
-            245,
-            rowY + 21 + condH,
-          )
-          .text(`${txt("Thời gian:")} ${handoverTime}`, 410, rowY + 21 + condH);
+          .text(`${txt("Tình trạng lúc xuất/giao:")} ${txt(condLabel)}`, 50, rowY + 19, { width: 495, lineGap: 1.5 });
+
+        if (isPendingDelivery) {
+          doc
+            .text(`${txt("NV xuất kho:")} ${txt(staffName)}`, 50, rowY + 21 + condH)
+            .text(`${txt("Đơn vị VC:")} ${txt(shipperName)}${handover.trackingCode ? ` (${handover.trackingCode})` : ""}`, 230, rowY + 21 + condH)
+            .text(`${txt("Xuất kho lúc:")} ${handoverTime}`, 50, rowY + 35 + condH);
+        } else {
+          doc
+            .text(`${txt("Người giao:")} ${txt(handover.deliveredBy || handover.deliveryPersonName || staffName)}`, 50, rowY + 21 + condH)
+            .text(
+              `${txt("Người nhận:")} ${txt(receiver)} ${phone && phone !== "—" ? `(${phone})` : ""}`,
+              245,
+              rowY + 21 + condH,
+            )
+            .text(`${txt("Thời gian:")} ${handoverTime}`, 410, rowY + 21 + condH);
+          if (hasExtraLine) {
+            doc.text(
+              `${txt("NV xuất kho (Pha 1):")} ${txt(staffName)}${handover.trackingCode ? `  |  ${txt("Mã vận đơn:")} ${handover.trackingCode}` : ""}`,
+              50,
+              rowY + 35 + condH,
+            );
+          }
+        }
 
         rowY += handoverBoxH + 12;
       }

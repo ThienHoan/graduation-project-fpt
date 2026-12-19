@@ -5,6 +5,8 @@ import { uploadFile, deleteUploadedFile } from "@/lib/upload";
 import { useRouter } from "next/navigation";
 import { ManagerPortalShell } from "@/components/heritage/ui";
 import { Pagination } from "@/components/common/pagination";
+import { MediaLightbox } from "@/components/common/media-lightbox";
+import { MediaThumbnailButton } from "@/components/common/media-thumbnail";
 import { ManagerComplaintsTab } from "@/components/dashboard/manager-complaints-tab";
 import {
   CheckCircle2,
@@ -7191,6 +7193,7 @@ function RejectedHandoversTab({
     useState<StaffBookingResponse | null>(null);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [lightboxState, setLightboxState] = useState<{ urls: string[]; index: number } | null>(null);
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 6;
 
@@ -7241,18 +7244,62 @@ function RejectedHandoversTab({
                     <p className="text-sm text-red-600 mt-2 font-medium">
                       Lý do từ chối: {booking.handover?.note || "Không rõ"}
                     </p>
-                    <div className="mt-2 flex gap-2">
-                      {booking.handover?.images?.map(
-                        (url: string, i: number) => (
-                          <img
-                            key={i}
-                            src={url}
-                            alt="Từ chối"
-                            className="h-20 w-20 rounded border border-sand object-cover"
-                          />
-                        ),
-                      )}
-                    </div>
+                    {booking.handover?.deliveryFailureReason && (
+                      <p className="text-xs font-semibold text-amber-800 mt-1">
+                        Phân loại:{" "}
+                        {booking.handover.deliveryFailureReason === "carrier_issue"
+                          ? "Lỗi vận chuyển / Kiện hư hỏng trên đường (Hoàn 100% gồm phí ship)"
+                          : "Khách từ chối nhận / Bom hàng (Trừ phí ship)"}
+                      </p>
+                    )}
+                    {(() => {
+                      const garmentMedia = booking.handover?.images ?? [];
+                      const packageMedia = booking.handover?.deliveryPackageImages ?? [];
+                      const combined = [...garmentMedia, ...packageMedia];
+                      if (combined.length === 0) return null;
+                      return (
+                        <div className="mt-3 space-y-2">
+                          {garmentMedia.length > 0 && (
+                            <div>
+                              <p className="text-[11px] font-semibold text-stone-500">
+                                Ảnh / Video xuất kho ({garmentMedia.length})
+                              </p>
+                              <div className="mt-1 flex flex-wrap gap-2">
+                                {garmentMedia.map((url: string, i: number) => (
+                                  <MediaThumbnailButton
+                                    key={`garment-${i}`}
+                                    url={url}
+                                    alt={`Ảnh xuất kho ${i + 1}`}
+                                    onClick={() => setLightboxState({ urls: combined, index: i })}
+                                    className="h-20 w-20 rounded-lg border border-sand bg-mist"
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {packageMedia.length > 0 && (
+                            <div>
+                              <p className="text-[11px] font-semibold text-red-700">
+                                Ảnh / Video kiện shipper giao thất bại ({packageMedia.length})
+                              </p>
+                              <div className="mt-1 flex flex-wrap gap-2">
+                                {packageMedia.map((url: string, i: number) => (
+                                  <MediaThumbnailButton
+                                    key={`pkg-${i}`}
+                                    url={url}
+                                    alt={`Ảnh kiện shipper ${i + 1}`}
+                                    onClick={() =>
+                                      setLightboxState({ urls: combined, index: garmentMedia.length + i })
+                                    }
+                                    className="h-20 w-20 rounded-lg border border-red-300 bg-mist"
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                   <button
                     onClick={() => {
@@ -7316,16 +7363,29 @@ function RejectedHandoversTab({
               <p>
                 Đơn sẽ bị <strong>huỷ toàn bộ</strong> và tạo phiếu hoàn tiền theo chính sách:
               </p>
-              {selectedBooking.pickupMethod === "delivery" && selectedBooking.handover?.conditionBeforeRental === "GOOD" ? (
-                <p className="font-semibold">
-                  • Hàng nguyên vẹn (Khách đổi ý): Hoàn tiền thuê + tiền cọc, <u>KHÔNG hoàn phí vận chuyển giao đi</u> (
-                  {Number(selectedBooking.shippingFee ?? 0).toLocaleString("vi-VN")}đ).
-                </p>
-              ) : (
-                <p className="font-semibold">
-                  • Hàng lỗi / Nhận tại shop: Hoàn 100% toàn bộ số tiền đã thanh toán (bao gồm cả phí ship nếu có).
-                </p>
-              )}
+              {(() => {
+                const failureCode = selectedBooking.handover?.deliveryFailureReason;
+                const excludeShipping =
+                  selectedBooking.pickupMethod === "delivery" &&
+                  (failureCode
+                    ? failureCode === "customer_refused"
+                    : selectedBooking.handover?.conditionBeforeRental === "GOOD");
+
+                if (excludeShipping) {
+                  return (
+                    <p className="font-semibold">
+                      • Khách từ chối nhận / Đổi ý (kiện nguyên vẹn): Hoàn tiền thuê + tiền cọc,{" "}
+                      <u>KHÔNG hoàn phí vận chuyển giao đi</u> (
+                      {Number(selectedBooking.shippingFee ?? 0).toLocaleString("vi-VN")}đ).
+                    </p>
+                  );
+                }
+                return (
+                  <p className="font-semibold">
+                    • {failureCode === "carrier_issue" ? "Lỗi vận chuyển / Kiện hư hỏng trên đường" : "Hàng lỗi / Nhận tại shop"}: Hoàn 100% toàn bộ số tiền đã thanh toán (bao gồm cả phí ship nếu có).
+                  </p>
+                );
+              })()}
             </div>
 
             <div className="flex justify-end gap-3 pt-4 border-t border-sand">
@@ -7346,6 +7406,14 @@ function RejectedHandoversTab({
           </div>
         </div>
       )}
+      <MediaLightbox
+        urls={lightboxState?.urls ?? []}
+        activeIndex={lightboxState?.index ?? null}
+        onClose={() => setLightboxState(null)}
+        onChangeIndex={(nextIndex) =>
+          setLightboxState((prev) => (prev ? { ...prev, index: nextIndex } : null))
+        }
+      />
     </div>
   );
 }

@@ -18,6 +18,7 @@ import type { AssignAssetDto } from "./dto/assign-asset.dto";
 import type { AssignAccessoryAssetDto } from "./dto/assign-accessory-asset.dto";
 import type { InspectBookingAccessoryDto } from "./dto/inspect-booking-accessory.dto";
 import type { ConfirmHandoverDto } from "./dto/confirm-handover.dto";
+import type { DispatchDeliveryDto } from "./dto/dispatch-delivery.dto";
 import type { MarkPaidDto } from "./dto/mark-paid.dto";
 import type { ManagerCancelDto } from "./dto/manager-cancel.dto";
 import type { RecoverHandoverDto } from "./dto/recover-handover.dto";
@@ -1565,7 +1566,7 @@ export class BookingsService {
         OR: [
           { status: { in: RETURN_QUEUE_STATUSES } },
           {
-            status: BookingStatus.delivering,
+            status: { in: [BookingStatus.ready_for_pickup, BookingStatus.delivering] },
             complaints: { some: { status: { in: ["awaiting_return", "under_review"] } } },
           },
           {
@@ -1786,37 +1787,148 @@ export class BookingsService {
     }));
   }
 
-  async markDelivered(id: string, dto: MarkDeliveryDto, actorId: string) {
+  async markDelivered(id: string, dto: DispatchDeliveryDto, actorId: string) {
     const updated = await this.prisma.runSerializable(async (tx) => {
+      const includeFull = {
+        items: { include: { garment_sizes: { include: { garments: true } }, garmentAsset: true } },
+        accessoryItems: { include: { accessory: true, accessoryAsset: true, bookingItem: true } },
+        payments: true,
+        deliveryAddress: true,
+        deliveryRecords: { orderBy: { createdAt: "desc" as const } },
+      };
       const booking = await tx.booking.findUnique({
         where: { id },
-        include: { deliveryAddress: true, deliveryRecords: { orderBy: { createdAt: "desc" } }, items: true },
+        include: {
+          deliveryAddress: true,
+          deliveryRecords: { orderBy: { createdAt: "desc" } },
+          items: { include: { garmentAsset: true } },
+          accessoryItems: { select: { id: true, accessoryAssetId: true } },
+        },
       });
       if (!booking) throw new NotFoundException("Booking not found.");
       if (booking.pickupMethod !== "delivery") throw new BadRequestException("Đơn này không sử dụng giao hàng.");
-      if (booking.status !== BookingStatus.ready_for_pickup && booking.status !== BookingStatus.delivering) {
-        throw new ConflictException("Đơn không ở trạng thái có thể xác nhận đã giao.");
+
+      const existing = booking.deliveryRecords.find((record) => record.method === "delivery" && record.deliveredAt);
+      if (booking.status === BookingStatus.delivering && existing && booking.handoverStatus === "PENDING") {
+        return tx.booking.findUniqueOrThrow({ where: { id }, include: includeFull });
+      }
+      if (booking.status !== BookingStatus.ready_for_pickup) {
+        throw new ConflictException("Đơn không ở trạng thái có thể xuất kho giao vận chuyển.");
       }
 
+      if (booking.items.length === 0 || booking.items.some((item) => !item.garmentAsset)) {
+        throw new BadRequestException("Tất cả trang phục trong đơn phải được gán tài sản trước khi xuất kho.");
+      }
+      if ((booking.accessoryItems ?? []).some((acc) => !acc.accessoryAssetId)) {
+        throw new BadRequestException("Tất cả phụ kiện trong đơn phải được gán tài sản trước khi xuất kho.");
+      }
+      for (const item of booking.items) {
+        const asset = item.garmentAsset!;
+        if (asset.garmentId !== item.garmentId || asset.garment_size_id !== item.garment_size_id) {
+          throw new BadRequestException("Asset được gán không khớp với booking item.");
+        }
+        if (asset.status !== AssetStatus.reserved) {
+          throw new BadRequestException(
+            `Asset '${asset.assetCode}' không ở trạng thái hợp lệ để xuất kho (current: ${asset.status}).`,
+          );
+        }
+      }
+
+      if (dto.correctProductConfirmed !== true) {
+        throw new BadRequestException("Cần xác nhận đúng sản phẩm, đúng size và đúng mã tài sản trước khi xuất kho.");
+      }
+      if (dto.conditionBeforeRental === "MAJOR_DAMAGE") {
+        throw new BadRequestException("Không thể xuất kho giao vận chuyển khi sản phẩm có lỗi nặng.");
+      }
+      if (dto.conditionBeforeRental === "GOOD" && dto.noDefectConfirmed !== true) {
+        throw new BadRequestException("Cần xác nhận sản phẩm không có lỗi trước khi xuất kho.");
+      }
+      if (dto.conditionBeforeRental === "MINOR_DAMAGE" && !dto.note?.trim()) {
+        throw new BadRequestException("Cần mô tả lỗi nhẹ trước khi xuất kho giao vận chuyển.");
+      }
+      if (!dto.conditionImages?.length) {
+        throw new BadRequestException("Cần ít nhất 1 ảnh/video bộ đồ & phụ kiện trước khi đóng gói giao vận chuyển.");
+      }
+
+      const garmentImages = assertOwnedEvidenceUrls(dto.conditionImages, {
+        purpose: "handover",
+        ownerId: actorId,
+      });
+      const packagingImages = dto.packagingImages?.length
+        ? assertOwnedEvidenceUrls(dto.packagingImages, { purpose: "handover", ownerId: actorId })
+        : [];
+
       const now = new Date();
-      const existing = booking.deliveryRecords.find((record) => record.method === "delivery" && record.deliveredAt);
-      if (existing) return tx.booking.findUniqueOrThrow({ where: { id }, include: { items: true, deliveryAddress: true, deliveryRecords: { orderBy: { createdAt: "desc" } } } });
       const deliverySnapshot = readBookingDeliverySnapshot(booking);
+      const savedEvidence =
+        booking.conditionImages && !Array.isArray(booking.conditionImages) && typeof booking.conditionImages === "object"
+          ? (booking.conditionImages as Record<string, unknown>)
+          : {};
+      const preparedBy = dto.preparedBy?.trim() || "Nhân viên kho";
+      const carrierName = dto.carrierName?.trim() || null;
+      const trackingCode = dto.trackingCode?.trim() || null;
+      const preparedNote = dto.note?.trim() || null;
+
+      const evidence = {
+        ...(Array.isArray(savedEvidence.history) ? { history: savedEvidence.history } : {}),
+        images: garmentImages,
+        packagingImages,
+        checklist: {
+          correctProduct: true,
+          noDefectBeforeRental: dto.noDefectConfirmed ?? false,
+          customerAgreed: false,
+        },
+        preparedBy,
+        preparedAt: now.toISOString(),
+        carrierName,
+        trackingCode,
+        deliveredBy: carrierName,
+        receivedBy: null,
+        receiverPhone: null,
+        preparedNote,
+        note: preparedNote,
+      };
 
       const nextStatus: BookingStatus = BookingStatus.delivering;
-      const claimed = await tx.booking.updateMany({ where: { id, status: booking.status }, data: { status: nextStatus } });
+      const claimed = await tx.booking.updateMany({
+        where: { id, status: booking.status },
+        data: {
+          status: nextStatus,
+          handoverStatus: "PENDING",
+          conditionBeforeRental: dto.conditionBeforeRental,
+          conditionImages: evidence as Prisma.InputJsonValue,
+        },
+      });
       if (claimed.count !== 1) throw new ConflictException("Booking status was already changed by another request.");
+
       await tx.deliveryRecord.create({
         data: {
           bookingId: id,
           method: "delivery",
           addressSnapshot: deliverySnapshot ? JSON.stringify(deliverySnapshot) : null,
           deliveredAt: now,
-          note: dto.note?.trim() || null,
+          carrierName,
+          trackingCode,
+          note: preparedNote,
         },
       });
-      await tx.bookingStatusHistory.create({ data: { bookingId: id, fromStatus: booking.status, toStatus: nextStatus, changedBy: actorId, note: dto.note?.trim() || "Đã giao cho đơn vị vận chuyển." } });
-      return tx.booking.findUniqueOrThrow({ where: { id }, include: { items: true, deliveryAddress: true, deliveryRecords: { orderBy: { createdAt: "desc" } } } });
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: id,
+          fromStatus: booking.status,
+          toStatus: nextStatus,
+          changedBy: actorId,
+          note: [
+            "Đã lập biên bản xuất kho & bàn giao cho đơn vị vận chuyển (chờ xác nhận giao khách).",
+            carrierName ? `ĐVVC: ${carrierName}` : null,
+            trackingCode ? `Mã vận đơn: ${trackingCode}` : null,
+            preparedNote,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        },
+      });
+      return tx.booking.findUniqueOrThrow({ where: { id }, include: includeFull });
     });
     this.realtime.bookingChanged({ id: updated.id, bookingId: updated.id, status: updated.status });
     this.realtime.bookingChangedForCustomer(updated.customerId, {
@@ -2089,7 +2201,8 @@ export class BookingsService {
       const canSubmit =
         booking.status === BookingStatus.renting ||
         booking.status === BookingStatus.overdue ||
-        (booking.status === BookingStatus.delivering && booking.complaints.length > 0);
+        ((booking.status === BookingStatus.delivering || booking.status === BookingStatus.ready_for_pickup) &&
+          booking.complaints.length > 0);
       if (!canSubmit) {
         throw new BadRequestException(
           "Chỉ có thể gửi ảnh trả hàng khi đơn đang thuê, quá hạn hoặc đang chờ hoàn trả do khiếu nại.",
@@ -3165,6 +3278,7 @@ export class BookingsService {
           where: { id: bookingId },
           include: {
             items: { include: { garment_sizes: { include: { garments: true } }, garmentAsset: true } },
+            accessoryItems: { include: { accessory: true, accessoryAsset: true, bookingItem: true } },
             payments: true,
             deliveryAddress: true,
             deliveryRecords: { orderBy: { createdAt: "desc" } },
@@ -3172,67 +3286,208 @@ export class BookingsService {
         });
       }
       if (requestedStatus === "PENDING") {
-        return booking;
-      }
-      if (isConfirmed) {
-        if (dto.correctProductConfirmed !== true || dto.customerAgreed !== true) {
-          throw new BadRequestException("Cần xác nhận đúng sản phẩm và người nhận đồng ý trước khi bàn giao.");
-        }
-        if (!dto.conditionImages?.length || !dto.deliveredBy?.trim() || !dto.receivedBy?.trim()) {
-          throw new BadRequestException("Cần có ảnh bàn giao, người giao và người nhận.");
-        }
-        if (dto.conditionBeforeRental === "MINOR_DAMAGE" && !dto.note?.trim()) {
-          throw new BadRequestException("Cần mô tả lỗi nhẹ trước khi bàn giao.");
-        }
-        if (dto.conditionBeforeRental === "MAJOR_DAMAGE") {
-          throw new BadRequestException("Không thể xác nhận nhận hàng khi sản phẩm có lỗi nặng.");
-        }
-        if (dto.conditionBeforeRental === "GOOD" && dto.noDefectConfirmed !== true) {
-          throw new BadRequestException("Cần xác nhận sản phẩm không có lỗi trước khi nhận.");
-        }
-      } else if (!dto.note?.trim()) {
-        throw new BadRequestException("Cần ghi rõ lý do từ chối bàn giao.");
+        return tx.booking.findUniqueOrThrow({
+          where: { id: bookingId },
+          include: {
+            items: { include: { garment_sizes: { include: { garments: true } }, garmentAsset: true } },
+            accessoryItems: { include: { accessory: true, accessoryAsset: true, bookingItem: true } },
+            payments: true,
+            deliveryAddress: true,
+            deliveryRecords: { orderBy: { createdAt: "desc" } },
+          },
+        });
       }
 
-      const evidenceImages = dto.conditionImages?.length
-        ? assertOwnedEvidenceUrls(dto.conditionImages, { purpose: "handover", ownerId: actor.id })
-        : [];
+      const savedEvidence =
+        booking.conditionImages && !Array.isArray(booking.conditionImages) && typeof booking.conditionImages === "object"
+          ? (booking.conditionImages as Record<string, unknown>)
+          : {};
+      const isDeliveryPhase2 =
+        booking.pickupMethod === "delivery" &&
+        booking.status === BookingStatus.delivering &&
+        currentHandoverStatus === "PENDING";
 
-      if (isConfirmed) {
-        const expectedAssetStatus = booking.status === BookingStatus.renting
-          ? AssetStatus.rented
-          : AssetStatus.reserved;
-        for (const item of booking.items) {
-          const asset = item.garmentAsset!;
-          if (asset.garmentId !== item.garmentId || asset.garment_size_id !== item.garment_size_id) {
-            throw new BadRequestException("Asset được gán không khớp với booking item.");
+      const now = new Date();
+      let resolvedConditionBeforeRental = booking.conditionBeforeRental ?? dto.conditionBeforeRental ?? null;
+      let evidence: Record<string, unknown>;
+
+      if (isDeliveryPhase2) {
+        const rawPackageImages = dto.deliveryPackageImages?.length
+          ? dto.deliveryPackageImages
+          : dto.conditionImages ?? [];
+
+        if (isConfirmed) {
+          if (dto.customerAgreed !== true) {
+            throw new BadRequestException("Cần xác nhận người nhận đã đồng ý nhận kiện hàng.");
           }
-          if (asset.status !== expectedAssetStatus) {
-            throw new BadRequestException(
-              `Asset '${asset.assetCode}' không ở trạng thái hợp lệ cho bàn giao (current: ${asset.status}).`,
-            );
+          if (rawPackageImages.length === 0) {
+            throw new BadRequestException("Cần chụp ít nhất 1 ảnh/video kiện hàng tại thời điểm giao cho khách.");
+          }
+          if (!dto.deliveredBy?.trim() || !dto.receivedBy?.trim()) {
+            throw new BadRequestException("Cần nhập đầy đủ thông tin người giao (shipper) và người nhận.");
+          }
+        } else {
+          if (!dto.deliveryFailureReason) {
+            throw new BadRequestException("Vui lòng chọn nguyên nhân giao thất bại (lỗi vận chuyển hay khách từ chối nhận).");
+          }
+          if (!dto.note?.trim()) {
+            throw new BadRequestException("Cần ghi rõ lý do giao thất bại / từ chối nhận.");
           }
         }
+
+        const deliveryPackageImages = rawPackageImages.length
+          ? assertOwnedEvidenceUrls(rawPackageImages, { purpose: "handover", ownerId: actor.id })
+          : [];
+
+        if (isConfirmed) {
+          for (const item of booking.items) {
+            const asset = item.garmentAsset!;
+            if (asset.garmentId !== item.garmentId || asset.garment_size_id !== item.garment_size_id) {
+              throw new BadRequestException("Asset được gán không khớp với booking item.");
+            }
+            if (asset.status !== AssetStatus.reserved) {
+              throw new BadRequestException(
+                `Asset '${asset.assetCode}' không ở trạng thái hợp lệ cho bàn giao (current: ${asset.status}).`,
+              );
+            }
+          }
+        }
+
+        const deliveryRecord =
+          booking.deliveryRecords.find((r) => r.method === "delivery" && r.deliveredAt) ??
+          booking.deliveryRecords.find((r) => r.method === "delivery") ??
+          null;
+        const packageCondition = isConfirmed ? "intact" : dto.deliveryFailureReason!;
+        if (deliveryRecord) {
+          await tx.deliveryRecord.update({
+            where: { id: deliveryRecord.id },
+            data: {
+              ...(isConfirmed ? { receivedAt: now } : {}),
+              packageCondition,
+              packageImages: deliveryPackageImages,
+              packageCheckedBy: actor.id,
+              packageCheckedAt: now,
+            },
+          });
+        } else {
+          const deliverySnapshot = readBookingDeliverySnapshot(booking);
+          await tx.deliveryRecord.create({
+            data: {
+              bookingId,
+              method: "delivery",
+              addressSnapshot: deliverySnapshot ? JSON.stringify(deliverySnapshot) : null,
+              deliveredAt: now,
+              ...(isConfirmed ? { receivedAt: now } : {}),
+              packageCondition,
+              packageImages: deliveryPackageImages,
+              packageCheckedBy: actor.id,
+              packageCheckedAt: now,
+            },
+          });
+        }
+
+        const savedChecklist =
+          savedEvidence.checklist && typeof savedEvidence.checklist === "object"
+            ? (savedEvidence.checklist as Record<string, unknown>)
+            : {};
+        const preparedNote =
+          typeof savedEvidence.preparedNote === "string"
+            ? savedEvidence.preparedNote
+            : typeof savedEvidence.note === "string"
+              ? savedEvidence.note
+              : null;
+        const deliveryNote = dto.note?.trim() || null;
+        const combinedNote = [
+          preparedNote ? `[Xuất kho] ${preparedNote}` : null,
+          deliveryNote ? `[Giao nhận] ${deliveryNote}` : null,
+        ]
+          .filter(Boolean)
+          .join("\n") || null;
+
+        resolvedConditionBeforeRental = booking.conditionBeforeRental ?? "GOOD";
+        evidence = {
+          ...savedEvidence,
+          images: Array.isArray(savedEvidence.images) ? savedEvidence.images : [],
+          packagingImages: Array.isArray(savedEvidence.packagingImages) ? savedEvidence.packagingImages : [],
+          deliveryPackageImages,
+          deliveryFailureReason: isConfirmed ? null : dto.deliveryFailureReason!,
+          checklist: {
+            correctProduct: typeof savedChecklist.correctProduct === "boolean" ? savedChecklist.correctProduct : true,
+            noDefectBeforeRental:
+              typeof savedChecklist.noDefectBeforeRental === "boolean" ? savedChecklist.noDefectBeforeRental : true,
+            customerAgreed: isConfirmed,
+          },
+          deliveredBy: dto.deliveredBy?.trim() || (typeof savedEvidence.deliveredBy === "string" ? savedEvidence.deliveredBy : null),
+          receivedBy: dto.receivedBy?.trim() || null,
+          receiverPhone: dto.receiverPhone?.trim() || null,
+          preparedNote,
+          deliveryNote,
+          note: combinedNote,
+        };
+      } else {
+        if (!dto.conditionBeforeRental) {
+          throw new BadRequestException("Cần chọn tình trạng sản phẩm trước khi bàn giao.");
+        }
+        if (isConfirmed) {
+          if (dto.correctProductConfirmed !== true || dto.customerAgreed !== true) {
+            throw new BadRequestException("Cần xác nhận đúng sản phẩm và người nhận đồng ý trước khi bàn giao.");
+          }
+          if (!dto.conditionImages?.length || !dto.deliveredBy?.trim() || !dto.receivedBy?.trim()) {
+            throw new BadRequestException("Cần có ảnh bàn giao, người giao và người nhận.");
+          }
+          if (dto.conditionBeforeRental === "MINOR_DAMAGE" && !dto.note?.trim()) {
+            throw new BadRequestException("Cần mô tả lỗi nhẹ trước khi bàn giao.");
+          }
+          if (dto.conditionBeforeRental === "MAJOR_DAMAGE") {
+            throw new BadRequestException("Không thể xác nhận nhận hàng khi sản phẩm có lỗi nặng.");
+          }
+          if (dto.conditionBeforeRental === "GOOD" && dto.noDefectConfirmed !== true) {
+            throw new BadRequestException("Cần xác nhận sản phẩm không có lỗi trước khi nhận.");
+          }
+        } else if (!dto.note?.trim()) {
+          throw new BadRequestException("Cần ghi rõ lý do từ chối bàn giao.");
+        }
+
+        const evidenceImages = dto.conditionImages?.length
+          ? assertOwnedEvidenceUrls(dto.conditionImages, { purpose: "handover", ownerId: actor.id })
+          : [];
+
+        if (isConfirmed) {
+          const expectedAssetStatus = booking.status === BookingStatus.renting
+            ? AssetStatus.rented
+            : AssetStatus.reserved;
+          for (const item of booking.items) {
+            const asset = item.garmentAsset!;
+            if (asset.garmentId !== item.garmentId || asset.garment_size_id !== item.garment_size_id) {
+              throw new BadRequestException("Asset được gán không khớp với booking item.");
+            }
+            if (asset.status !== expectedAssetStatus) {
+              throw new BadRequestException(
+                `Asset '${asset.assetCode}' không ở trạng thái hợp lệ cho bàn giao (current: ${asset.status}).`,
+              );
+            }
+          }
+        }
+
+        resolvedConditionBeforeRental = dto.conditionBeforeRental;
+        evidence = {
+          ...(Array.isArray(savedEvidence.history) ? { history: savedEvidence.history } : {}),
+          images: evidenceImages,
+          checklist: {
+            correctProduct: dto.correctProductConfirmed ?? false,
+            noDefectBeforeRental: dto.noDefectConfirmed ?? false,
+            customerAgreed: dto.customerAgreed ?? false,
+          },
+          deliveredBy: dto.deliveredBy?.trim() || null,
+          receivedBy: dto.receivedBy?.trim() || null,
+          receiverPhone: dto.receiverPhone?.trim() || null,
+          note: dto.note?.trim() || null,
+        };
       }
 
-      const savedEvidence = booking.conditionImages && !Array.isArray(booking.conditionImages) && typeof booking.conditionImages === "object" ? booking.conditionImages : {};
-      const evidence = {
-        ...(Array.isArray(savedEvidence.history) ? { history: savedEvidence.history } : {}),
-        images: evidenceImages,
-        checklist: {
-          correctProduct: dto.correctProductConfirmed ?? false,
-          noDefectBeforeRental: dto.noDefectConfirmed ?? false,
-          customerAgreed: dto.customerAgreed ?? false,
-        },
-        deliveredBy: dto.deliveredBy?.trim() || null,
-        receivedBy: dto.receivedBy?.trim() || null,
-        receiverPhone: dto.receiverPhone?.trim() || null,
-        note: dto.note?.trim() || null,
-      };
       const nextBookingStatus = isConfirmed && booking.status !== BookingStatus.renting
         ? BookingStatus.renting
         : booking.status;
-      const now = new Date();
       if (isConfirmed && booking.status !== BookingStatus.renting) {
         this.validateAssetTransition(AssetStatus.reserved, AssetStatus.rented);
         await transitionBookingAssets(tx, bookingId, AssetStatus.reserved, AssetStatus.rented);
@@ -3243,8 +3498,8 @@ export class BookingsService {
         data: {
           status: nextBookingStatus,
           handoverStatus: requestedStatus,
-          conditionBeforeRental: dto.conditionBeforeRental,
-          conditionImages: evidence,
+          conditionBeforeRental: resolvedConditionBeforeRental,
+          conditionImages: evidence as Prisma.InputJsonValue,
           ...(isConfirmed || requestedStatus === "REJECTED"
             ? { confirmedAt: now, confirmedBy: actor.id }
             : {}),
@@ -3262,7 +3517,11 @@ export class BookingsService {
           fromStatus: booking.status,
           toStatus: nextBookingStatus,
           changedBy: actor.id,
-          note: `Bàn giao ${requestedStatus}${dto.note ? `: ${dto.note}` : ""}`,
+          note: isDeliveryPhase2
+            ? isConfirmed
+              ? `Shipper xác nhận giao kiện & đóng biên bản${dto.note ? `: ${dto.note}` : ""}`
+              : `Giao hàng thất bại (${dto.deliveryFailureReason === "carrier_issue" ? "Lỗi vận chuyển / hư hỏng kiện" : "Khách từ chối nhận"}): ${dto.note}`
+            : `Bàn giao ${requestedStatus}${dto.note ? `: ${dto.note}` : ""}`,
         },
       });
 
@@ -3271,6 +3530,7 @@ export class BookingsService {
         where: { id: bookingId },
         include: {
           items: { include: { garment_sizes: { include: { garments: true } }, garmentAsset: true } },
+          accessoryItems: { include: { accessory: true, accessoryAsset: true, bookingItem: true } },
           payments: true,
           deliveryAddress: true,
           deliveryRecords: { orderBy: { createdAt: "desc" } },
@@ -3319,7 +3579,16 @@ export class BookingsService {
         .map((item) => item.garmentAssetId)
         .filter((assetId): assetId is string => Boolean(assetId));
 
-      if (booking.conditionBeforeRental === "MINOR_DAMAGE" || booking.conditionBeforeRental === "MAJOR_DAMAGE") {
+      const deliveryFailureReason =
+        typeof (previous as Record<string, unknown>).deliveryFailureReason === "string"
+          ? ((previous as Record<string, unknown>).deliveryFailureReason as string)
+          : null;
+      const needsInspectionBeforeRelease =
+        booking.conditionBeforeRental === "MINOR_DAMAGE" ||
+        booking.conditionBeforeRental === "MAJOR_DAMAGE" ||
+        deliveryFailureReason === "carrier_issue";
+
+      if (needsInspectionBeforeRelease) {
         if (assignedAssetIds.length > 0) {
           await tx.garmentAsset.updateMany({
             where: { id: { in: assignedAssetIds } },
@@ -3336,7 +3605,10 @@ export class BookingsService {
       // bị thiếu đúng phần cọc/credit của đơn đã đổi mẫu.
       await voidPendingCredits(tx, id);
       const excludeShippingFee =
-        booking.pickupMethod === "delivery" && booking.conditionBeforeRental === "GOOD";
+        booking.pickupMethod === "delivery" &&
+        (deliveryFailureReason
+          ? deliveryFailureReason === "customer_refused"
+          : booking.conditionBeforeRental === "GOOD");
       await ensureCancellationRefunds(tx, id, actor.id, dto.reason, { excludeShippingFee });
 
       const nextStatus = BookingStatus.cancelled;
@@ -3927,6 +4199,18 @@ export class BookingsService {
       : Array.isArray(raw)
         ? raw.filter((image: unknown): image is string => typeof image === "string")
         : [];
+    const packagingImages = Array.isArray(evidence.packagingImages)
+      ? evidence.packagingImages.filter((image: unknown): image is string => typeof image === "string")
+      : [];
+    const deliveryRecord = Array.isArray(booking.deliveryRecords)
+      ? booking.deliveryRecords.find((r: any) => r.method === "delivery" && r.deliveredAt) ??
+        booking.deliveryRecords.find((r: any) => r.method === "delivery")
+      : null;
+    const deliveryPackageImages = Array.isArray(evidence.deliveryPackageImages)
+      ? evidence.deliveryPackageImages.filter((image: unknown): image is string => typeof image === "string")
+      : Array.isArray(deliveryRecord?.packageImages)
+        ? deliveryRecord.packageImages.filter((image: unknown): image is string => typeof image === "string")
+        : [];
     const checklist = evidence.checklist && typeof evidence.checklist === "object"
       ? evidence.checklist
       : {};
@@ -3936,7 +4220,23 @@ export class BookingsService {
       status: booking.handoverStatus ?? null,
       conditionBeforeRental: booking.conditionBeforeRental ?? null,
       images,
+      packagingImages,
+      deliveryPackageImages,
       note: typeof evidence.note === "string" ? evidence.note : null,
+      preparedBy: typeof evidence.preparedBy === "string" ? evidence.preparedBy : null,
+      preparedAt: typeof evidence.preparedAt === "string" ? evidence.preparedAt : null,
+      carrierName:
+        typeof evidence.carrierName === "string"
+          ? evidence.carrierName
+          : deliveryRecord?.carrierName ?? null,
+      trackingCode:
+        typeof evidence.trackingCode === "string"
+          ? evidence.trackingCode
+          : deliveryRecord?.trackingCode ?? null,
+      deliveryFailureReason:
+        typeof evidence.deliveryFailureReason === "string"
+          ? evidence.deliveryFailureReason
+          : null,
       receiverName: typeof evidence.receivedBy === "string" ? evidence.receivedBy : null,
       deliveryPersonName: typeof evidence.deliveredBy === "string" ? evidence.deliveredBy : null,
       receiverPhone: typeof evidence.receiverPhone === "string" ? evidence.receiverPhone : null,
@@ -4123,6 +4423,7 @@ export class BookingsService {
         },
         customer: { select: { profile: { select: { fullName: true, phone: true } }, email: true } },
         deliveryAddress: true,
+        deliveryRecords: { orderBy: { createdAt: "desc" } },
       },
     });
 

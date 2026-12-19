@@ -111,7 +111,9 @@ export function CustomerComplaintModal({
 
     const now = Date.now();
     const isDelivery = booking.pickupMethod === "delivery";
-    const inDeliveryStatus = booking.status === "delivering" || booking.status === "renting";
+    const inDeliveryStatus =
+      booking.status === "renting" ||
+      (booking.status === "delivering" && booking.handover?.status !== "PENDING");
 
     let deliveryWindowMinutesLeft: number | null = null;
     let deliveryExpired = false;

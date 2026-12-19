@@ -1415,7 +1415,7 @@ export class BookingChangeRequestsService {
       current.status === "awaiting_payment" ? { paymentDueAt: new Date(Date.now() + INCIDENT_HOLD_MINUTES * 60_000) } : {};
     const complaintResetFields =
       isDeliveryComplaintExchange
-        ? { status: BookingStatus.delivering, handoverStatus: null }
+        ? { status: BookingStatus.ready_for_pickup, handoverStatus: null }
         : {};
 
     // Cập nhật tổng đơn + clamp voucher.

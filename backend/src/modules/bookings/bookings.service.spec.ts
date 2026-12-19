@@ -2,6 +2,7 @@ import { validate } from "class-validator";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { BookingsService } from "./bookings.service";
 import { ConditionBeforeRental, ConfirmHandoverDto, HandoverStatus } from "./dto/confirm-handover.dto";
+import { DispatchDeliveryDto } from "./dto/dispatch-delivery.dto";
 
 const SIZE_ID = "00000000-0000-4000-8000-000000000001";
 const CUSTOMER_ID = "00000000-0000-4000-8000-000000000002";
@@ -868,6 +869,20 @@ describe("BookingsService delivery workflow", () => {
         }),
       },
       bookingStatusHistory: { create: vi.fn().mockResolvedValue({ id: "history-1" }) },
+      bookingAccessoryItem: { findMany: vi.fn().mockResolvedValue([]) },
+      bookingAdjustment: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      bookingIncident: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      payment: {
+        findMany: vi.fn().mockResolvedValue([]),
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amount: 0 } }),
+      },
+      refund: {
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn().mockResolvedValue({ id: "refund-1" }),
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amount: 0 } }),
+      },
+      financialTransaction: { create: vi.fn().mockResolvedValue({ id: "txn-1" }) },
+      $queryRawUnsafe: vi.fn().mockResolvedValue([{ id: BOOKING_ID }]),
       penalty: { create: vi.fn(), update: vi.fn() },
     };
     const realtime = {
@@ -893,19 +908,38 @@ describe("BookingsService delivery workflow", () => {
     return { service, tx, realtime, getBooking: () => booking };
   }
 
-  it("marks a delivery in progress without replacing the immutable address snapshot", async () => {
+  it("marks a delivery in progress (Phase 1) with required garment photos and optional packaging photos", async () => {
     const { service, tx, realtime } = createDeliveryService("ready_for_pickup");
+    const packagingPhoto = `https://example.supabase.co/storage/v1/object/public/products/handover/${STAFF_ID}/00000002-0000-4000-8000-000000000000.jpg`;
 
-    const result = await service.markDelivered(BOOKING_ID, { note: "  Handed to courier  " }, STAFF_ID);
+    const result = await service.markDelivered(
+      BOOKING_ID,
+      {
+        conditionBeforeRental: ConditionBeforeRental.GOOD,
+        conditionImages: [HANDOVER_IMAGE],
+        packagingImages: [packagingPhoto],
+        correctProductConfirmed: true,
+        noDefectConfirmed: true,
+        preparedBy: "Nhân viên Kho A",
+        carrierName: "Shipper Nội Bộ",
+        note: "  Handed to courier  ",
+      },
+      STAFF_ID,
+    );
 
     expect(result.data).toBeDefined();
     expect(result.data!.status).toBe("delivering");
+    expect(result.data!.handover.status).toBe("PENDING");
+    expect(result.data!.handover.images).toEqual([HANDOVER_IMAGE]);
+    expect(result.data!.handover.packagingImages).toEqual([packagingPhoto]);
+    expect(result.data!.handover.preparedBy).toBe("Nhân viên Kho A");
     expect(result.data!.deliverySnapshot).toEqual(immutableSnapshot);
     expect(tx.deliveryRecord.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         bookingId: BOOKING_ID,
         method: "delivery",
         addressSnapshot: JSON.stringify(immutableSnapshot),
+        carrierName: "Shipper Nội Bộ",
         note: "Handed to courier",
       }),
     });
@@ -917,6 +951,181 @@ describe("BookingsService delivery workflow", () => {
       }),
     });
     expect(realtime.bookingChangedForCustomer).toHaveBeenCalledWith(CUSTOMER_ID, expect.objectContaining({ status: "delivering" }));
+  });
+
+  it("blocks Phase 1 dispatch when garment photos are missing or condition is MAJOR_DAMAGE", async () => {
+    const { service, tx } = createDeliveryService("ready_for_pickup");
+
+    await expect(
+      service.markDelivered(
+        BOOKING_ID,
+        {
+          conditionBeforeRental: ConditionBeforeRental.GOOD,
+          conditionImages: [],
+          correctProductConfirmed: true,
+          noDefectConfirmed: true,
+        },
+        STAFF_ID,
+      ),
+    ).rejects.toThrow("ảnh/video bộ đồ");
+
+    await expect(
+      service.markDelivered(
+        BOOKING_ID,
+        {
+          conditionBeforeRental: ConditionBeforeRental.MAJOR_DAMAGE,
+          conditionImages: [HANDOVER_IMAGE],
+          correctProductConfirmed: true,
+        },
+        STAFF_ID,
+      ),
+    ).rejects.toThrow("lỗi nặng");
+
+    expect(tx.booking.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("completes Phase 2 delivery handover with package photo while preserving Phase 1 garment photos", async () => {
+    const { service, tx, getBooking } = createDeliveryService("ready_for_pickup");
+    const shipperPackagePhoto = `https://example.supabase.co/storage/v1/object/public/products/handover/${STAFF_ID}/00000003-0000-4000-8000-000000000000.jpg`;
+
+    await service.markDelivered(
+      BOOKING_ID,
+      {
+        conditionBeforeRental: ConditionBeforeRental.GOOD,
+        conditionImages: [HANDOVER_IMAGE],
+        correctProductConfirmed: true,
+        noDefectConfirmed: true,
+        preparedBy: "NV Kho",
+      },
+      STAFF_ID,
+    );
+
+    const confirmed = await service.confirmHandover(
+      BOOKING_ID,
+      {
+        handoverStatus: HandoverStatus.CONFIRMED,
+        deliveryPackageImages: [shipperPackagePhoto],
+        customerAgreed: true,
+        deliveredBy: "Shipper Minh",
+        receivedBy: "Khách Lan",
+        receiverPhone: "0901234567",
+      },
+      { id: STAFF_ID, role: "staff" },
+    );
+
+    expect(confirmed.data).toBeDefined();
+    expect(confirmed.data!.status).toBe("renting");
+    expect(confirmed.data!.handover.status).toBe("CONFIRMED");
+    expect(confirmed.data!.handover.images).toEqual([HANDOVER_IMAGE]);
+    expect(confirmed.data!.handover.deliveryPackageImages).toEqual([shipperPackagePhoto]);
+    expect(confirmed.data!.handover.conditionBeforeRental).toBe("GOOD");
+    expect(getBooking().items[0].garmentAsset.status).toBe("rented");
+    expect(tx.deliveryRecord.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          packageCondition: "intact",
+          packageImages: [shipperPackagePhoto],
+        }),
+      }),
+    );
+  });
+
+  it("differentiates carrier_issue vs customer_refused in Phase 2 rejection and recovery refund", async () => {
+    const packageDamagePhoto = `https://example.supabase.co/storage/v1/object/public/products/handover/${STAFF_ID}/00000004-0000-4000-8000-000000000000.jpg`;
+
+    // 1. Carrier issue -> full refund (excludeShippingFee = false) + asset -> inspection_pending
+    const carrierCtx = createDeliveryService("ready_for_pickup");
+    await carrierCtx.service.markDelivered(
+      BOOKING_ID,
+      {
+        conditionBeforeRental: ConditionBeforeRental.GOOD,
+        conditionImages: [HANDOVER_IMAGE],
+        correctProductConfirmed: true,
+        noDefectConfirmed: true,
+      },
+      STAFF_ID,
+    );
+    const rejectedCarrier = await carrierCtx.service.confirmHandover(
+      BOOKING_ID,
+      {
+        handoverStatus: HandoverStatus.REJECTED,
+        deliveryFailureReason: "carrier_issue",
+        deliveryPackageImages: [packageDamagePhoto],
+        note: "Kiện hàng bị ướt và móp góc khi giao tới",
+      },
+      { id: STAFF_ID, role: "staff" },
+    );
+    expect(rejectedCarrier.data!.handover.status).toBe("REJECTED");
+    expect(rejectedCarrier.data!.handover.deliveryFailureReason).toBe("carrier_issue");
+
+    (carrierCtx.getBooking() as any).shippingFee = 30000;
+    (carrierCtx.getBooking() as any).payments = [
+      { id: "pay-1", amount: 280000, status: "paid", paymentMethod: "qr_code" },
+    ];
+    (carrierCtx.getBooking() as any).refunds = [];
+    carrierCtx.tx.booking.findUnique.mockImplementation(async () => carrierCtx.getBooking());
+
+    await carrierCtx.service.recoverHandover(
+      BOOKING_ID,
+      {
+        action: "cancel",
+        reason: "Hư kiện do vận chuyển",
+        expectedDecidedAt: rejectedCarrier.data!.handover.decidedAt!,
+      },
+      { id: "manager-1", role: "manager_owner" },
+    );
+    expect(carrierCtx.tx.garmentAsset.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: "inspection_pending" } }),
+    );
+    expect(carrierCtx.tx.financialTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ note: "booking_cancellation_full_collected" }),
+      }),
+    );
+
+    // 2. Customer refused -> exclude shipping fee
+    const customerCtx = createDeliveryService("ready_for_pickup");
+    await customerCtx.service.markDelivered(
+      BOOKING_ID,
+      {
+        conditionBeforeRental: ConditionBeforeRental.GOOD,
+        conditionImages: [HANDOVER_IMAGE],
+        correctProductConfirmed: true,
+        noDefectConfirmed: true,
+      },
+      STAFF_ID,
+    );
+    const rejectedCustomer = await customerCtx.service.confirmHandover(
+      BOOKING_ID,
+      {
+        handoverStatus: HandoverStatus.REJECTED,
+        deliveryFailureReason: "customer_refused",
+        deliveryPackageImages: [packageDamagePhoto],
+        note: "Khách tự ý từ chối nhận dù kiện nguyên vẹn",
+      },
+      { id: STAFF_ID, role: "staff" },
+    );
+    expect(rejectedCustomer.data!.handover.deliveryFailureReason).toBe("customer_refused");
+
+    (customerCtx.getBooking() as any).shippingFee = 30000;
+    (customerCtx.getBooking() as any).payments = [
+      { id: "pay-2", amount: 280000, status: "paid", paymentMethod: "qr_code" },
+    ];
+    (customerCtx.getBooking() as any).refunds = [];
+    await customerCtx.service.recoverHandover(
+      BOOKING_ID,
+      {
+        action: "cancel",
+        reason: "Khách bom hàng",
+        expectedDecidedAt: rejectedCustomer.data!.handover.decidedAt!,
+      },
+      { id: "manager-1", role: "manager_owner" },
+    );
+    expect(customerCtx.tx.financialTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ note: "booking_cancellation_exclude_shipping" }),
+      }),
+    );
   });
 
   it("transitions rented assets before marking a booking returned", async () => {
@@ -1114,14 +1323,32 @@ describe("BookingsService delivery workflow", () => {
 });
 
 describe("ConfirmHandoverDto validation", () => {
-  it("validates required handover status and condition before rental fields", async () => {
+  it("validates required handover status and optional Phase 2 condition before rental", async () => {
     const dto = new ConfirmHandoverDto();
 
     const errors = await validate(dto);
 
     expect(errors.map((error) => error.property)).toEqual(expect.arrayContaining([
       "handoverStatus",
+    ]));
+
+    const invalidConditionDto = Object.assign(new ConfirmHandoverDto(), {
+      handoverStatus: HandoverStatus.CONFIRMED,
+      conditionBeforeRental: "INVALID",
+    });
+    const invalidErrors = await validate(invalidConditionDto);
+    expect(invalidErrors.map((error) => error.property)).toContain("conditionBeforeRental");
+  });
+
+  it("validates DispatchDeliveryDto required Phase 1 fields", async () => {
+    const dto = new DispatchDeliveryDto();
+
+    const errors = await validate(dto);
+
+    expect(errors.map((error) => error.property)).toEqual(expect.arrayContaining([
       "conditionBeforeRental",
+      "conditionImages",
+      "correctProductConfirmed",
     ]));
   });
 

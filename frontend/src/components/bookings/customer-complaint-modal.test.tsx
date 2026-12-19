@@ -76,4 +76,40 @@ describe("CustomerComplaintModal — context filtering", () => {
     });
     expect(screen.getByText(/cửa sổ 30 phút/i)).toBeInTheDocument();
   });
+
+  it("hides delivery complaint categories while delivering in Phase 1 (handoverStatus = PENDING)", async () => {
+    render(
+      <CustomerComplaintModal
+        booking={makeBooking({
+          pickupMethod: "delivery",
+          status: "delivering",
+          handover: {
+            status: "PENDING",
+            conditionBeforeRental: "GOOD",
+            images: [],
+            note: null,
+            receiverName: null,
+            deliveryPersonName: null,
+            receiverPhone: null,
+            correctProduct: true,
+            noVisibleDefect: true,
+            customerAgreed: false,
+            decidedAt: null,
+            receivedAt: null,
+            confirmedBy: null,
+            history: [],
+          },
+        })}
+        onClose={vi.fn()}
+        onCreated={vi.fn()}
+        onError={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Gửi Khiếu Nại \/ Yêu Cầu Đổi Trả/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Không ưng ý \/ đổi ý khi nhận hàng giao tận nơi/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Giao sai mẫu \/ sai size/)).not.toBeInTheDocument();
+  });
 });
