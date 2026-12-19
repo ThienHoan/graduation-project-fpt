@@ -455,6 +455,15 @@ export default function StaffBookingDetailPage() {
                 Đã xuất kho · Chờ shipper giao kiện
               </span>
             )}
+            {(booking.complaints ?? []).some(
+              (c) => c.resolutionOption === "exchange" && (c.status === "awaiting_return" || c.status === "under_review"),
+            ) && (
+              <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800">
+                {booking.exchangeOldItem?.sizeLabel && booking.items[0]?.sizeLabel
+                  ? `Đơn đổi mẫu · Size ${booking.exchangeOldItem.sizeLabel} → Size ${booking.items[0].sizeLabel}`
+                  : "Đơn đổi mẫu · Chờ thu hồi mẫu cũ"}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-3">
             <span className="text-xs text-stone-400">
@@ -739,6 +748,75 @@ export default function StaffBookingDetailPage() {
         </div>
       )}
 
+      {/* Box B — Thu hồi mẫu cũ (tách biệt với thao tác giao mẫu mới) */}
+      {(() => {
+        const activeExchange = (booking.complaints ?? []).find(
+          (c) => c.resolutionOption === "exchange" && (c.status === "awaiting_return" || c.status === "under_review"),
+        );
+        const resolvedExchanges = (booking.exchangeHistory ?? []).filter((h) => h.status === "resolved");
+        if (!activeExchange && resolvedExchanges.length === 0) return null;
+
+        const oldItem = booking.exchangeOldItem;
+        const oldLabel = oldItem
+          ? `${oldItem.garmentName}${oldItem.sizeLabel ? ` · Size ${oldItem.sizeLabel}` : ""}${oldItem.assetCode ? ` (${oldItem.assetCode})` : ""}`
+          : "Mẫu cũ của đơn";
+        const exchangePhotoCount = booking.exchangeReturnEvidence?.images?.length ?? 0;
+
+        return (
+          <div className="mb-6 space-y-2">
+            {activeExchange && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="font-bold uppercase tracking-wider text-amber-900">
+                      Box B · Thu hồi mẫu cũ (Đổi mẫu)
+                    </p>
+                    <p className="text-amber-950">
+                      Mẫu cũ cần thu hồi: <strong>{oldLabel}</strong>
+                    </p>
+                    <p className="text-amber-800">
+                      {exchangePhotoCount > 0
+                        ? `Khách đã chụp ${exchangePhotoCount} ảnh/video gửi trả mẫu cũ.`
+                        : "Khách chưa tải lên ảnh gửi trả mẫu cũ."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={actioning}
+                    onClick={() => {
+                      if (booking.pickupMethod === "delivery") {
+                        setReturnReceiptMode("exchange_return");
+                        setReturnReceiptOpen(true);
+                      } else {
+                        void handleConfirmExchangeReturnStore();
+                      }
+                    }}
+                    className="rounded-lg border border-amber-400 bg-amber-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    {actioning ? "Đang xử lý..." : "Thu hồi mẫu cũ (Đổi mẫu)"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {resolvedExchanges.map((entry) => {
+              const resolvedOldLabel = entry.oldItem
+                ? `${entry.oldItem.garmentName}${entry.oldItem.sizeLabel ? ` · Size ${entry.oldItem.sizeLabel}` : ""}${entry.oldItem.assetCode ? ` (${entry.oldItem.assetCode})` : ""}`
+                : "mẫu cũ";
+              return (
+                <div
+                  key={entry.complaintId}
+                  className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-900"
+                >
+                  ✔ Đã thu hồi <strong>{resolvedOldLabel}</strong>
+                  {entry.resolvedAt ? ` lúc ${formatDateTime(entry.resolvedAt)}` : ""}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
+
       {/* Actions */}
       {(actions.length > 0 || booking.status === "awaiting_payment" || booking.status === "ready_for_pickup" || booking.status === "delivering") && (
         <div className="flex flex-wrap justify-end gap-3 border-t border-sand pt-6">
@@ -787,25 +865,6 @@ export default function StaffBookingDetailPage() {
                 : booking.pickupMethod === "delivery" && booking.handover?.status === "PENDING"
                   ? "Xác nhận giao kiện (Đóng biên bản)"
                   : "Xác nhận bàn giao"}
-            </button>
-          )}
-          {(booking.complaints ?? []).some(
-            (c) => c.resolutionOption === "exchange" && (c.status === "awaiting_return" || c.status === "under_review"),
-          ) && (
-            <button
-              type="button"
-              disabled={actioning}
-              onClick={() => {
-                if (booking.pickupMethod === "delivery") {
-                  setReturnReceiptMode("exchange_return");
-                  setReturnReceiptOpen(true);
-                } else {
-                  void handleConfirmExchangeReturnStore();
-                }
-              }}
-              className="rounded-lg border border-amber-300 bg-amber-50 px-5 py-2.5 text-sm font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50"
-            >
-              {actioning ? "Đang xử lý..." : "Thu hồi mẫu cũ (Đổi mẫu)"}
             </button>
           )}
           {(booking.status === "renting" || booking.status === "overdue") && (

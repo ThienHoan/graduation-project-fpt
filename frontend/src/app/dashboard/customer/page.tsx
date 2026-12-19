@@ -387,11 +387,34 @@ export default function CustomerDashboardPage() {
     }
   }, []);
 
+  const hasLoadedBookingsRef = useRef(false);
+  const seenExchangeApprovedIdsRef = useRef<Set<string>>(new Set());
+
   const refreshBookings = useCallback(async () => {
     const res = await getMyBookings();
     if (!res.success || !res.data) return;
     const data = res.data;
     setBookings(data);
+
+    // Thông báo realtime ngay khi Quản lý vừa duyệt đổi mẫu cho khách đang mở trang.
+    const currentApprovedExchanges = data.flatMap((b) =>
+      (b.complaints ?? [])
+        .filter((c) => c.resolutionOption === "exchange" && c.status === "awaiting_return")
+        .map((c) => ({ complaintId: c.id, bookingId: b.id })),
+    );
+    if (hasLoadedBookingsRef.current) {
+      const newlyApproved = currentApprovedExchanges.find(
+        (item) => !seenExchangeApprovedIdsRef.current.has(item.complaintId),
+      );
+      if (newlyApproved) {
+        showToast(
+          "success",
+          `Quản lý đã duyệt đổi mẫu cho đơn #${newlyApproved.bookingId.slice(0, 8).toUpperCase()}. Bạn có thể chọn mẫu mới hoặc chụp ảnh gửi trả mẫu cũ ngay!`,
+        );
+      }
+    }
+    hasLoadedBookingsRef.current = true;
+    seenExchangeApprovedIdsRef.current = new Set(currentApprovedExchanges.map((x) => x.complaintId));
 
     // Fetch refund status for completed / refund_pending bookings
     const completedBookingIds = data
@@ -1005,6 +1028,25 @@ export default function CustomerDashboardPage() {
                         <span className="font-mono text-[11px] text-stone-700">{b.id.slice(0, 8).toUpperCase()}</span>
                         <span className="max-w-[140px] sm:max-w-[180px] truncate text-stone-900">{name}</span>
                         <span className={statusBadgeClass(st.color)}>{st.label}</span>
+                        {(() => {
+                          const ex = (b.complaints ?? []).find(
+                            (c) =>
+                              c.resolutionOption === "exchange" &&
+                              (c.status === "open" || c.status === "awaiting_return" || c.status === "under_review"),
+                          );
+                          if (!ex) return null;
+                          const label =
+                            ex.status === "open"
+                              ? "Chờ duyệt đổi mẫu"
+                              : b.exchangeOldItem?.swapped
+                                ? `Đã đổi sang ${b.items[0]?.sizeLabel ? `Size ${b.items[0].sizeLabel}` : "mẫu mới"} · Chờ gửi trả ${b.exchangeOldItem.sizeLabel ? `Size ${b.exchangeOldItem.sizeLabel}` : "mẫu cũ"}`
+                                : "Chờ chọn mẫu đổi";
+                          return (
+                            <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
+                              {label}
+                            </span>
+                          );
+                        })()}
                       </button>
                     );
                   })}
@@ -1051,6 +1093,25 @@ export default function CustomerDashboardPage() {
                       <span className={statusBadgeClass(statusOf(activeBooking.status).color)}>
                         {statusOf(activeBooking.status).label}
                       </span>
+                      {(() => {
+                        const ex = (activeBooking.complaints ?? []).find(
+                          (c) =>
+                            c.resolutionOption === "exchange" &&
+                            (c.status === "open" || c.status === "awaiting_return" || c.status === "under_review"),
+                        );
+                        if (!ex) return null;
+                        const label =
+                          ex.status === "open"
+                            ? "Chờ duyệt đổi mẫu"
+                            : activeBooking.exchangeOldItem?.swapped
+                              ? `Đã đổi sang ${activeBooking.items[0]?.sizeLabel ? `Size ${activeBooking.items[0].sizeLabel}` : "mẫu mới"} · Chờ gửi trả ${activeBooking.exchangeOldItem.sizeLabel ? `Size ${activeBooking.exchangeOldItem.sizeLabel}` : "mẫu cũ"}`
+                              : "Chờ chọn mẫu đổi";
+                        return (
+                          <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-800">
+                            {label}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -1133,74 +1194,238 @@ export default function CustomerDashboardPage() {
                       />
                     </div>
 
-                    {/* Damage / Penalty excess alert */}
-                    {Number(activeBooking.penaltyTotal ?? 0) > Number(activeBooking.depositTotal ?? 0) && (
-                      <div className="rounded-xl border border-red-300 bg-red-50 p-4 text-xs">
-                        <div className="flex items-center gap-2 font-bold text-red-800 uppercase tracking-wider mb-1">
-                          <ShieldAlert className="h-4 w-4 text-red-600 shrink-0" />
-                          <span>Thông báo: Khoản bồi thường hư hại vượt tiền cọc</span>
-                        </div>
-                        <p className="text-red-900/90 leading-relaxed">
-                          Đơn hàng đã được thẩm định với chi phí hư tổn là <strong>{formatVND(activeBooking.penaltyTotal ?? 0)}</strong> (vượt tiền cọc {formatVND(activeBooking.depositTotal ?? 0)}). Quý khách có khoản đền bù bổ sung cần thanh toán: <strong className="text-red-700 text-sm">+{formatVND((activeBooking.penaltyTotal ?? 0) - activeBooking.depositTotal)}</strong>. Vui lòng bấm &ldquo;Xem chi tiết&rdquo; hoặc liên hệ atelier để được hỗ trợ.
-                        </p>
-                      </div>
-                    )}
+                    {/* Damage / Overdue Penalty excess alert */}
+                    {Number(activeBooking.penaltyTotal ?? 0) > Number(activeBooking.depositTotal ?? 0) && (() => {
+                      const totalPenalty = Number(activeBooking.penaltyTotal ?? 0);
+                      const depositTotal = Number(activeBooking.depositTotal ?? 0);
+                      const inspectionPenalty = (activeBooking.inspectionSummaries ?? []).reduce(
+                        (sum, s) => sum + Number(s.penaltyTotal ?? 0),
+                        0,
+                      );
+                      const otherPenalty = Math.max(0, totalPenalty - inspectionPenalty);
+                      const isOverdueOnly = inspectionPenalty === 0;
 
-                    {/* Awaiting Return / Exchange Return Complaint Banner */}
+                      return (
+                        <div className="rounded-xl border border-red-300 bg-red-50 p-4 text-xs">
+                          <div className="flex items-center gap-2 font-bold text-red-800 uppercase tracking-wider mb-1">
+                            <ShieldAlert className="h-4 w-4 text-red-600 shrink-0" />
+                            <span>
+                              {isOverdueOnly
+                                ? "Thông báo: Phí quá hạn vượt tiền cọc"
+                                : "Thông báo: Khoản phạt & bồi thường vượt tiền cọc"}
+                            </span>
+                          </div>
+                          <p className="text-red-900/90 leading-relaxed">
+                            {isOverdueOnly ? (
+                              <>
+                                Đơn hàng phát sinh <strong>phí quá hạn</strong> là <strong>{formatVND(totalPenalty)}</strong> (chưa ghi nhận lỗi hư hại từ kiểm tra QC), vượt tiền cọc {formatVND(depositTotal)}.
+                              </>
+                            ) : otherPenalty > 0 ? (
+                              <>
+                                Đơn hàng phát sinh tổng phí phạt <strong>{formatVND(totalPenalty)}</strong> (gồm phí hư hại kiểm tra <strong>{formatVND(inspectionPenalty)}</strong> và phí quá hạn <strong>{formatVND(otherPenalty)}</strong>), vượt tiền cọc {formatVND(depositTotal)}.
+                              </>
+                            ) : (
+                              <>
+                                Đơn hàng đã được thẩm định với chi phí hư tổn là <strong>{formatVND(totalPenalty)}</strong> (vượt tiền cọc {formatVND(depositTotal)}).
+                              </>
+                            )}{" "}
+                            Quý khách có khoản cần thanh toán bổ sung:{" "}
+                            <strong className="text-red-700 text-sm">+{formatVND(totalPenalty - depositTotal)}</strong>. Vui lòng bấm &ldquo;Xem chi tiết&rdquo; hoặc liên hệ atelier để được hỗ trợ.
+                          </p>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Awaiting Return / Exchange Return Complaint Banner + Exchange History */}
                     {(() => {
+                      const openExchangePendingApproval = (activeBooking.complaints ?? []).find(
+                        (c) => c.resolutionOption === "exchange" && c.status === "open",
+                      );
                       const pendingReturnComplaint = (activeBooking.complaints ?? []).find(
                         (c) =>
                           c.status === "awaiting_return" ||
                           (c.resolutionOption === "exchange" && c.status === "under_review"),
                       );
-                      if (!pendingReturnComplaint) return null;
-                      const isExchange = pendingReturnComplaint.resolutionOption === "exchange";
-                      const isUnderReview = pendingReturnComplaint.status === "under_review";
-                      const oldItem = activeBooking.exchangeOldItem;
-                      const oldItemLabel = oldItem
-                        ? `${oldItem.garmentName}${oldItem.sizeLabel ? ` · Size ${oldItem.sizeLabel}` : ""}${oldItem.assetCode ? ` (${oldItem.assetCode})` : ""}`
+                      const resolvedExchanges = (activeBooking.exchangeHistory ?? []).filter(
+                        (h) => h.status === "resolved",
+                      );
+                      if (!openExchangePendingApproval && !pendingReturnComplaint && resolvedExchanges.length === 0) {
+                        return null;
+                      }
+                      const currentItem = activeBooking.items[0];
+                      const currentItemLabel = currentItem
+                        ? `${currentItem.garmentName ?? "Trang phục"}${currentItem.sizeLabel ? ` · Size ${currentItem.sizeLabel}` : ""}`
                         : null;
 
                       return (
-                        <div className="rounded-xl border border-blue-300 bg-blue-50/90 p-4 text-xs">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                              <p className="font-bold text-blue-900">
-                                {isExchange
-                                  ? isUnderReview
-                                    ? "Đã gửi ảnh trả mẫu cũ — Chờ cửa hàng xác nhận nhận lại hàng"
-                                    : "Yêu cầu đổi mẫu đã được chấp thuận — Chờ gửi trả mẫu cũ"
-                                  : "Yêu cầu trả hàng & hoàn tiền đã được Quản lý chấp thuận"}
+                        <div className="space-y-3">
+                          {openExchangePendingApproval && !pendingReturnComplaint && (
+                            <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 text-xs">
+                              <p className="font-bold text-amber-900">
+                                Đã gửi yêu cầu đổi mẫu · Đang chờ Quản lý xem xét
                               </p>
-                              <p className="mt-0.5 text-blue-800">
-                                {isExchange ? (
-                                  <>
-                                    {oldItemLabel ? (
-                                      <>
-                                        Mẫu cũ cần hoàn trả: <strong>{oldItemLabel}</strong>.{" "}
-                                      </>
-                                    ) : null}
-                                    {isUnderReview
-                                      ? "Cửa hàng đang chờ nhận kiện mẫu cũ của bạn. Bạn có thể xem hoặc cập nhật ảnh gửi trả trước khi shop xác nhận nhận kiện."
-                                      : "Vui lòng chụp ít nhất 2 ảnh hiện trạng mẫu cũ + gói hàng niêm phong và gửi trả về shop (bạn vẫn có thể chọn/nhận mẫu mới song song)."}
-                                  </>
-                                ) : (
-                                  "Vui lòng chụp ít nhất 2 ảnh hiện trạng đồ + gói hàng niêm phong và gửi trả về shop để hoàn tất hoàn tiền."
-                                )}
+                              <p className="mt-0.5 text-amber-800">
+                                Yêu cầu đổi mẫu của bạn đang được kiểm tra. Sau khi Quản lý duyệt, bạn sẽ chọn mẫu mới và gửi trả mẫu cũ tại đây.
                               </p>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => setReturnEvidenceBooking(activeBooking)}
-                              className="rounded-full bg-blue-700 px-3.5 py-2 font-semibold text-white hover:bg-blue-800"
-                            >
-                              {isExchange
-                                ? isUnderReview
-                                  ? "Xem / Cập nhật ảnh trả mẫu cũ"
-                                  : "Chụp ảnh & Gửi trả mẫu cũ"
-                                : "Chụp ảnh & Gửi trả ngay"}
-                            </button>
-                          </div>
+                          )}
+
+                          {pendingReturnComplaint && (() => {
+                            const isExchange = pendingReturnComplaint.resolutionOption === "exchange";
+                            const isUnderReview = pendingReturnComplaint.status === "under_review";
+                            const oldItem = activeBooking.exchangeOldItem;
+                            const oldItemLabel = oldItem
+                              ? `${oldItem.garmentName}${oldItem.sizeLabel ? ` · Size ${oldItem.sizeLabel}` : ""}${oldItem.assetCode ? ` (${oldItem.assetCode})` : ""}`
+                              : null;
+                            const hasSwappedToNewItem =
+                              isExchange &&
+                              (oldItem?.swapped === true ||
+                                (oldItem?.swapped === undefined &&
+                                  Boolean(oldItem) &&
+                                  activeBooking.status === "ready_for_pickup"));
+                            const step2StatusText = hasSwappedToNewItem
+                              ? activeBooking.status === "ready_for_pickup"
+                                ? "Chờ shop xuất kho giao lại"
+                                : activeBooking.status === "delivering"
+                                  ? "Shop đang giao mẫu mới"
+                                  : "Đã nhận mẫu mới"
+                              : "Chờ bạn chọn mẫu thay thế";
+
+                            return (
+                              <div className="rounded-xl border border-blue-300 bg-blue-50/90 p-4 text-xs space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div>
+                                    <p className="font-bold text-blue-900">
+                                      {isExchange
+                                        ? hasSwappedToNewItem
+                                          ? isUnderReview
+                                            ? "Đã đổi sang mẫu mới · Chờ shop xác nhận thu hồi mẫu cũ"
+                                            : "Đã đổi sang mẫu mới · Còn bước gửi trả mẫu cũ"
+                                          : isUnderReview
+                                            ? "Đã gửi ảnh trả mẫu cũ — Chờ cửa hàng xác nhận nhận lại hàng"
+                                            : "Yêu cầu đổi mẫu đã được chấp thuận — Chờ gửi trả mẫu cũ"
+                                        : "Yêu cầu trả hàng & hoàn tiền đã được Quản lý chấp thuận"}
+                                    </p>
+                                    <p className="mt-0.5 text-blue-800">
+                                      {isExchange ? (
+                                        <>
+                                          {oldItemLabel ? (
+                                            <>
+                                              Mẫu cũ cần hoàn trả: <strong>{oldItemLabel}</strong>.{" "}
+                                            </>
+                                          ) : null}
+                                          {isUnderReview
+                                            ? "Cửa hàng đang chờ nhận kiện mẫu cũ của bạn. Khiếu nại sẽ tự đóng khi shop xác nhận đã thu hồi mẫu cũ."
+                                            : "Hồ sơ khiếu nại vẫn mở cho đến khi shop nhận lại mẫu cũ. Vui lòng chụp ít nhất 1 ảnh/video hiện trạng mẫu cũ & gói hàng niêm phong và gửi trả về shop."}
+                                        </>
+                                      ) : (
+                                        "Vui lòng chụp ít nhất 1 ảnh/video hiện trạng đồ & gói hàng niêm phong và gửi trả về shop để hoàn tất hoàn tiền."
+                                      )}
+                                    </p>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {isExchange && !hasSwappedToNewItem && (
+                                      <Link
+                                        href={`/booking/incidents/${activeBooking.id}`}
+                                        className="rounded-full bg-lotus px-3.5 py-2 font-semibold text-white hover:bg-oxblood"
+                                      >
+                                        Chọn mẫu mới ngay
+                                      </Link>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setReturnEvidenceBooking(activeBooking)}
+                                      className="rounded-full bg-blue-700 px-3.5 py-2 font-semibold text-white hover:bg-blue-800"
+                                    >
+                                      {isExchange
+                                        ? isUnderReview
+                                          ? "Xem / Cập nhật ảnh trả mẫu cũ"
+                                          : "Chụp ảnh & Gửi trả mẫu cũ"
+                                        : "Chụp ảnh & Gửi trả ngay"}
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {isExchange && (
+                                  <div className="grid grid-cols-1 gap-2 border-t border-blue-200/80 pt-2.5 sm:grid-cols-3">
+                                    <div className="rounded-lg bg-white/80 px-3 py-2 border border-emerald-200">
+                                      <p className="font-bold text-emerald-800">1. Đã duyệt đổi mẫu</p>
+                                      <p className="text-[11px] text-emerald-700">
+                                        Quản lý đã chấp thuận đổi mẫu
+                                      </p>
+                                    </div>
+                                    <div
+                                      className={`rounded-lg bg-white/80 px-3 py-2 border ${
+                                        hasSwappedToNewItem ? "border-emerald-200" : "border-amber-200"
+                                      }`}
+                                    >
+                                      <p className={`font-bold ${hasSwappedToNewItem ? "text-emerald-800" : "text-amber-800"}`}>
+                                        {hasSwappedToNewItem ? "2. Đã đổi mẫu mới" : "2. Chọn mẫu mới"}
+                                      </p>
+                                      <p className={`text-[11px] ${hasSwappedToNewItem ? "text-emerald-700" : "text-amber-700"}`}>
+                                        {hasSwappedToNewItem && currentItemLabel ? `${currentItemLabel} · ` : ""}
+                                        {step2StatusText}
+                                      </p>
+                                    </div>
+                                    <div
+                                      className={`rounded-lg bg-white/80 px-3 py-2 border ${
+                                        isUnderReview ? "border-blue-200" : "border-amber-200"
+                                      }`}
+                                    >
+                                      <p className={`font-bold ${isUnderReview ? "text-blue-900" : "text-amber-800"}`}>
+                                        3. Gửi trả mẫu cũ
+                                      </p>
+                                      <p className={`text-[11px] ${isUnderReview ? "text-blue-700" : "text-amber-700"}`}>
+                                        {isUnderReview ? "Đã gửi ảnh · Chờ shop nhận" : "Chưa gửi ảnh trả mẫu cũ"}
+                                      </p>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+
+                          {resolvedExchanges.length > 0 && (
+                            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs space-y-2">
+                              <p className="font-bold text-emerald-900">
+                                Lịch sử đổi mẫu ({resolvedExchanges.length})
+                              </p>
+                              <div className="space-y-1.5">
+                                {resolvedExchanges.map((entry) => {
+                                  const oldLabel = entry.oldItem
+                                    ? `${entry.oldItem.garmentName}${entry.oldItem.sizeLabel ? ` · Size ${entry.oldItem.sizeLabel}` : ""}${entry.oldItem.assetCode ? ` (${entry.oldItem.assetCode})` : ""}`
+                                    : "Mẫu cũ";
+                                  const entryNewLabel = entry.newItem
+                                    ? `${entry.newItem.garmentName}${entry.newItem.sizeLabel ? ` · Size ${entry.newItem.sizeLabel}` : ""}`
+                                    : currentItemLabel;
+                                  return (
+                                    <div
+                                      key={entry.complaintId}
+                                      className="rounded-lg border border-emerald-200/80 bg-white/85 px-3 py-2 text-[11px] text-stone-700"
+                                    >
+                                      <p className="font-semibold text-emerald-900">
+                                        Đã hoàn tất đổi mẫu &amp; thu hồi mẫu cũ
+                                        {entry.resolvedAt
+                                          ? ` · ${new Date(entry.resolvedAt).toLocaleString("vi-VN")}`
+                                          : ""}
+                                      </p>
+                                      <p className="mt-0.5">
+                                        Mẫu cũ: <strong>{oldLabel}</strong>
+                                        {entryNewLabel ? (
+                                          <>
+                                            {" "}→ Đã đổi sang: <strong>{entryNewLabel}</strong>
+                                          </>
+                                        ) : null}
+                                      </p>
+                                      {entry.resolvedNote && (
+                                        <p className="mt-0.5 text-stone-500">Ghi chú: {entry.resolvedNote}</p>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })()}
@@ -1208,44 +1433,33 @@ export default function CustomerDashboardPage() {
                     {/* Handover summary component */}
                     <HandoverSummary handover={activeBooking.handover} compact />
 
-                    {/* Nhắc khách hàng đang thuê có thể chụp ảnh/quay video Lớp 2 trước khi gửi trả */}
+                    {/* Nhắc khách hàng đang thuê có thể chụp ảnh/quay video Lớp 2 trước khi gửi trả cuối kỳ */}
                     {(() => {
-                      const activeExchangeComplaint = (activeBooking.complaints ?? []).find(
+                      const activeExchangeReturn = (activeBooking.complaints ?? []).find(
                         (c) =>
                           c.resolutionOption === "exchange" &&
-                          (c.status === "open" || c.status === "awaiting_return" || c.status === "under_review"),
+                          (c.status === "awaiting_return" || c.status === "under_review"),
                       );
-                      const isExchangeReturn = Boolean(activeExchangeComplaint);
-                      const activeEvidence = isExchangeReturn
-                        ? activeBooking.exchangeReturnEvidence
-                        : activeBooking.returnEvidence;
+                      // Lớp 2 chỉ dành cho trả đồ cuối kỳ (renting / overdue).
+                      // Nếu đơn đang có yêu cầu thu hồi mẫu cũ chưa xong thì tránh hiển thị nhầm sang Lớp 2.
                       if (
-                        activeBooking.status !== "renting" &&
-                        activeBooking.status !== "overdue" &&
-                        !(
-                          (activeBooking.status === "delivering" || activeBooking.status === "ready_for_pickup") &&
-                          isExchangeReturn
-                        )
+                        activeExchangeReturn ||
+                        (activeBooking.status !== "renting" && activeBooking.status !== "overdue")
                       ) {
                         return null;
                       }
+                      const finalReturnEvidence = activeBooking.returnEvidence;
                       return (
                         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <p className="font-bold text-emerald-900">
-                                {isExchangeReturn
-                                  ? `Lớp 2 · Bằng chứng gửi trả mẫu cũ (${activeEvidence?.images?.length ?? 0}/10)`
-                                  : `Lớp 2 · Bằng chứng trước khi gửi trả (${activeEvidence?.images?.length ?? 0}/10)`}
+                                {`Lớp 2 · Bằng chứng trước khi gửi trả cuối kỳ (${finalReturnEvidence?.images?.length ?? 0}/10)`}
                               </p>
                               <p className="mt-0.5 text-[11px] text-emerald-800">
-                                {activeEvidence?.images?.length
-                                  ? isExchangeReturn
-                                    ? "Đã lưu ảnh/video gửi trả mẫu cũ. Bạn có thể xem hoặc cập nhật thêm trước khi shop xác nhận nhận kiện."
-                                    : "Đã lưu ảnh/video gửi trả. Bạn có thể xem hoặc cập nhật thêm bằng Webcam, Camera ĐT hoặc tải file trước khi shop nhận kiện."
-                                  : isExchangeReturn
-                                    ? "Trước khi gửi trả mẫu cũ về shop để đổi mẫu, hãy chụp ảnh hoặc quay video hiện trạng mẫu cũ & gói hàng niêm phong."
-                                    : "Trước khi gửi trả đồ, hãy chụp ảnh hoặc quay video toàn cảnh trang phục + phụ kiện & gói hàng niêm phong để bảo vệ quyền lợi của bạn."}
+                                {finalReturnEvidence?.images?.length
+                                  ? "Đã lưu ảnh/video gửi trả cuối kỳ. Bạn có thể xem hoặc cập nhật thêm bằng Webcam, Camera ĐT hoặc tải file trước khi shop nhận kiện."
+                                  : "Trước khi gửi trả đồ cuối kỳ thuê, hãy chụp ảnh hoặc quay video toàn cảnh trang phục + phụ kiện & gói hàng niêm phong để bảo vệ quyền lợi của bạn."}
                               </p>
                             </div>
                             <button
@@ -1255,13 +1469,9 @@ export default function CustomerDashboardPage() {
                             >
                               <PackageOpen className="h-3.5 w-3.5" />
                               <span>
-                                {activeEvidence?.images?.length
-                                  ? isExchangeReturn
-                                    ? "Xem / Cập nhật trả mẫu cũ"
-                                    : "Xem / Cập nhật Lớp 2"
-                                  : isExchangeReturn
-                                    ? "Chụp ảnh gửi trả mẫu cũ"
-                                    : "Chụp ảnh / Quay video Lớp 2"}
+                                {finalReturnEvidence?.images?.length
+                                  ? "Xem / Cập nhật Lớp 2"
+                                  : "Chụp ảnh / Quay video Lớp 2"}
                               </span>
                             </button>
                           </div>
@@ -1366,19 +1576,16 @@ export default function CustomerDashboardPage() {
                         const activeExchangeComplaint = (activeBooking.complaints ?? []).find(
                           (c) =>
                             c.resolutionOption === "exchange" &&
-                            (c.status === "open" || c.status === "awaiting_return" || c.status === "under_review"),
+                            (c.status === "awaiting_return" || c.status === "under_review"),
                         );
                         const isExchangeReturn = Boolean(activeExchangeComplaint);
                         const activeEvidence = isExchangeReturn
                           ? activeBooking.exchangeReturnEvidence
                           : activeBooking.returnEvidence;
                         const canOpenReturnEvidence =
+                          isExchangeReturn ||
                           activeBooking.status === "renting" ||
-                          activeBooking.status === "overdue" ||
-                          (activeBooking.status === "delivering" &&
-                            (activeBooking.complaints ?? []).some(
-                              (c) => c.status === "open" || c.status === "awaiting_return" || c.status === "under_review",
-                            ));
+                          activeBooking.status === "overdue";
                         if (!canOpenReturnEvidence) return null;
                         return (
                           <button

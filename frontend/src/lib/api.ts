@@ -509,7 +509,28 @@ export type BookingResponse = {
     sizeLabel: string | null;
     assetCode: string | null;
     imageUrl: string | null;
+    swapped?: boolean;
   } | null;
+  exchangeHistory?: Array<{
+    complaintId: string;
+    category: string;
+    status: string;
+    faultParty: string;
+    resolvedNote: string | null;
+    createdAt: string | null;
+    resolvedAt: string | null;
+    swapped: boolean;
+    oldItem: {
+      garmentName: string;
+      sizeLabel: string | null;
+      assetCode: string | null;
+      imageUrl: string | null;
+    } | null;
+    newItem?: {
+      garmentName: string;
+      sizeLabel: string | null;
+    } | null;
+  }>;
   deliveredAt?: string | null;
   confirmedAt?: string | null;
   complaints?: Array<{
@@ -880,6 +901,21 @@ export type BookingComplaintResponse = {
       depositAmount: number;
     }>;
     layer1HandoverImages?: string[];
+    exchangeComparison?: {
+      swapped: boolean;
+      oldItem: {
+        garmentName: string;
+        sizeLabel: string | null;
+        assetCode: string | null;
+      };
+      newItem?: {
+        garmentName: string;
+        sizeLabel: string | null;
+        assetCode: string | null;
+      } | null;
+      chargeAmount: number;
+      creditAmount: number;
+    } | null;
     layer2ReturnEvidence?: {
       images: string[];
       customerSubmittedAt: string | null;

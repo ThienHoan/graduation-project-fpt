@@ -94,13 +94,23 @@ export class BookingComplaintsService {
       }
 
       if (DELIVERY_COMPLAINT_CATEGORIES.has(dto.category)) {
-        const previousDeliveryComplaint = booking.complaints.find((c) =>
-          DELIVERY_COMPLAINT_CATEGORIES.has(c.category),
+        const openDeliveryComplaint = booking.complaints.find(
+          (c) =>
+            DELIVERY_COMPLAINT_CATEGORIES.has(c.category) &&
+            (OPEN_COMPLAINT_STATUSES as readonly string[]).includes(c.status),
         );
-        if (previousDeliveryComplaint) {
+        if (openDeliveryComplaint) {
           throw new ConflictException(
-            "Mỗi đơn thuê chỉ được gửi tối đa 1 khiếu nại giao nhận.",
+            "Đơn thuê này đang có khiếu nại giao nhận chưa xử lý xong.",
           );
+        }
+        if (dto.category === "not_liked") {
+          const previousNotLiked = booking.complaints.find((c) => c.category === "not_liked");
+          if (previousNotLiked) {
+            throw new ConflictException(
+              "Mỗi đơn thuê chỉ được gửi tối đa 1 lần khiếu nại không ưng ý / đổi ý.",
+            );
+          }
         }
       }
 
@@ -359,6 +369,26 @@ export class BookingComplaintsService {
               },
             },
             deliveryRecords: { orderBy: { createdAt: "desc" } },
+            incidents: {
+              where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
+              orderBy: { detectedAt: "desc" },
+              take: 5,
+            },
+            complaints: {
+              where: { resolutionOption: "exchange" },
+              orderBy: { createdAt: "desc" },
+              select: { id: true, resolutionOption: true, createdAt: true },
+            },
+            changeRequests: {
+              where: { status: "applied" },
+              orderBy: { appliedAt: "desc" },
+              take: 10,
+              select: { id: true, selection: true, appliedAt: true },
+            },
+            adjustments: {
+              orderBy: { createdAt: "desc" },
+              take: 10,
+            },
             inspections: {
               include: {
                 photos: true,
@@ -1091,6 +1121,78 @@ export class BookingComplaintsService {
                 }))
               : [],
             layer1HandoverImages,
+            exchangeComparison: (() => {
+              if (row.resolutionOption !== "exchange") return null;
+              const incidents: any[] = booking.incidents ?? [];
+              const matched =
+                incidents.find((inc: any) => (inc.snapshot as any)?.complaintId === row.id) ??
+                incidents[0];
+              if (!matched) return null;
+              const snap = (matched.snapshot ?? {}) as Record<string, unknown>;
+              const swapped = matched.status === "resolved" && matched.resolution === "replaced";
+
+              const changeRequests: any[] = booking.changeRequests ?? [];
+              const matchedCr = matched.changeRequestId
+                ? changeRequests.find((cr: any) => cr.id === matched.changeRequestId) ?? null
+                : null;
+              const crReplacements = Array.isArray((matchedCr?.selection as any)?.replacements)
+                ? ((matchedCr.selection as any).replacements as Array<Record<string, unknown>>)
+                : [];
+              const crReplacement =
+                crReplacements.find((r) => r.incidentId === matched.id) ?? crReplacements[0] ?? null;
+
+              let newItem: { garmentName: string; sizeLabel: string | null; assetCode: string | null } | null = null;
+              if (swapped) {
+                if (crReplacement?.name || crReplacement?.sizeLabel) {
+                  newItem = {
+                    garmentName: (crReplacement.name as string) ?? "Mẫu mới",
+                    sizeLabel: (crReplacement.sizeLabel as string | null) ?? null,
+                    assetCode: null,
+                  };
+                } else {
+                  const exchangeComplaints: any[] = booking.complaints ?? [];
+                  const idx = exchangeComplaints.findIndex((c: any) => c.id === row.id);
+                  const newerComplaint = idx > 0 ? exchangeComplaints[idx - 1] : null;
+                  const newerIncident = newerComplaint
+                    ? incidents.find((inc: any) => (inc.snapshot as any)?.complaintId === newerComplaint.id) ?? null
+                    : null;
+                  if (newerIncident) {
+                    const nSnap = (newerIncident.snapshot ?? {}) as Record<string, unknown>;
+                    newItem = {
+                      garmentName: (nSnap.garmentName as string) ?? (nSnap.name as string) ?? "Mẫu mới",
+                      sizeLabel: (nSnap.sizeLabel as string | null) ?? null,
+                      assetCode: (nSnap.assetCode as string | null) ?? newerIncident.assetCode ?? null,
+                    };
+                  } else if (Array.isArray(booking.items) && booking.items[0]) {
+                    const cur = booking.items[0];
+                    newItem = {
+                      garmentName: cur.garment_sizes?.garments?.name ?? "Trang phục",
+                      sizeLabel: cur.garment_sizes?.size_label ?? null,
+                      assetCode: cur.garmentAsset?.assetCode ?? null,
+                    };
+                  }
+                }
+              }
+
+              const adjustments: any[] = booking.adjustments ?? [];
+              const chargeAmount = adjustments
+                .filter((a: any) => a.direction === "charge")
+                .reduce((sum: number, a: any) => sum + Number(a.amount ?? 0), 0);
+              const creditAmount = adjustments
+                .filter((a: any) => a.direction === "credit")
+                .reduce((sum: number, a: any) => sum + Number(a.amount ?? 0), 0);
+              return {
+                swapped,
+                oldItem: {
+                  garmentName: (snap.garmentName as string) ?? (snap.name as string) ?? "Mẫu cũ",
+                  sizeLabel: (snap.sizeLabel as string | null) ?? null,
+                  assetCode: (snap.assetCode as string | null) ?? matched.assetCode ?? null,
+                },
+                newItem,
+                chargeAmount,
+                creditAmount,
+              };
+            })(),
             layer2ReturnEvidence: returnRecord
               ? {
                   images: Array.isArray(returnRecord.returnImages) ? returnRecord.returnImages : [],

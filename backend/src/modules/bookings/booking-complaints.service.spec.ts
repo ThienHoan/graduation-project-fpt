@@ -324,6 +324,36 @@ describe("BookingComplaintsService & Shipping Exclusion Logic", () => {
     ).rejects.toThrow(/tối đa 1 (lần|khiếu nại giao nhận)/i);
   });
 
+  it("allows objective delivery complaint (delivery_damage) after resolved not_liked exchange", async () => {
+    const { service } = createHarness({
+      booking: {
+        id: BOOKING_ID,
+        customerId: CUSTOMER_ID,
+        status: BookingStatus.renting,
+        pickupMethod: "delivery",
+        confirmedAt: new Date(Date.now() - 5 * 60 * 1000),
+        items: [],
+        deliveryRecords: [{ method: "delivery", deliveredAt: new Date(Date.now() - 10 * 60 * 1000) }],
+        complaints: [{ id: "old-c", category: "not_liked", resolutionOption: "exchange", status: "resolved" }],
+        inspections: [],
+      },
+    });
+
+    const result = await service.createComplaint(
+      { id: CUSTOMER_ID, role: AppRole.customer },
+      BOOKING_ID,
+      {
+        category: "delivery_damage",
+        resolutionOption: "exchange",
+        description: "Mẫu đổi giao tới bị rách ở đường may vai",
+        evidenceImages: [evidenceUrl(CUSTOMER_ID)],
+      },
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.data?.category).toBe("delivery_damage");
+  });
+
   it("transitions InspectionSession to disputed on penalty_dispute within 24h", async () => {
     const { service, updatedSessions } = createHarness({
       booking: {

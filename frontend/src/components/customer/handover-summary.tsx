@@ -118,7 +118,7 @@ export function HandoverSummary({ handover, compact = false }: Props) {
         </div>
         {isTwoPhaseDelivery && (
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-stone-500">Nhân viên xuất kho (Pha 1)</p>
+            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-stone-500">Nhân viên xuất kho</p>
             <p className="mt-1 font-medium text-ink">
               {handover.preparedBy ?? "—"}
               {preparedAt ? ` · ${preparedAt}` : ""}
@@ -184,7 +184,7 @@ export function HandoverSummary({ handover, compact = false }: Props) {
         <div className="mt-5">
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-stone-500">
             {isTwoPhaseDelivery
-              ? "Ảnh trang phục & phụ kiện trước khi đóng gói (Pha 1)"
+              ? "Ảnh trang phục & phụ kiện lúc xuất kho"
               : "Ảnh tại thời điểm bàn giao"}
           </p>
           <div className="mt-3 flex flex-wrap gap-3">
@@ -223,7 +223,7 @@ export function HandoverSummary({ handover, compact = false }: Props) {
       {!compact && deliveryPackageImages.length > 0 && (
         <div className="mt-5">
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-stone-500">
-            Ảnh kiện hàng lúc Shipper giao khách (Pha 2)
+            Ảnh kiện hàng lúc Shipper giao khách
           </p>
           <div className="mt-3 flex flex-wrap gap-3">
             {deliveryPackageImages.map((image, index) => (

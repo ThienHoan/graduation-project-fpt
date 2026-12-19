@@ -275,7 +275,7 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
         <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-sand bg-white px-6 py-5">
           <div>
             <h2 id="handover-title" className="text-3xl text-ink">
-              {isDeliveryPhase2 ? "Xác nhận giao kiện hàng (Pha 2)" : "Biên bản bàn giao"}
+              {isDeliveryPhase2 ? "Xác nhận giao kiện tận tay khách" : "Biên bản bàn giao"}
             </h2>
             <p className="mt-1 text-sm text-stone-500">
               Đơn {booking.id.slice(0, 8).toUpperCase()} · {booking.customerName ?? "Khách hàng"}
@@ -301,7 +301,7 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
                   <div className="flex items-center gap-2">
                     <PackageCheck className="h-4 w-4 text-emerald-700" />
                     <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-900">
-                      Pha 1 · Kho đã kiểm đồ &amp; niêm phong
+                      Bước xuất kho · Kho đã kiểm đồ &amp; niêm phong
                     </h3>
                   </div>
                   <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">

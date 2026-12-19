@@ -23,8 +23,8 @@ export const RETURN_PACKAGE_CONDITION_LABELS: Record<ReturnPackageCondition, str
 /** Tình trạng kiện cho thấy rủi ro hư hỏng nằm ngoài khách (vận chuyển). */
 export const SUSPICIOUS_RETURN_PACKAGE_CONDITIONS: readonly ReturnPackageCondition[] = ["damaged", "tampered"];
 
-/** Ít nhất 2 ảnh: (1) tem/nhãn vận đơn + niêm phong, (2) toàn cảnh kiện chưa mở. */
-export const RETURN_PACKAGE_MIN_IMAGES = 2;
+/** Tối thiểu 1 ảnh/video rõ tem/nhãn vận đơn, niêm phong và toàn cảnh kiện chưa mở. */
+export const RETURN_PACKAGE_MIN_IMAGES = 1;
 
 type ReturnRecordLike = {
   packageCondition?: string | null;

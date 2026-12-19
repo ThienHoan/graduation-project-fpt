@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ProtectedPage } from "@/components/auth/protected-page";
 import { useAuth } from "@/components/auth/auth-provider";
 import { CustomerNavbar } from "@/components/customer/navbar";
 import { CustomerFooter } from "@/components/customer/footer";
 import { getMyIncidents } from "@/lib/api";
+import { useRealtimeInvalidation } from "@/lib/use-realtime-invalidation";
 import {
   AlertTriangle,
   Calendar,
@@ -40,18 +41,20 @@ export default function CustomerDashboardLayout({ children }: { children: ReactN
   const { user, signOut } = useAuth();
   const [incidentCount, setIncidentCount] = useState(0);
 
+  const refreshIncidentCount = useCallback(async () => {
+    const res = await getMyIncidents().catch(() => null);
+    if (res?.success && res.data) {
+      setIncidentCount(res.data.count);
+    }
+  }, []);
+
   // Badge cạnh tab "Sự cố" = số ĐƠN đang có sự cố. Tải lại mỗi lần đổi trang
-  // (đặc biệt khi quay về từ cổng PayOS) để không hiện số cũ.
+  // và cập nhật realtime ngay khi Quản lý duyệt đổi mẫu hoặc có sự cố mới.
   useEffect(() => {
-    let active = true;
-    void getMyIncidents().then((res) => {
-      if (!active) return;
-      setIncidentCount(res.success && res.data ? res.data.count : 0);
-    });
-    return () => {
-      active = false;
-    };
-  }, [pathname]);
+    void refreshIncidentCount();
+  }, [pathname, refreshIncidentCount]);
+
+  useRealtimeInvalidation({ bookings: refreshIncidentCount });
 
   const displayName = user?.fullName ?? user?.email ?? "Khách hàng";
   const userInitial = displayName.charAt(0).toUpperCase();
