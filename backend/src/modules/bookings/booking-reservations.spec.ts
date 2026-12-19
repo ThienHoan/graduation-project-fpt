@@ -1,16 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import { AssetStatus, BookingStatus } from "@prisma/client";
-import { assertAssetScheduleAvailable, cancelBookingTx, releaseBookingAssets, transitionBookingAssets } from "./booking-reservations";
+import { assertAssetScheduleAvailable, cancelBookingTx, claimAccessoryBookingAssets, releaseBookingAssets, transitionAccessoryBookingAssets, transitionBookingAssets } from "./booking-reservations";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const day = (value: string) => new Date(`${value}T00:00:00.000Z`);
 const booking = (id: string, status: BookingStatus, from = "2026-01-01", to = "2026-01-03") => ({
   id, status, rentalStartDate: day(from), rentalEndDate: day(to),
 });
+const ACC_ID = "22222222-2222-4222-8222-222222222222";
 function client(overrides: Record<string, unknown> = {}) {
   return {
     garmentAsset: { findUnique: vi.fn().mockResolvedValue({ id: ID, garmentId: "g1", garment_size_id: "s1", status: AssetStatus.available }) },
     bookingItem: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn() },
+    bookingAccessoryItem: { findMany: vi.fn().mockResolvedValue([]) },
+    accessory_assets: {
+      findUnique: vi.fn().mockResolvedValue({ id: ACC_ID, accessory_id: "acc1", status: AssetStatus.available }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
     bookingChangeHold: { findMany: vi.fn().mockResolvedValue([]) },
     ...overrides,
   } as any;
@@ -82,6 +88,60 @@ describe("booking reservation helper", () => {
     });
     await transitionBookingAssets(tx, "b1", AssetStatus.reserved, AssetStatus.damaged);
     expect(tx.garmentAsset.updateMany).toHaveBeenCalledWith({ where: { id: ID, status: AssetStatus.reserved }, data: { status: AssetStatus.damaged } });
+  });
+
+  it("claimAccessoryBookingAssets: available → reserved ở bước preparing", async () => {
+    const tx = client({
+      booking: { findUnique: vi.fn().mockResolvedValue({ id: "b1", status: BookingStatus.preparing, rentalStartDate: day("2026-01-01"), rentalEndDate: day("2026-01-03") }) },
+      bookingAccessoryItem: {
+        findMany: vi.fn(async (args: any) =>
+          args?.where?.accessoryAssetId
+            ? [{ id: "ai1", bookingId: "b1", accessoryAssetId: ACC_ID, accessoryId: "acc1", booking: booking("b1", BookingStatus.preparing) }]
+            : [{ id: "ai1", bookingId: "b1", accessoryAssetId: ACC_ID, accessoryId: "acc1" }],
+        ),
+      },
+    });
+    await claimAccessoryBookingAssets(tx, "b1");
+    expect(tx.accessory_assets.updateMany).toHaveBeenCalledWith({
+      where: { id: ACC_ID, status: AssetStatus.available },
+      data: { status: AssetStatus.reserved },
+    });
+  });
+
+  it("transitionAccessoryBookingAssets: reserved → rented khi bàn giao", async () => {
+    const tx = client({
+      booking: { findUnique: vi.fn().mockResolvedValue({ id: "b1", status: BookingStatus.ready_for_pickup, accessoryItems: [{ id: "ai1", accessoryAssetId: ACC_ID }] }) },
+      accessory_assets: {
+        findUnique: vi.fn().mockResolvedValue({ id: ACC_ID, accessory_id: "acc1", status: AssetStatus.reserved }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      bookingAccessoryItem: {
+        findMany: vi.fn().mockResolvedValue([{ id: "ai1", bookingId: "b1", accessoryAssetId: ACC_ID, booking: booking("b1", BookingStatus.ready_for_pickup) }]),
+      },
+    });
+    await transitionAccessoryBookingAssets(tx, "b1", [AssetStatus.reserved, AssetStatus.available], AssetStatus.rented);
+    expect(tx.accessory_assets.updateMany).toHaveBeenCalledWith({
+      where: { id: ACC_ID, status: { in: [AssetStatus.reserved, AssetStatus.available] } },
+      data: { status: AssetStatus.rented },
+    });
+  });
+
+  it("transitionAccessoryBookingAssets: rented/available → inspection_pending khi trả đồ (kể cả dữ liệu cũ available)", async () => {
+    const tx = client({
+      booking: { findUnique: vi.fn().mockResolvedValue({ id: "b1", status: BookingStatus.overdue, accessoryItems: [{ id: "ai1", accessoryAssetId: ACC_ID }] }) },
+      accessory_assets: {
+        findUnique: vi.fn().mockResolvedValue({ id: ACC_ID, accessory_id: "acc1", status: AssetStatus.available }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
+      bookingAccessoryItem: {
+        findMany: vi.fn().mockResolvedValue([{ id: "ai1", bookingId: "b1", accessoryAssetId: ACC_ID, booking: booking("b1", BookingStatus.overdue) }]),
+      },
+    });
+    await transitionAccessoryBookingAssets(tx, "b1", [AssetStatus.rented, AssetStatus.available], AssetStatus.inspection_pending);
+    expect(tx.accessory_assets.updateMany).toHaveBeenCalledWith({
+      where: { id: ACC_ID, status: { in: [AssetStatus.rented, AssetStatus.available] } },
+      data: { status: AssetStatus.inspection_pending },
+    });
   });
 
   it("rejects quarantine for a non-rejected handover", async () => {

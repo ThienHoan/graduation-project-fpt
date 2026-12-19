@@ -23,6 +23,38 @@ async function activeAssignments(client: Prisma.TransactionClient, assetId: stri
   });
 }
 
+type AccessoryAssignment = {
+  id: string;
+  bookingId: string;
+  accessoryAssetId: string | null;
+  booking: { id: string; status: BookingStatus; rentalStartDate: Date; rentalEndDate: Date };
+};
+
+async function activeAccessoryAssignments(
+  client: Prisma.TransactionClient,
+  assetId: string,
+): Promise<AccessoryAssignment[]> {
+  return client.bookingAccessoryItem.findMany({
+    where: { accessoryAssetId: assetId, booking: { status: { notIn: INVENTORY_RELEASED_STATUSES } } },
+    select: {
+      id: true,
+      bookingId: true,
+      accessoryAssetId: true,
+      booking: { select: { id: true, status: true, rentalStartDate: true, rentalEndDate: true } },
+    },
+  });
+}
+
+/** Mirror của `physicalOwners` cho accessory asset (assignment qua bookingAccessoryItem). */
+function accessoryPhysicalOwners(status: AssetStatus, assignments: AccessoryAssignment[]): string[] {
+  if (status !== AssetStatus.reserved && status !== AssetStatus.rented) return [];
+  const physical = assignments.filter(({ booking }) => PHYSICAL_HOLD_STATUSES.includes(booking.status));
+  const candidates = status === AssetStatus.rented
+    ? physical.filter(({ booking }) => booking.status === BookingStatus.renting || booking.status === BookingStatus.overdue)
+    : physical.length ? physical : assignments;
+  return [...new Set(candidates.map((item) => item.bookingId))];
+}
+
 /** No owner column exists. Physical workflow states take precedence over future
  * schedules. A legacy reserved asset with exactly one pre-preparing booking is
  * owned by that booking; multiple possible owners must fail closed. */
@@ -231,6 +263,59 @@ export async function claimBookingAssets(client: Prisma.TransactionClient, booki
     });
     if (claimed.count !== 1) throw new ConflictException("Asset đã được đơn khác giữ.");
   }
+  await claimAccessoryBookingAssets(client, bookingId);
+}
+
+/**
+ * Giữ chỗ accessory asset đã gán của đơn (mirror claim garment ở trên): ở bước
+ * preparing, accessory asset chuyển `available → reserved` và kiểm lịch trùng
+ * như garment. Trước đây accessory asset không bao giờ rời `available` trong
+ * suốt vòng thuê nên kho không phân biệt được đang giữ/đang thuê/chờ kiểm.
+ */
+export async function claimAccessoryBookingAssets(
+  client: Prisma.TransactionClient,
+  bookingId: string,
+): Promise<void> {
+  const rows = (await client.bookingAccessoryItem?.findMany({
+    where: { bookingId, accessoryAssetId: { not: null } },
+    select: { id: true, accessoryAssetId: true, accessoryId: true },
+  })) ?? [];
+  if (rows.length === 0) return;
+
+  const booking = await client.booking.findUnique({
+    where: { id: bookingId },
+    select: { rentalStartDate: true, rentalEndDate: true },
+  });
+  if (!booking) throw new ConflictException("Booking không còn tồn tại.");
+
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const assetId = row.accessoryAssetId;
+    if (!assetId || seen.has(assetId)) continue;
+    seen.add(assetId);
+    const asset = await client.accessory_assets.findUnique({ where: { id: assetId } });
+    if (!asset) throw new ConflictException("Accessory asset không còn tồn tại.");
+    if (asset.status === AssetStatus.reserved) {
+      const assignments = await activeAccessoryAssignments(client, assetId);
+      if (accessoryPhysicalOwners(asset.status, assignments).includes(bookingId)) continue;
+    }
+    if (asset.status !== AssetStatus.available) {
+      throw new ConflictException("Accessory asset không còn khả dụng để giữ.");
+    }
+    await assertAccessoryAssetScheduleAvailable(client, {
+      assetId,
+      bookingId,
+      accessoryItemId: row.id,
+      accessoryId: row.accessoryId,
+      startDay: booking.rentalStartDate,
+      endDay: booking.rentalEndDate,
+    });
+    const claimed = await client.accessory_assets.updateMany({
+      where: { id: assetId, status: AssetStatus.available },
+      data: { status: AssetStatus.reserved },
+    });
+    if (claimed.count !== 1) throw new ConflictException("Accessory asset đã được đơn khác giữ.");
+  }
 }
 
 /** Release one of this booking's reserved physical holds, BEFORE removing/replacing
@@ -265,6 +350,96 @@ export async function releaseBookingAssets(client: Prisma.TransactionClient, boo
   const ids = new Set(items.map((item) => item.garmentAssetId).filter((id): id is string => Boolean(id)));
   for (const assetId of ids) {
     await releaseBookingAsset(client, bookingId, assetId);
+  }
+  const accessoryRows = (await client.bookingAccessoryItem?.findMany({
+    where: { bookingId, accessoryAssetId: { not: null } },
+    select: { accessoryAssetId: true },
+  })) ?? [];
+  const accessoryIds = new Set(
+    accessoryRows.map((row) => row.accessoryAssetId).filter((id): id is string => Boolean(id)),
+  );
+  for (const assetId of accessoryIds) {
+    await releaseAccessoryBookingAsset(client, bookingId, assetId);
+  }
+}
+
+/** Mirror của `releaseBookingAsset` cho accessory asset: nhả `reserved → available`
+ * khi hủy/đổi mẫu/bỏ món, chỉ khi đơn này là chủ giữ đồ vật lý. */
+export async function releaseAccessoryBookingAsset(
+  client: Prisma.TransactionClient,
+  bookingId: string,
+  assetId: string,
+): Promise<void> {
+  const asset = await client.accessory_assets.findUnique({ where: { id: assetId } });
+  if (!asset || asset.status !== AssetStatus.reserved) return;
+  const assignments = await activeAccessoryAssignments(client, assetId);
+  if (!accessoryPhysicalOwners(asset.status, assignments).includes(bookingId)) return;
+  const otherPhysical = assignments.filter(({ booking }) =>
+    booking.id !== bookingId && PHYSICAL_HOLD_STATUSES.includes(booking.status)
+  );
+  if (otherPhysical.length > 0) return;
+  const released = await client.accessory_assets.updateMany({
+    where: { id: assetId, status: AssetStatus.reserved }, data: { status: AssetStatus.available },
+  });
+  if (released.count !== 1) throw new ConflictException("Accessory asset đã thay đổi; không thể giải phóng giữ đồ.");
+}
+
+/**
+ * Chuyển trạng thái accessory asset của đơn ở mốc bàn giao/trả đồ (mirror
+ * `transitionBookingAssets` cho garment):
+ * - Bàn giao: `reserved|available → rented` (available là dữ liệu cũ trước khi
+ *   accessory được claim ở bước preparing).
+ * - Trả đồ: `rented|available → inspection_pending` để kho hiện "Chờ kiểm tra".
+ * Chỉ áp dụng khi đơn này là chủ giữ đồ vật lý của asset.
+ */
+export async function transitionAccessoryBookingAssets(
+  client: Prisma.TransactionClient,
+  bookingId: string,
+  fromStatuses: AssetStatus[],
+  to: AssetStatus,
+): Promise<void> {
+  const toRented = to === AssetStatus.rented;
+  if (!toRented && to !== AssetStatus.inspection_pending) {
+    throw new BadRequestException("Invalid accessory asset transition.");
+  }
+  if (!client.booking?.findUnique) return;
+  const booking = await client.booking.findUnique({
+    where: { id: bookingId },
+    include: { accessoryItems: true },
+  });
+  if (!booking) throw new BadRequestException("Booking not found.");
+  const rows = (booking.accessoryItems ?? []).filter((row) => Boolean(row.accessoryAssetId));
+  if (rows.length === 0) return;
+
+  const allowed: BookingStatus[] = toRented
+    ? [BookingStatus.ready_for_pickup, BookingStatus.delivering]
+    : [BookingStatus.renting, BookingStatus.overdue, BookingStatus.delivering];
+  if (!allowed.includes(booking.status)) {
+    throw new ConflictException("Booking không ở bước bàn giao/trả đồ hợp lệ.");
+  }
+
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const assetId = row.accessoryAssetId as string;
+    if (seen.has(assetId)) continue;
+    seen.add(assetId);
+    const asset = await client.accessory_assets.findUnique({ where: { id: assetId } });
+    if (!asset) throw new ConflictException("Accessory asset không còn tồn tại.");
+    if (!fromStatuses.includes(asset.status)) {
+      throw new ConflictException("Booking không sở hữu physical hold của accessory asset này.");
+    }
+    const assignments = await activeAccessoryAssignments(client, assetId);
+    const owned = asset.status === AssetStatus.available
+      ? assignments.some((a) => a.bookingId === bookingId)
+      : accessoryPhysicalOwners(asset.status, assignments).includes(bookingId);
+    if (!owned) {
+      throw new ConflictException("Booking không sở hữu physical hold của accessory asset này.");
+    }
+    const changed = await client.accessory_assets.updateMany({
+      where: { id: assetId, status: { in: fromStatuses } },
+      data: { status: to },
+    });
+    if (changed.count !== 1) throw new ConflictException("Accessory asset đã được thay đổi bởi thao tác khác.");
   }
 }
 

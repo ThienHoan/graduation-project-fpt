@@ -1593,6 +1593,10 @@ describe("BookingsService.advanceStatus accessories", () => {
         findUniqueOrThrow: vi.fn(),
       },
       bookingAccessoryItem: { findMany: vi.fn().mockResolvedValue(accessories) },
+      accessory_assets: {
+        findUnique: vi.fn().mockResolvedValue({ id: ASSET_ID, accessory_id: "acc-model", status: "available" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      },
       bookingChangeHold: { findMany: vi.fn().mockResolvedValue([]) },
       garmentAsset: {
         findUnique: vi.fn().mockResolvedValue({ id: ASSET_ID, status: "available" }),
