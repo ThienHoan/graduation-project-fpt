@@ -54,6 +54,7 @@ import {
   assertAccessoryAssetScheduleAvailable,
   assertAssetScheduleAvailable,
   cancelBookingTx,
+  releaseAccessoryBookingAsset,
   releaseBookingAsset,
   STAFF_CANCELLABLE_STATUSES,
 } from "./booking-reservations";
@@ -1278,6 +1279,13 @@ export class BookingChangeRequestsService {
     const previousItems = holdsPhysicalAssets
       ? await tx.bookingItem.findMany({ where: { bookingId }, select: { id: true, garmentAssetId: true } })
       : [];
+    // Đọc TRƯỚC khi xóa dòng phụ kiện bị bỏ (bước ngay dưới) để còn asset cũ mà nhả/giữ kiểm tra.
+    const previousAccessoryItems = holdsPhysicalAssets
+      ? await tx.bookingAccessoryItem.findMany({
+          where: { bookingId },
+          select: { id: true, accessoryAssetId: true },
+        })
+      : [];
 
     // Dòng phụ kiện bị bỏ không còn giữ chiếc vật lý. Xoá TRƯỚC khi xác thực
     // hold để chiếc đang gắn với dòng bị bỏ có thể được dùng cho dòng thêm mới
@@ -1334,6 +1342,21 @@ export class BookingChangeRequestsService {
           });
         } else {
           await releaseBookingAsset(tx, bookingId, row.garmentAssetId);
+        }
+      }
+      // Accessory cũ của dòng bị thay/bỏ: khiếu nại giao nhận thì về kiểm tra,
+      // đổi thường thì nhả giữ chỗ như garment asset cũ.
+      const replacedAccessoryItemIds = new Set(accessoryReplacements.map((row) => row.accessoryItemId));
+      for (const row of previousAccessoryItems) {
+        if (!row.accessoryAssetId) continue;
+        if (!replacedAccessoryItemIds.has(row.id) && !removedAccessoryItemIds.includes(row.id)) continue;
+        if (isDeliveryComplaintExchange) {
+          await tx.accessory_assets.updateMany({
+            where: { id: row.accessoryAssetId },
+            data: { status: AssetStatus.inspection_pending },
+          });
+        } else {
+          await releaseAccessoryBookingAsset(tx, bookingId, row.accessoryAssetId);
         }
       }
     }
@@ -1402,6 +1425,11 @@ export class BookingChangeRequestsService {
         .map((row) => row.garmentAssetId)
         .filter((assetId): assetId is string => Boolean(assetId));
       await this.reserveReplacementAssets(tx, replacementAssetIds);
+      const replacementAccessoryAssetIds = [
+        ...accessoryReplacements.map((row) => row.accessoryAssetId),
+        ...addedAccessories.map((row) => row.accessoryAssetId),
+      ].filter((assetId): assetId is string => Boolean(assetId));
+      await this.reserveReplacementAccessoryAssets(tx, replacementAccessoryAssetIds);
     }
 
     const newRentalTotal = Number(frozen.newRentalTotal ?? 0);
@@ -1548,6 +1576,29 @@ export class BookingChangeRequestsService {
         data: { status: AssetStatus.reserved },
       });
       if (claimed.count !== 1) throw new ConflictException("Asset thay thế đã được đơn khác giữ.");
+    }
+  }
+
+  /** Mirror của `reserveReplacementAssets` cho accessory asset thay thế/thêm mới. */
+  private async reserveReplacementAccessoryAssets(
+    tx: Prisma.TransactionClient,
+    assetIds: string[],
+  ): Promise<void> {
+    for (const assetId of assetIds) {
+      const asset = await tx.accessory_assets.findUnique({
+        where: { id: assetId },
+        select: { id: true, status: true },
+      });
+      if (!asset) throw new ConflictException("Accessory asset thay thế không còn tồn tại.");
+      if (asset.status === AssetStatus.reserved) continue;
+      if (asset.status !== AssetStatus.available) {
+        throw new ConflictException("Accessory asset thay thế không còn khả dụng để giữ chỗ.");
+      }
+      const claimed = await tx.accessory_assets.updateMany({
+        where: { id: assetId, status: AssetStatus.available },
+        data: { status: AssetStatus.reserved },
+      });
+      if (claimed.count !== 1) throw new ConflictException("Accessory asset thay thế đã được đơn khác giữ.");
     }
   }
 

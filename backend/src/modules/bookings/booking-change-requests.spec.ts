@@ -237,6 +237,7 @@ function createHarness(options: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     accessory_assets: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       findMany: vi.fn().mockResolvedValue(accessoryAssets),
       findUnique: vi.fn().mockImplementation(async ({ where }: { where: { id: string } }) => {
         const match = accessoryAssets.find((row) => row.id === where.id);

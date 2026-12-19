@@ -27,7 +27,7 @@ import type { SubmitReturnDto } from "./dto/submit-return.dto";
 import type { AuthenticatedUser } from "../auth/auth-user";
 import { loadSizeInventory, parseRentalDateRange, sizeAvailability, sizeAvailabilityCalendar, vietnamToday, loadAccessoryInventory, accessoryAvailability, RENTABLE_ASSET_STATUSES } from "./booking-inventory";
 import { AUTO_ASSIGN_LEAD_DAYS, AUTO_ASSIGNABLE_STATUSES, rankAssetCandidates } from "./booking-auto-assign";
-import { assertAccessoryAssetScheduleAvailable, assertAssetScheduleAvailable, cancelBookingTx, claimBookingAssets, closeOpenIncidentsTx, releaseBookingAssets, transitionBookingAssets, voidPendingCredits, STAFF_CANCELLABLE_STATUSES } from "./booking-reservations";
+import { assertAccessoryAssetScheduleAvailable, assertAssetScheduleAvailable, cancelBookingTx, claimBookingAssets, closeOpenIncidentsTx, releaseBookingAssets, transitionAccessoryBookingAssets, transitionBookingAssets, voidPendingCredits, STAFF_CANCELLABLE_STATUSES } from "./booking-reservations";
 import { readBookingDeliverySnapshot, serializeAddressSnapshot } from "./booking-delivery";
 import { BookingPickupReminderBuilder, type PickupStoreConfig } from "./booking-pickup-reminder.builder";
 import { BookingReturnReminderBuilder, type ReturnStoreConfig } from "./booking-return-reminder.builder";
@@ -1978,8 +1978,10 @@ export class BookingsService {
             data: { status: AssetStatus.inspection_pending },
           });
         }
+        await transitionAccessoryBookingAssets(tx, id, [AssetStatus.rented, AssetStatus.available, AssetStatus.reserved], AssetStatus.inspection_pending);
       } else {
         await transitionBookingAssets(tx, id, AssetStatus.rented, AssetStatus.inspection_pending);
+        await transitionAccessoryBookingAssets(tx, id, [AssetStatus.rented, AssetStatus.available], AssetStatus.inspection_pending);
       }
       const claimed = await tx.booking.updateMany({ where: { id, status: booking.status }, data: { status: BookingStatus.returned } });
       if (claimed.count !== 1) throw new ConflictException("Booking status was already changed by another request.");
@@ -2477,8 +2479,14 @@ export class BookingsService {
         .filter((assetId): assetId is string => Boolean(assetId));
 
       if (targetStatus === BookingStatus.preparing) await claimBookingAssets(tx, id);
-      if (targetStatus === BookingStatus.renting) await transitionBookingAssets(tx, id, AssetStatus.reserved, AssetStatus.rented);
-      if (targetStatus === BookingStatus.returned) await transitionBookingAssets(tx, id, AssetStatus.rented, AssetStatus.inspection_pending);
+      if (targetStatus === BookingStatus.renting) {
+        await transitionBookingAssets(tx, id, AssetStatus.reserved, AssetStatus.rented);
+        await transitionAccessoryBookingAssets(tx, id, [AssetStatus.reserved, AssetStatus.available], AssetStatus.rented);
+      }
+      if (targetStatus === BookingStatus.returned) {
+        await transitionBookingAssets(tx, id, AssetStatus.rented, AssetStatus.inspection_pending);
+        await transitionAccessoryBookingAssets(tx, id, [AssetStatus.rented, AssetStatus.available], AssetStatus.inspection_pending);
+      }
       const isCancelling = targetStatus === BookingStatus.cancelled;
       // §8.2: void credit → release asset → refund → voucher → cancelled + history,
       // dùng chung với `cancel()` và Manager cancel. `cancelBookingTx` tự ghi status +
@@ -3498,6 +3506,7 @@ export class BookingsService {
       if (isConfirmed && booking.status !== BookingStatus.renting) {
         this.validateAssetTransition(AssetStatus.reserved, AssetStatus.rented);
         await transitionBookingAssets(tx, bookingId, AssetStatus.reserved, AssetStatus.rented);
+        await transitionAccessoryBookingAssets(tx, bookingId, [AssetStatus.reserved, AssetStatus.available], AssetStatus.rented);
       }
 
       const claimed = await tx.booking.updateMany({
