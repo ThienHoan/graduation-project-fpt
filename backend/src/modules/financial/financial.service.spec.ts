@@ -39,45 +39,105 @@ describe("FinancialService", () => {
   // Test 5 — Revenue Does NOT Include Deposit
   // ═══════════════════════════════════════════════════════════════════════════
   describe("Revenue excludes deposit", () => {
-    it("should calculate rental revenue separately from deposit", async () => {
-      // Setup: Rental = 500.000, Deposit = 1.000.000
-      prisma.booking.aggregate
-        // First call: revenue aggregation (rentalTotal)
-        .mockResolvedValueOnce({
-          _sum: { rentalTotal: 500_000 },
-          _count: { _all: 1 },
-        })
-        // Second call: deposit received aggregation
-        .mockResolvedValueOnce({
-          _sum: { depositTotal: 1_000_000 },
-        })
-        // Third call: deposit held aggregation
-        .mockResolvedValueOnce({
-          _sum: { depositTotal: 1_000_000 },
-          _count: { _all: 1 },
-        });
+    const paidBooking = (extra: Record<string, unknown> = {}) => ({
+      id: "b",
+      status: BookingStatus.paid,
+      paymentMethod: "payos",
+      createdAt: new Date(),
+      rentalTotal: 500_000,
+      depositTotal: 1_000_000,
+      penaltyTotal: 0,
+      payments: [{ paidAt: new Date(), createdAt: new Date() }],
+      refunds: [],
+      ...extra,
+    });
 
-      // No refunded bookings that are completed without refund
-      prisma.booking.findMany.mockResolvedValue([]);
-      // No refunds
-      prisma.refund.aggregate.mockResolvedValue({ _sum: { amount: 0 }, _count: { _all: 0 } });
-      // No penalties
-      prisma.penalty.aggregate.mockResolvedValue({ _sum: { amount: 0 } });
-      // No transactions
-      prisma.financialTransaction.count.mockResolvedValue(0);
-      // Booking counts
+    function mockCounts() {
       prisma.booking.count
-        .mockResolvedValueOnce(1)  // totalBookings
-        .mockResolvedValueOnce(1)  // paidBookings
+        .mockResolvedValueOnce(1) // totalBookings
+        .mockResolvedValueOnce(1) // paidBookings
         .mockResolvedValueOnce(0); // unpaidBookings
+    }
+
+    it("should calculate rental revenue separately from deposit", async () => {
+      prisma.booking.findMany.mockResolvedValue([paidBooking({ status: BookingStatus.renting })]);
+      mockCounts();
 
       const result = await service.getSummary({});
 
       expect(result.success).toBe(true);
       expect(result.data?.rentalRevenue).toBe(500_000);
-      // Revenue must NOT be 1.500.000
       expect(result.data?.rentalRevenue).not.toBe(1_500_000);
       expect(result.data?.depositReceived).toBe(1_000_000);
+    });
+
+    it("tăng doanh thu và tiền cọc đang giữ ngay khi khách thanh toán (status = paid)", async () => {
+      prisma.booking.findMany.mockResolvedValue([paidBooking()]);
+      mockCounts();
+
+      const result = await service.getSummary({});
+      expect(result.data?.rentalRevenue).toBe(500_000);
+      expect(result.data?.depositHeld).toBe(1_000_000);
+      expect(result.data?.depositHeldCount).toBe(1);
+
+      // Truy vấn phải gồm các trạng thái đã thanh toán nhưng chưa giao đồ và quá hạn
+      const where = prisma.booking.findMany.mock.calls[0][0].where;
+      for (const s of [BookingStatus.paid, BookingStatus.delivering, BookingStatus.overdue, BookingStatus.completed]) {
+        expect(where.status.in).toContain(s);
+      }
+    });
+
+    it("không mất doanh thu khi đơn chuyển sang quá hạn (overdue)", async () => {
+      prisma.booking.findMany.mockResolvedValue([paidBooking({ status: BookingStatus.overdue })]);
+      mockCounts();
+
+      const result = await service.getSummary({});
+      expect(result.data?.rentalRevenue).toBe(500_000);
+      expect(result.data?.depositHeld).toBe(1_000_000);
+    });
+
+    it("lọc theo ngày thanh toán, không theo ngày tạo đơn", async () => {
+      prisma.booking.findMany.mockResolvedValue([
+        // Tạo 30/11, thanh toán 02/12 → thuộc tháng 12
+        paidBooking({ id: "a", createdAt: new Date("2026-11-30T10:00:00Z"), payments: [{ paidAt: new Date("2026-12-02T03:00:00Z"), createdAt: new Date("2026-11-30T10:00:00Z") }] }),
+        // Tạo và thanh toán 28/11 → không thuộc tháng 12
+        paidBooking({ id: "b", createdAt: new Date("2026-11-28T10:00:00Z"), payments: [{ paidAt: new Date("2026-11-28T10:05:00Z"), createdAt: new Date("2026-11-28T10:00:00Z") }] }),
+      ]);
+      mockCounts();
+
+      const result = await service.getSummary({ preset: "custom", startDate: "2026-12-01", endDate: "2026-12-31" } as any);
+      expect(result.data?.rentalRevenue).toBe(500_000);
+    });
+
+    it("đơn đã hoàn cọc xong không còn tính là đang giữ", async () => {
+      prisma.booking.findMany.mockResolvedValue([
+        paidBooking({ status: BookingStatus.completed, refunds: [{ amount: 1_000_000 }] }),
+      ]);
+      mockCounts();
+
+      const result = await service.getSummary({});
+      expect(result.data?.depositHeld).toBe(0);
+      expect(result.data?.forfeitedDeposit).toBe(0);
+    });
+
+    it("cọc bị giữ toàn bộ (phạt ≥ cọc) không bị tính trùng vào tiền cọc đang giữ", async () => {
+      prisma.booking.findMany.mockResolvedValue([
+        paidBooking({ status: BookingStatus.completed, penaltyTotal: 1_200_000 }),
+      ]);
+      mockCounts();
+
+      const result = await service.getSummary({});
+      expect(result.data?.forfeitedDeposit).toBe(1_000_000);
+      expect(result.data?.depositHeld).toBe(0);
+    });
+
+    it("\"Đã hoàn cọc\" loại tiền hoàn do huỷ đơn", async () => {
+      prisma.booking.findMany.mockResolvedValue([]);
+      mockCounts();
+
+      await service.getSummary({});
+      const where = prisma.refund.aggregate.mock.calls[0][0].where;
+      expect(where.booking.status.notIn).toEqual([BookingStatus.cancelled, BookingStatus.rejected]);
     });
   });
 
@@ -229,9 +289,9 @@ describe("FinancialService", () => {
   // ═══════════════════════════════════════════════════════════════════════════
   describe("Daily Reconciliation", () => {
     it("should separate rental revenue, deposit, refund, and damage correctly", async () => {
-      // Revenue bookings in range
+      // Revenue bookings in range (đã thanh toán hôm nay)
       prisma.booking.findMany.mockResolvedValue([
-        { rentalTotal: 500_000, depositTotal: 1_000_000 },
+        { status: BookingStatus.paid, createdAt: new Date(), payments: [{ paidAt: new Date(), createdAt: new Date() }], rentalTotal: 500_000, depositTotal: 1_000_000, penaltyTotal: 0, refunds: [] },
       ]);
       // Refunds in range
       prisma.refund.findMany.mockResolvedValue([
@@ -261,37 +321,34 @@ describe("FinancialService", () => {
   // Test: Revenue by Day separates rental and deposit
   // ═══════════════════════════════════════════════════════════════════════════
   describe("Revenue by Day", () => {
-    it("should separate rental revenue from deposit per day", async () => {
+    const row = (paidAt: string, rentalTotal: number, depositTotal: number) => ({
+      status: BookingStatus.paid,
+      createdAt: new Date("2026-09-30T00:00:00Z"),
+      payments: [{ paidAt: new Date(paidAt), createdAt: new Date("2026-09-30T00:00:00Z") }],
+      rentalTotal,
+      depositTotal,
+      penaltyTotal: 0,
+      refunds: [],
+    });
+
+    it("should separate rental revenue from deposit per day (theo ngày thanh toán, giờ VN)", async () => {
       prisma.booking.findMany.mockResolvedValue([
-        {
-          createdAt: new Date("2026-10-01"),
-          rentalTotal: 200_000,
-          depositTotal: 500_000,
-        },
-        {
-          createdAt: new Date("2026-10-01"),
-          rentalTotal: 300_000,
-          depositTotal: 500_000,
-        },
-        {
-          createdAt: new Date("2026-10-02"),
-          rentalTotal: 150_000,
-          depositTotal: 300_000,
-        },
+        row("2026-10-01T02:00:00Z", 200_000, 500_000),
+        row("2026-10-01T09:00:00Z", 300_000, 500_000),
+        // 18:30 UTC ngày 01 = 01:30 ngày 02 giờ VN
+        row("2026-10-01T18:30:00Z", 150_000, 300_000),
       ]);
 
-      const result = await service.getRevenueByDay({ preset: "this_month" });
+      const result = await service.getRevenueByDay({ preset: "custom", startDate: "2026-10-01", endDate: "2026-10-31" } as any);
 
       expect(result.success).toBe(true);
       const days = result.data as any[];
-      expect(days.length).toBeGreaterThanOrEqual(2);
-
       const day1 = days.find((d: any) => d.date === "2026-10-01");
       expect(day1).toBeDefined();
       expect(day1.rentalRevenue).toBe(500_000);
       expect(day1.depositReceived).toBe(1_000_000);
-      // rentalRevenue must NOT include deposit
       expect(day1.rentalRevenue).not.toBe(1_500_000);
+      expect(days.find((d: any) => d.date === "2026-10-02")?.rentalRevenue).toBe(150_000);
     });
   });
 

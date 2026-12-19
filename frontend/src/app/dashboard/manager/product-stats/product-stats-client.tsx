@@ -90,7 +90,7 @@ export function ProductStatsClient() {
   const [filters, setFilters] = useState({
     from: isoDaysAgo(89),
     to: isoDaysAgo(0),
-    sortBy: "revenue" as "revenue" | "bookings",
+    sortBy: "bookings" as "revenue" | "bookings",
     hotLimit: 10,
     lowDemandMaxRentals: 1,
     categoryId: "",
@@ -146,8 +146,8 @@ export function ProductStatsClient() {
         <div>
           <label className="mb-1 block text-xs font-semibold text-stone-500">Xếp hạng HOT theo</label>
           <select className={inputClass} value={filters.sortBy} onChange={(e) => setFilters({ ...filters, sortBy: e.target.value as "revenue" | "bookings" })}>
+            <option value="bookings">Lượt thuê (đã thanh toán)</option>
             <option value="revenue">Doanh thu</option>
-            <option value="bookings">Số booking</option>
           </select>
         </div>
         <div>
@@ -208,7 +208,7 @@ export function ProductStatsClient() {
                 Sản phẩm HOT
               </h2>
               <p className="mb-4 text-xs text-stone-500">
-                Top {filters.hotLimit} theo {filters.sortBy === "revenue" ? "doanh thu" : "số booking"} · {data.period.from} → {data.period.to}
+                Top {filters.hotLimit} theo {filters.sortBy === "revenue" ? "doanh thu" : "lượt thuê"} · {data.period.from} → {data.period.to}
               </p>
               {data.hot.length === 0 && <p className="text-sm text-stone-400">Chưa có lượt thuê trong kỳ.</p>}
               <ol className="space-y-3">

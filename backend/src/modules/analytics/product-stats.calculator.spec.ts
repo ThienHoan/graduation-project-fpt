@@ -53,12 +53,12 @@ describe("computeProductStats", () => {
       new Map([["a", { avg: 4.5, count: 2 }]]),
       opts,
     );
-    expect(a.rentCount).toBe(2);
+    expect(a.rentCount).toBe(1); // đơn chờ xác nhận chưa tính là lượt thuê
     expect(a.revenue).toBe(180_000); // chỉ đơn đã thanh toán, trừ 10% voucher
-    expect(a.cancelRate).toBeCloseTo(1 / 3, 3);
+    expect(a.cancelRate).toBeCloseTo(1 / 2, 3);
     expect(a.bookedDays).toBe(3);
     expect(a.availableDays).toBe(60 - 3);
-    expect(a.conversionRate).toBe(0.2);
+    expect(a.conversionRate).toBe(0.1);
     expect(a.tryons).toBe(3);
     expect(a.avgRating).toBe(4.5);
   });
@@ -95,5 +95,38 @@ describe("computeProductStats", () => {
       { ...opts, sortBy: "bookings" },
     );
     expect(stats.find((s) => s.classification === "HOT")!.garmentId).toBe("b");
+  });
+  it("lượt thuê chỉ đếm đơn đã thanh toán, đếm theo đơn chứ không theo dòng", () => {
+    const [a] = computeProductStats(
+      [garment("a")],
+      [
+        item("a", "paid", "2026-09-05", "2026-09-05", { bookingId: "b1" }),
+        item("a", "paid", "2026-09-05", "2026-09-05", { bookingId: "b1" }), // cùng đơn, 2 bản
+        item("a", "awaiting_payment", "2026-09-08", "2026-09-08", { bookingId: "b2" }),
+        item("a", "pending_confirmation", "2026-09-09", "2026-09-09", { bookingId: "b3" }),
+      ],
+      new Map(),
+      new Map(),
+      new Map(),
+      opts,
+    );
+    expect(a.rentCount).toBe(1);
+    expect(a.bookedDays).toBe(4); // đơn chưa thanh toán vẫn giữ lịch đồ
+  });
+
+  it("sản phẩm thuê nhiều đứng trên sản phẩm doanh thu cao khi xếp theo lượt thuê", () => {
+    const stats = computeProductStats(
+      [garment("many"), garment("expensive")],
+      [
+        ...Array.from({ length: 5 }, (_, i) => item("many", "completed", "2026-09-05", "2026-09-05", { bookingId: `m${i}`, dailyPrice: 1_000 })),
+        item("expensive", "completed", "2026-09-05", "2026-09-10", { bookingId: "e1", dailyPrice: 500_000 }),
+      ],
+      new Map(),
+      new Map(),
+      new Map(),
+      { ...opts, hotLimit: 2, sortBy: "bookings" },
+    );
+    const byRank = stats.filter((s) => s.hotRank).sort((x, y) => x.hotRank! - y.hotRank!);
+    expect(byRank.map((s) => s.garmentId)).toEqual(["many", "expensive"]);
   });
 });
