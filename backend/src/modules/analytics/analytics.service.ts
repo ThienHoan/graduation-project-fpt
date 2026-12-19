@@ -79,7 +79,7 @@ export class AnalyticsService {
     const opts = {
       from,
       to,
-      sortBy: q.sortBy ?? "revenue",
+      sortBy: q.sortBy ?? "bookings",
       hotLimit: q.hotLimit ?? 10,
       lowDemandMaxRentals: q.lowDemandMaxRentals ?? 1,
       minAgeDays: q.minAgeDays ?? 30,
@@ -118,6 +118,7 @@ export class AnalyticsService {
           },
         },
         select: {
+          bookingId: true,
           garmentId: true,
           dailyPrice: true,
           booking: {
@@ -165,6 +166,7 @@ export class AnalyticsService {
       };
     });
     const items: ItemRow[] = itemsRaw.map((i) => ({
+      bookingId: i.bookingId,
       garmentId: i.garmentId,
       dailyPrice: Number(i.dailyPrice),
       status: i.booking.status,

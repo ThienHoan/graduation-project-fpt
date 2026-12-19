@@ -14,6 +14,40 @@ import {
 
 type DateRange = { gte: Date; lte: Date };
 
+/** Đơn đã thanh toán và chưa huỷ — phát sinh doanh thu tiền thuê và đã nhận cọc */
+const PAID_BOOKING_STATUSES: BookingStatus[] = [
+  BookingStatus.paid,
+  BookingStatus.preparing,
+  BookingStatus.ready_for_pickup,
+  BookingStatus.delivering,
+  BookingStatus.renting,
+  BookingStatus.overdue,
+  BookingStatus.returned,
+  BookingStatus.inspection_pending,
+  BookingStatus.refund_pending,
+  BookingStatus.completed,
+];
+
+/** Đơn chưa tới bước kết thúc — cửa hàng vẫn đang giữ cọc */
+const DEPOSIT_HOLDING_STATUSES: BookingStatus[] = PAID_BOOKING_STATUSES.filter(
+  (s) => s !== BookingStatus.completed,
+);
+
+const CANCELLED_BOOKING_STATUSES: BookingStatus[] = [BookingStatus.cancelled, BookingStatus.rejected];
+
+const SUCCESSFUL_REFUND_STATUSES: PaymentStatus[] = [PaymentStatus.refunded, PaymentStatus.partially_refunded];
+
+type PaidBookingRow = {
+  id: string;
+  status: BookingStatus;
+  paymentMethod: string | null;
+  paidAt: Date;
+  rentalTotal: number;
+  depositTotal: number;
+  penaltyTotal: number;
+  refundedAmount: number;
+};
+
 @Injectable()
 export class FinancialService {
   constructor(
@@ -27,28 +61,6 @@ export class FinancialService {
 
   async getSummary(query: FinancialQueryDto) {
     const range = this.buildDateRange(query);
-
-    // Revenue statuses: bookings that generate rental revenue
-    const REVENUE_STATUSES: BookingStatus[] = [
-      BookingStatus.completed,
-      BookingStatus.renting,
-      BookingStatus.returned,
-      BookingStatus.inspection_pending,
-      BookingStatus.refund_pending,
-    ];
-
-    // All statuses that imply customer has paid (deposit is being held)
-    const DEPOSIT_HOLDING_STATUSES: BookingStatus[] = [
-      BookingStatus.paid,
-      BookingStatus.preparing,
-      BookingStatus.ready_for_pickup,
-      BookingStatus.delivering,
-      BookingStatus.renting,
-      BookingStatus.returned,
-      BookingStatus.inspection_pending,
-      BookingStatus.refund_pending,
-      BookingStatus.overdue,
-    ];
 
     const bookingDateFilter: Prisma.BookingWhereInput = range
       ? { createdAt: { gte: range.gte, lte: range.lte } }
@@ -70,61 +82,21 @@ export class FinancialService {
       : {};
 
     const [
-      revenueAgg,
-      depositReceivedAgg,
-      depositHeldAgg,
-      completedNotRefunded,
+      paidBookings,
       refundedAgg,
       penaltyAgg,
-      forfeitedBookings,
       totalTransactions,
       totalBookings,
-      paidBookings,
+      paidBookingCount,
       unpaidBookings,
     ] = await Promise.all([
-      this.prisma.booking.aggregate({
-        where: {
-          status: { in: REVENUE_STATUSES },
-          ...bookingDateFilter,
-          ...paymentMethodFilter,
-        },
-        _sum: { rentalTotal: true },
-        _count: { _all: true },
-      }),
-      this.prisma.booking.aggregate({
-        where: {
-          status: { in: DEPOSIT_HOLDING_STATUSES },
-          payments: { some: { status: PaymentStatus.paid } },
-          ...bookingDateFilter,
-          ...paymentMethodFilter,
-        },
-        _sum: { depositTotal: true },
-      }),
-      this.prisma.booking.aggregate({
-        where: {
-          status: { in: DEPOSIT_HOLDING_STATUSES },
-          ...bookingDateFilter,
-          ...paymentMethodFilter,
-        },
-        _sum: { depositTotal: true },
-        _count: { _all: true },
-      }),
-      this.prisma.booking.findMany({
-        where: {
-          status: BookingStatus.completed,
-          ...bookingDateFilter,
-          ...paymentMethodFilter,
-          refunds: {
-            none: {
-              status: { in: [PaymentStatus.refunded, PaymentStatus.partially_refunded] },
-            },
-          },
-        },
-        select: { depositTotal: true },
-      }),
+      // Đơn đã thanh toán trong kỳ (theo ngày thanh toán) — nguồn cho doanh thu & cọc
+      this.findPaidBookings(range, paymentMethodFilter),
+      // Chỉ hoàn cọc của đơn đã thuê; hoàn tiền do huỷ đơn không phải "hoàn cọc"
       this.prisma.refund.aggregate({
         where: {
-          status: { in: [PaymentStatus.refunded, PaymentStatus.partially_refunded] },
+          status: { in: SUCCESSFUL_REFUND_STATUSES },
+          booking: { status: { notIn: CANCELLED_BOOKING_STATUSES } },
           ...refundDateFilter,
         },
         _sum: { amount: true },
@@ -133,18 +105,6 @@ export class FinancialService {
       this.prisma.penalty.aggregate({
         where: penaltyDateFilter,
         _sum: { amount: true },
-      }),
-      this.prisma.booking.findMany({
-        where: {
-          status: BookingStatus.completed,
-          ...bookingDateFilter,
-          refunds: {
-            none: {
-              status: { in: [PaymentStatus.refunded, PaymentStatus.partially_refunded] },
-            },
-          },
-        },
-        select: { depositTotal: true, penaltyTotal: true },
       }),
       this.prisma.financialTransaction.count({
         where: txDateFilter,
@@ -176,25 +136,25 @@ export class FinancialService {
       }),
     ]);
 
-    const rentalRevenue = Number(revenueAgg._sum.rentalTotal ?? 0);
-    const depositReceived = Number(depositReceivedAgg._sum.depositTotal ?? 0);
+    let rentalRevenue = 0;
+    let depositReceived = 0;
+    let depositHeld = 0;
+    let depositHeldCount = 0;
+    let forfeitedDeposit = 0;
 
-    const completedNotRefundedDeposit = completedNotRefunded.reduce(
-      (sum, b) => sum + Number(b.depositTotal),
-      0,
-    );
-
-    const depositHeld =
-      Number(depositHeldAgg._sum.depositTotal ?? 0) + completedNotRefundedDeposit;
-    const depositHeldCount =
-      (depositHeldAgg._count._all ?? 0) + completedNotRefunded.length;
+    for (const b of paidBookings) {
+      rentalRevenue += b.rentalTotal;
+      depositReceived += b.depositTotal;
+      const held = this.depositStillHeld(b);
+      if (held > 0) {
+        depositHeld += held;
+        depositHeldCount += 1;
+      }
+      if (this.isDepositForfeited(b)) forfeitedDeposit += b.depositTotal;
+    }
 
     const refundedDeposit = Number(refundedAgg._sum.amount ?? 0);
     const damageDeduction = Number(penaltyAgg._sum.amount ?? 0);
-
-    const forfeitedDeposit = forfeitedBookings
-      .filter((b) => Number(b.penaltyTotal) >= Number(b.depositTotal) && Number(b.depositTotal) > 0)
-      .reduce((sum, b) => sum + Number(b.depositTotal), 0);
 
     return ok({
       rentalRevenue,
@@ -206,7 +166,7 @@ export class FinancialService {
       forfeitedDeposit,
       totalTransactions,
       totalBookings,
-      paidBookings,
+      paidBookings: paidBookingCount,
       unpaidBookings,
     });
   }
@@ -217,34 +177,14 @@ export class FinancialService {
 
   async getRevenueByDay(query: FinancialQueryDto) {
     const range = this.buildDateRange(query) ?? this.defaultMonthRange();
-
-    const REVENUE_STATUSES: BookingStatus[] = [
-      BookingStatus.completed,
-      BookingStatus.renting,
-      BookingStatus.returned,
-      BookingStatus.inspection_pending,
-      BookingStatus.refund_pending,
-    ];
-
-    const bookings = await this.prisma.booking.findMany({
-      where: {
-        status: { in: REVENUE_STATUSES },
-        createdAt: { gte: range.gte, lte: range.lte },
-      },
-      select: {
-        createdAt: true,
-        rentalTotal: true,
-        depositTotal: true,
-      },
-      orderBy: { createdAt: "asc" },
-    });
+    const bookings = await this.findPaidBookings(range);
 
     const dayMap = new Map<string, { rentalRevenue: number; depositReceived: number }>();
     for (const b of bookings) {
-      const dateKey = b.createdAt.toISOString().slice(0, 10);
+      const dateKey = this.vnDateKey(b.paidAt);
       const existing = dayMap.get(dateKey) ?? { rentalRevenue: 0, depositReceived: 0 };
-      existing.rentalRevenue += Number(b.rentalTotal);
-      existing.depositReceived += Number(b.depositTotal);
+      existing.rentalRevenue += b.rentalTotal;
+      existing.depositReceived += b.depositTotal;
       dayMap.set(dateKey, existing);
     }
 
@@ -261,37 +201,7 @@ export class FinancialService {
 
   async getRevenueByPaymentMethod(query: FinancialQueryDto) {
     const range = this.buildDateRange(query);
-
-    const REVENUE_STATUSES: BookingStatus[] = [
-      BookingStatus.completed,
-      BookingStatus.renting,
-      BookingStatus.returned,
-      BookingStatus.inspection_pending,
-      BookingStatus.refund_pending,
-    ];
-
-    const dateFilter: Prisma.BookingWhereInput = range
-      ? { createdAt: { gte: range.gte, lte: range.lte } }
-      : {};
-
-    const bookings = await this.prisma.booking.findMany({
-      where: {
-        status: {
-          notIn: [
-            BookingStatus.draft,
-            BookingStatus.cancelled,
-            BookingStatus.rejected,
-          ],
-        },
-        ...dateFilter,
-      },
-      select: {
-        paymentMethod: true,
-        rentalTotal: true,
-        depositTotal: true,
-        status: true,
-      },
-    });
+    const bookings = await this.findPaidBookings(range);
 
     const methodMap = new Map<
       string,
@@ -306,10 +216,9 @@ export class FinancialService {
         refundedAmount: 0,
         transactionCount: 0,
       };
-      if (REVENUE_STATUSES.includes(b.status)) {
-        existing.rentalRevenue += Number(b.rentalTotal);
-      }
-      existing.depositReceived += Number(b.depositTotal);
+      existing.rentalRevenue += b.rentalTotal;
+      existing.depositReceived += b.depositTotal;
+      existing.refundedAmount += b.refundedAmount;
       existing.transactionCount += 1;
       methodMap.set(method, existing);
     }
@@ -714,26 +623,13 @@ export class FinancialService {
   async getReconciliation(query: FinancialQueryDto) {
     const range = this.buildDateRange(query) ?? this.todayRange();
 
-    const REVENUE_STATUSES: BookingStatus[] = [
-      BookingStatus.completed,
-      BookingStatus.renting,
-      BookingStatus.returned,
-      BookingStatus.inspection_pending,
-      BookingStatus.refund_pending,
-    ];
-
-    // Rental transactions in range
     const [bookingsInRange, refundsInRange, penaltiesInRange, transactionCount] = await Promise.all([
-      this.prisma.booking.findMany({
-        where: {
-          createdAt: { gte: range.gte, lte: range.lte },
-          status: { in: REVENUE_STATUSES },
-        },
-        select: { rentalTotal: true, depositTotal: true },
-      }),
+      // Đơn thanh toán trong kỳ (theo ngày thanh toán, gồm cả đơn đang giao / quá hạn)
+      this.findPaidBookings(range),
       this.prisma.refund.findMany({
         where: {
-          status: { in: [PaymentStatus.refunded, PaymentStatus.partially_refunded] },
+          status: { in: SUCCESSFUL_REFUND_STATUSES },
+          booking: { status: { notIn: CANCELLED_BOOKING_STATUSES } },
           updated_at: { gte: range.gte, lte: range.lte },
         },
         select: { amount: true },
@@ -751,8 +647,8 @@ export class FinancialService {
       }),
     ]);
 
-    const rentalRevenue = bookingsInRange.reduce((s, b) => s + Number(b.rentalTotal), 0);
-    const depositReceived = bookingsInRange.reduce((s, b) => s + Number(b.depositTotal), 0);
+    const rentalRevenue = bookingsInRange.reduce((s, b) => s + b.rentalTotal, 0);
+    const depositReceived = bookingsInRange.reduce((s, b) => s + b.depositTotal, 0);
     const refundedDeposit = refundsInRange.reduce((s, r) => s + Number(r.amount), 0);
     const damageDeduction = penaltiesInRange.reduce((s, p) => s + Number(p.amount), 0);
 
@@ -826,6 +722,94 @@ export class FinancialService {
     const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
     endOfMonth.setHours(23, 59, 59, 999);
     return { gte: startOfMonth, lte: endOfMonth };
+  }
+
+  /**
+   * Đơn đã thanh toán (chưa huỷ), lọc theo NGÀY THANH TOÁN đầu tiên — không theo ngày tạo đơn.
+   * Gồm cả paid / preparing / ready_for_pickup / delivering / overdue để doanh thu
+   * tăng ngay khi khách thanh toán và không mất đi khi đơn quá hạn.
+   * Đơn cũ không có bản ghi payment thì lấy ngày tạo đơn làm ngày thanh toán.
+   */
+  private async findPaidBookings(
+    range: DateRange | null,
+    extraWhere: Prisma.BookingWhereInput = {},
+  ): Promise<PaidBookingRow[]> {
+    const rows = await this.prisma.booking.findMany({
+      where: {
+        status: { in: PAID_BOOKING_STATUSES },
+        // Ngày thanh toán luôn ≥ ngày tạo đơn nên chỉ cần chặn trên ở DB
+        ...(range ? { createdAt: { lte: range.lte } } : {}),
+        ...extraWhere,
+      },
+      select: {
+        id: true,
+        status: true,
+        paymentMethod: true,
+        createdAt: true,
+        rentalTotal: true,
+        depositTotal: true,
+        penaltyTotal: true,
+        payments: {
+          where: { status: PaymentStatus.paid },
+          select: { paidAt: true, createdAt: true },
+        },
+        refunds: {
+          where: { status: { in: SUCCESSFUL_REFUND_STATUSES } },
+          select: { amount: true },
+        },
+      },
+    });
+
+    const result: PaidBookingRow[] = [];
+    for (const b of rows as any[]) {
+      const paidTimes = (b.payments ?? [])
+        .map((p: { paidAt: Date | null; createdAt: Date }) => (p.paidAt ?? p.createdAt)?.getTime())
+        .filter((t: number | undefined): t is number => typeof t === "number");
+      const paidAt = new Date(paidTimes.length ? Math.min(...paidTimes) : new Date(b.createdAt).getTime());
+      if (range && (paidAt < range.gte || paidAt > range.lte)) continue;
+      result.push({
+        id: b.id,
+        status: b.status,
+        paymentMethod: b.paymentMethod ?? null,
+        paidAt,
+        rentalTotal: Number(b.rentalTotal ?? 0),
+        depositTotal: Number(b.depositTotal ?? 0),
+        penaltyTotal: Number(b.penaltyTotal ?? 0),
+        refundedAmount: (b.refunds ?? []).reduce((s: number, r: { amount: unknown }) => s + Number(r.amount), 0),
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Phần cọc cửa hàng còn đang giữ của 1 đơn:
+   *  - Đơn chưa tới bước kết thúc: cọc − đã hoàn.
+   *  - Đơn completed chưa hoàn: còn nợ khách (cọc − phạt), nếu phạt ≥ cọc thì cọc đã bị giữ, không còn "đang giữ".
+   */
+  private depositStillHeld(b: PaidBookingRow): number {
+    if (b.depositTotal <= 0) return 0;
+    if (DEPOSIT_HOLDING_STATUSES.includes(b.status)) {
+      return Math.max(0, b.depositTotal - b.refundedAmount);
+    }
+    if (b.status === BookingStatus.completed && b.refundedAmount === 0) {
+      return Math.max(0, b.depositTotal - b.penaltyTotal);
+    }
+    return 0;
+  }
+
+  /** Cọc bị giữ toàn bộ: đơn đã đóng, không hoàn đồng nào, phạt ≥ cọc */
+  private isDepositForfeited(b: PaidBookingRow): boolean {
+    return (
+      b.status === BookingStatus.completed &&
+      b.refundedAmount === 0 &&
+      b.depositTotal > 0 &&
+      b.penaltyTotal >= b.depositTotal
+    );
+  }
+
+  /** Ngày theo giờ Việt Nam (UTC+7) */
+  private vnDateKey(d: Date): string {
+    return new Date(d.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
   }
 
   private mapTransactionType(rawType: string): string {

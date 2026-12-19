@@ -6,7 +6,7 @@
 
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-/** Đơn tính là "được thuê" (không tính nháp / huỷ / từ chối) */
+/** Đơn đang chiếm lịch đồ (kể cả chưa thanh toán) — chỉ dùng để tính tỷ lệ được đặt / ngày trống */
 export const RENTED_STATUSES = [
   "pending_confirmation",
   "confirmed",
@@ -23,7 +23,7 @@ export const RENTED_STATUSES = [
   "overdue",
 ];
 
-/** Đơn đã phát sinh doanh thu (đã thanh toán trở đi) */
+/** Đơn đã thanh toán trở đi — dùng cho lượt thuê, doanh thu và xếp hạng HOT */
 export const REVENUE_STATUSES = [
   "paid",
   "preparing",
@@ -52,6 +52,8 @@ export type GarmentInfo = {
 };
 
 export type ItemRow = {
+  /** Mã đơn — để đếm lượt thuê theo đơn, không theo từng dòng sản phẩm */
+  bookingId?: string;
   garmentId: string;
   dailyPrice: number;
   status: string;
@@ -114,6 +116,13 @@ export function overlapDays(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date):
   return e < s ? 0 : Math.round((e - s) / MS_PER_DAY) + 1;
 }
 
+/** Đếm số đơn khác nhau; dòng không có bookingId thì tính là 1 đơn riêng */
+function countBookings(rows: ItemRow[]): number {
+  const keys = new Set<string>();
+  rows.forEach((r, i) => keys.add(r.bookingId ?? `row-${i}`));
+  return keys.size;
+}
+
 const round = (n: number, digits = 4) => Math.round(n * 10 ** digits) / 10 ** digits;
 
 export function computeProductStats(
@@ -138,9 +147,10 @@ export function computeProductStats(
     const rows = itemsByGarment.get(g.id) ?? [];
     const createdInPeriod = rows.filter((r) => r.bookingCreatedAt.getTime() >= fromT && r.bookingCreatedAt.getTime() <= toT);
 
-    const rented = createdInPeriod.filter((r) => RENTED_STATUSES.includes(r.status));
-    const cancelled = createdInPeriod.filter((r) => CANCELLED_STATUSES.includes(r.status));
-    const consideredForCancel = rented.length + cancelled.length;
+    // Lượt thuê = số ĐƠN đã thanh toán (đơn chờ xác nhận / chờ thanh toán chưa phải lượt thuê thật)
+    const rentCount = countBookings(createdInPeriod.filter((r) => REVENUE_STATUSES.includes(r.status)));
+    const cancelCount = countBookings(createdInPeriod.filter((r) => CANCELLED_STATUSES.includes(r.status)));
+    const consideredForCancel = rentCount + cancelCount;
 
     let revenue = 0;
     for (const r of createdInPeriod) {
@@ -162,7 +172,7 @@ export function computeProductStats(
     const v = views.get(g.id) ?? 0;
     const rating = ratings.get(g.id);
     const last = rows
-      .filter((r) => RENTED_STATUSES.includes(r.status))
+      .filter((r) => REVENUE_STATUSES.includes(r.status))
       .reduce<Date | null>((m, r) => (!m || r.bookingCreatedAt > m ? r.bookingCreatedAt : m), null);
 
     return {
@@ -174,12 +184,12 @@ export function computeProductStats(
       isActive: g.isActive,
       minDailyPrice: g.minDailyPrice,
       assetCount: g.assetCount,
-      rentCount: rented.length,
+      rentCount,
       revenue: Math.round(revenue),
       occupancyRate: round(occupancyRate),
-      conversionRate: v > 0 ? round(rented.length / v) : null,
-      cancelCount: cancelled.length,
-      cancelRate: consideredForCancel > 0 ? round(cancelled.length / consideredForCancel) : 0,
+      conversionRate: v > 0 ? round(rentCount / v) : null,
+      cancelCount,
+      cancelRate: consideredForCancel > 0 ? round(cancelCount / consideredForCancel) : 0,
       bookedDays: Math.min(bookedDays, capacity || bookedDays),
       availableDays: Math.max(0, capacity - bookedDays),
       views: v,
@@ -193,7 +203,7 @@ export function computeProductStats(
     };
   });
 
-  // ── HOT: top theo doanh thu hoặc số booking ──
+  // ── HOT: mặc định top theo số lượt thuê (đã thanh toán), hoà thì xét doanh thu ──
   const ranked = [...stats]
     .filter((s) => s.rentCount > 0)
     .sort((a, b) =>
