@@ -1057,6 +1057,11 @@ describe("BookingsService delivery workflow", () => {
     );
     expect(rejectedCarrier.data!.handover.status).toBe("REJECTED");
     expect(rejectedCarrier.data!.handover.deliveryFailureReason).toBe("carrier_issue");
+    expect(carrierCtx.tx.deliveryRecord.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ packageCondition: "damaged" }),
+      }),
+    );
 
     (carrierCtx.getBooking() as any).shippingFee = 30000;
     (carrierCtx.getBooking() as any).payments = [
@@ -1106,6 +1111,11 @@ describe("BookingsService delivery workflow", () => {
       { id: STAFF_ID, role: "staff" },
     );
     expect(rejectedCustomer.data!.handover.deliveryFailureReason).toBe("customer_refused");
+    expect(customerCtx.tx.deliveryRecord.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ packageCondition: "intact" }),
+      }),
+    );
 
     (customerCtx.getBooking() as any).shippingFee = 30000;
     (customerCtx.getBooking() as any).payments = [
