@@ -146,7 +146,7 @@ export function DispatchDeliveryModal({ booking, onClose, onCompleted, onError }
             </div>
             <div>
               <h2 id="dispatch-delivery-title" className="text-2xl font-bold text-ink">
-                Biên bản xuất kho &amp; Giao vận chuyển (Pha 1)
+                Biên bản xuất kho &amp; Giao vận chuyển
               </h2>
               <p className="mt-1 text-xs text-stone-500">
                 Đơn {booking.id.slice(0, 8).toUpperCase()} · {booking.customerName ?? "Khách hàng"} ·{" "}

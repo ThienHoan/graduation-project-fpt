@@ -52,8 +52,8 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!booking) return;
-    if (images.length < 2) {
-      setFormError("Vui lòng chụp/tải ít nhất 2 ảnh hoặc video: (1) toàn cảnh trang phục & phụ kiện, (2) gói hàng đã niêm phong.");
+    if (images.length < 1) {
+      setFormError("Vui lòng chụp/tải ít nhất 1 ảnh hoặc video bằng chứng gửi trả.");
       return;
     }
     setSubmitting(true);
@@ -136,7 +136,7 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
             <ul className="mt-1.5 space-y-1 text-[11px] leading-relaxed text-emerald-900">
               <li>1. Chứng minh trang phục &amp; đầy đủ phụ kiện còn nguyên vẹn trước khi rời tay bạn.</li>
               <li>2. Nếu gói hàng bị rách/ướt/móp trong lúc vận chuyển chiều về, shop sẽ đối chiếu ảnh này để <strong>miễn trừ phạt cho bạn</strong>.</li>
-              <li>3. Bắt buộc tối thiểu <strong>2 ảnh</strong>: ảnh trải phẳng đồ + phụ kiện và ảnh hộp/túi đã niêm phong ghi mã đơn.</li>
+              <li>3. Bắt buộc tối thiểu <strong>1 ảnh hoặc video</strong> (khuyến khích chụp rõ trang phục + phụ kiện và gói hàng đã niêm phong ghi mã đơn).</li>
             </ul>
           </div>
 
@@ -156,7 +156,7 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
               disabled={isLocked || submitting}
               onUploadingChange={setUploading}
               onError={(msg) => setFormError(msg)}
-              label="Ảnh / Video hiện trạng & gói hàng (tối thiểu 2 tệp)"
+              label="Ảnh / Video hiện trạng & gói hàng (tối thiểu 1 tệp)"
               emptyText="Chưa có tệp nào. Hãy chụp/quay rõ trang phục, phụ kiện và gói hàng đã niêm phong."
               webcamTitle="Chụp ảnh / Quay video bằng chứng gửi trả (Lớp 2)"
               webcamSubtitle="Ghi lại hiện trạng trang phục & gói hàng trước khi gửi trả"

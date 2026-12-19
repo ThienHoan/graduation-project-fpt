@@ -100,7 +100,8 @@ export function CustomerComplaintModal({
         isDelivery: false,
         deliveryWindowMinutesLeft: null as number | null,
         deliveryExpired: false,
-        hasPreviousDeliveryComplaint: false,
+        hasOpenDeliveryComplaint: false,
+        hasPreviousNotLiked: false,
         canDeliveryComplain: false,
         eligibleDisputeSessions: [] as InspectionSessionResponse[],
         penaltyMinutesLeft: null as number | null,
@@ -130,10 +131,13 @@ export function CustomerComplaintModal({
         }
       }
     }
-    const hasPreviousDeliveryComplaint = history.some(
-      (c) => c.category === "delivery_mismatch" || c.category === "delivery_damage" || c.category === "not_liked",
+    const hasOpenDeliveryComplaint = history.some(
+      (c) =>
+        (c.category === "delivery_mismatch" || c.category === "delivery_damage" || c.category === "not_liked") &&
+        (c.status === "open" || c.status === "awaiting_return" || c.status === "under_review"),
     );
-    const canDeliveryComplain = isDelivery && inDeliveryStatus && !deliveryExpired && !hasPreviousDeliveryComplaint;
+    const hasPreviousNotLiked = history.some((c) => c.category === "not_liked");
+    const canDeliveryComplain = isDelivery && inDeliveryStatus && !deliveryExpired && !hasOpenDeliveryComplaint;
 
     const disputedSessionIds = new Set(
       history.filter((c) => c.category === "penalty_dispute" && c.inspectionSessionId).map((c) => c.inspectionSessionId!),
@@ -164,7 +168,8 @@ export function CustomerComplaintModal({
       isDelivery,
       deliveryWindowMinutesLeft,
       deliveryExpired,
-      hasPreviousDeliveryComplaint,
+      hasOpenDeliveryComplaint,
+      hasPreviousNotLiked,
       canDeliveryComplain,
       eligibleDisputeSessions,
       penaltyMinutesLeft,
@@ -175,8 +180,11 @@ export function CustomerComplaintModal({
 
   const availableCategories = useMemo(() => {
     return ALL_CATEGORY_OPTIONS.filter((opt) => {
-      if (opt.value === "delivery_mismatch" || opt.value === "delivery_damage" || opt.value === "not_liked") {
+      if (opt.value === "delivery_mismatch" || opt.value === "delivery_damage") {
         return eligibility.canDeliveryComplain;
+      }
+      if (opt.value === "not_liked") {
+        return eligibility.canDeliveryComplain && !eligibility.hasPreviousNotLiked;
       }
       if (opt.value === "penalty_dispute") {
         return eligibility.eligibleDisputeSessions.length > 0;
@@ -343,11 +351,11 @@ export function CustomerComplaintModal({
                 Đơn giao tận nơi còn <strong>{eligibility.deliveryWindowMinutesLeft} phút</strong> trong cửa sổ 30 phút để gửi yêu cầu đổi/trả giao nhận.
               </span>
             </div>
-          ) : eligibility.hasPreviousDeliveryComplaint ? (
+          ) : eligibility.hasOpenDeliveryComplaint ? (
             <div className="flex items-start gap-2 rounded-xl border border-stone-200 bg-stone-50 p-3 text-[11px] text-stone-700">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-stone-600" />
               <span>
-                Đơn này đã gửi khiếu nại giao nhận trước đó (mỗi đơn chỉ được khiếu nại giao nhận <strong>1 lần</strong>).
+                Đơn này đang có khiếu nại giao nhận chưa xử lý xong — vui lòng chờ hoàn tất trước khi gửi thêm khiếu nại giao nhận.
               </span>
             </div>
           ) : eligibility.deliveryExpired ? (
@@ -384,13 +392,44 @@ export function CustomerComplaintModal({
               <p className="font-bold text-ink">Khiếu nại đã gửi cho đơn này ({history.length})</p>
               <div className="space-y-2">
                 {history.map((item) => {
-                  const badge = STATUS_BADGE[item.status] ?? {
+                  const defaultBadge = STATUS_BADGE[item.status] ?? {
                     label: item.status,
                     className: "bg-stone-100 text-stone-700",
                   };
+                  const isExchangeItem = item.resolutionOption === "exchange";
+                  const newSize = booking.items?.[0]?.sizeLabel ? `Size ${booking.items[0].sizeLabel}` : "mẫu mới";
+                  const matchedHistory = (booking.exchangeHistory ?? []).find((h) => h.complaintId === item.id);
+                  const oldSizeRaw =
+                    matchedHistory?.oldItem?.sizeLabel ?? booking.exchangeOldItem?.sizeLabel ?? null;
+                  const oldSize = oldSizeRaw ? `Size ${oldSizeRaw}` : "mẫu cũ";
+                  const isSwapped = matchedHistory?.swapped ?? booking.exchangeOldItem?.swapped ?? false;
+
+                  let badge = defaultBadge;
+                  let exchangeSummaryLine: string | null = null;
+                  if (isExchangeItem) {
+                    if (item.status === "awaiting_return" || item.status === "under_review") {
+                      badge = {
+                        label: isSwapped
+                          ? `Đã đổi sang ${newSize} · Chờ thu hồi ${oldSize}`
+                          : "Đã duyệt đổi mẫu · Chờ chọn mẫu mới",
+                        className: "bg-blue-100 text-blue-800",
+                      };
+                    } else if (item.status === "resolved") {
+                      badge = {
+                        label: "Đã hoàn tất",
+                        className: "bg-emerald-100 text-emerald-800",
+                      };
+                      if (matchedHistory?.oldItem) {
+                        const targetSize = matchedHistory.newItem?.sizeLabel
+                          ? `Size ${matchedHistory.newItem.sizeLabel}`
+                          : newSize;
+                        exchangeSummaryLine = `Đã đổi từ ${oldSize} → ${targetSize}`;
+                      }
+                    }
+                  }
                   return (
                     <div key={item.id} className="rounded-lg border border-sand/80 bg-white p-2.5">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-ink">
                           {ALL_CATEGORY_OPTIONS.find((c) => c.value === item.category)?.label ?? item.category}
                         </span>
@@ -398,6 +437,11 @@ export function CustomerComplaintModal({
                           {badge.label}
                         </span>
                       </div>
+                      {exchangeSummaryLine && (
+                        <p className="mt-1 text-[11px] font-semibold text-emerald-800">
+                          {exchangeSummaryLine}
+                        </p>
+                      )}
                       <p className="mt-1 text-stone-600">{item.description}</p>
                       {item.evidenceImages && item.evidenceImages.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-1.5">

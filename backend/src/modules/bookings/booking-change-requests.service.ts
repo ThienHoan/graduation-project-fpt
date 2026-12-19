@@ -916,6 +916,8 @@ export class BookingChangeRequestsService {
               sizeId: row.sizeId,
               garmentId: row.garmentId,
               garmentAssetId: row.garmentAssetId ?? null,
+              name: row.name,
+              sizeLabel: row.sizeLabel,
               newLine: row.newLine,
               newDeposit: row.newDeposit,
               // Giá/ngày mới (gốc + sau rule) để áp dụng cập nhật cả `BookingItem`,
@@ -1459,6 +1461,19 @@ export class BookingChangeRequestsService {
       },
     });
     if (claimed.count !== 1) throw new ConflictException("Đơn vừa được xử lý bởi thao tác khác.");
+    if (isDeliveryComplaintExchange && typeof (tx as any).bookingStatusHistory?.create === "function") {
+      const prevCondition = current.conditionBeforeRental ?? "chưa ghi nhận";
+      const prevHandover = current.handoverStatus ?? "null";
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId,
+          fromStatus: current.status,
+          toStatus: BookingStatus.ready_for_pickup,
+          changedBy: actorId ?? current.customerId,
+          note: `Đổi mẫu giao nhận — lưu dấu bàn giao lần 1 (handover=${prevHandover}, condition=${prevCondition}) trước khi xuất kho mẫu mới.`,
+        },
+      });
+    }
     await tx.voucher_usages.updateMany({
       where: { booking_id: bookingId },
       data: { discount_amount: new Prisma.Decimal(newDiscount) },

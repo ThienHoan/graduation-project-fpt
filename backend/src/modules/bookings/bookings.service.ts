@@ -888,6 +888,12 @@ export class BookingsService {
           orderBy: { detectedAt: "desc" },
           take: 5,
         },
+        changeRequests: {
+          where: { status: "applied" },
+          orderBy: { appliedAt: "desc" },
+          take: 10,
+          select: { id: true, selection: true, appliedAt: true },
+        },
         inspections: { select: { id: true, status: true, completedAt: true, findings: { select: { id: true, penaltyAmount: true } } } },
       },
     });
@@ -923,6 +929,12 @@ export class BookingsService {
           where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
           orderBy: { detectedAt: "desc" },
           take: 5,
+        },
+        changeRequests: {
+          where: { status: "applied" },
+          orderBy: { appliedAt: "desc" },
+          take: 10,
+          select: { id: true, selection: true, appliedAt: true },
         },
         inspections: { select: { id: true, status: true, completedAt: true, findings: { select: { id: true, penaltyAmount: true } } } },
       },
@@ -1145,6 +1157,12 @@ export class BookingsService {
           where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
           orderBy: { detectedAt: "desc" },
           take: 5,
+        },
+        changeRequests: {
+          where: { status: "applied" },
+          orderBy: { appliedAt: "desc" },
+          take: 10,
+          select: { id: true, selection: true, appliedAt: true },
         },
         inspections: { select: { id: true, status: true, completedAt: true, findings: { select: { id: true, penaltyAmount: true } } } },
       },
@@ -1609,6 +1627,12 @@ export class BookingsService {
           orderBy: { detectedAt: "desc" },
           take: 5,
         },
+        changeRequests: {
+          where: { status: "applied" },
+          orderBy: { appliedAt: "desc" },
+          take: 10,
+          select: { id: true, selection: true, appliedAt: true },
+        },
       },
     });
     return ok(bookings.map((b) => this.serializeStaffBooking(b)));
@@ -1666,6 +1690,12 @@ export class BookingsService {
           where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
           orderBy: { detectedAt: "desc" },
           take: 5,
+        },
+        changeRequests: {
+          where: { status: "applied" },
+          orderBy: { appliedAt: "desc" },
+          take: 10,
+          select: { id: true, selection: true, appliedAt: true },
         },
       },
     });
@@ -4266,8 +4296,16 @@ export class BookingsService {
     };
   }
 
-  private serializeReturnEvidence(deliveryRecords: any[] | undefined | null, method: "return" | "exchange_return") {
-    const records = (deliveryRecords ?? []).filter((r: any) => r.method === method);
+  private serializeReturnEvidence(
+    deliveryRecords: any[] | undefined | null,
+    method: "return" | "exchange_return",
+    options?: { hasOpenExchange?: boolean },
+  ) {
+    const allRecords = (deliveryRecords ?? []).filter((r: any) => r.method === method);
+    const records =
+      method === "exchange_return" && options?.hasOpenExchange
+        ? allRecords.filter((r: any) => !r.receivedAt)
+        : allRecords;
     const record =
       records.find((r: any) => Array.isArray(r.returnImages) && r.returnImages.length > 0) ??
       records[0];
@@ -4334,7 +4372,13 @@ export class BookingsService {
       createdAt: booking.createdAt.toISOString(),
       handover: this.serializeHandover(booking),
       returnEvidence: this.serializeReturnEvidence(booking.deliveryRecords, "return"),
-      exchangeReturnEvidence: this.serializeReturnEvidence(booking.deliveryRecords, "exchange_return"),
+      exchangeReturnEvidence: this.serializeReturnEvidence(booking.deliveryRecords, "exchange_return", {
+        hasOpenExchange: (booking.complaints ?? []).some(
+          (c: any) =>
+            c.resolutionOption === "exchange" &&
+            (c.status === "open" || c.status === "awaiting_return" || c.status === "under_review"),
+        ),
+      }),
       exchangeOldItem: (() => {
         const exchangeComplaint = (booking.complaints ?? []).find(
           (c: any) =>
@@ -4354,7 +4398,74 @@ export class BookingsService {
           sizeLabel: (snap.sizeLabel as string | null) ?? null,
           assetCode: (snap.assetCode as string | null) ?? matched.assetCode ?? null,
           imageUrl: (snap.imageUrl as string | null) ?? null,
+          swapped: matched.status === "resolved" && matched.resolution === "replaced",
         };
+      })(),
+      exchangeHistory: (() => {
+        const incidents: any[] = booking.incidents ?? [];
+        const changeRequests: any[] = booking.changeRequests ?? [];
+        // complaints đã sắp mới nhất → cũ nhất (`createdAt desc`).
+        const exchangeComplaints = (booking.complaints ?? []).filter(
+          (c: any) => c.resolutionOption === "exchange",
+        );
+        const mapped = exchangeComplaints.map((c: any) => {
+          const matched =
+            incidents.find((inc: any) => (inc.snapshot as any)?.complaintId === c.id) ?? null;
+          const snap = (matched?.snapshot ?? {}) as Record<string, unknown>;
+          const matchedCr = matched?.changeRequestId
+            ? changeRequests.find((cr: any) => cr.id === matched.changeRequestId) ?? null
+            : null;
+          const crReplacements = Array.isArray((matchedCr?.selection as any)?.replacements)
+            ? ((matchedCr.selection as any).replacements as Array<Record<string, unknown>>)
+            : [];
+          const crReplacement =
+            crReplacements.find((r) => r.incidentId === matched?.id) ?? crReplacements[0] ?? null;
+          const hasSnapshotItem = Boolean(crReplacement?.name || crReplacement?.sizeLabel);
+          return {
+            complaintId: c.id,
+            category: c.category,
+            status: c.status,
+            faultParty: c.faultParty,
+            resolvedNote: c.resolvedNote ?? null,
+            createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : null,
+            resolvedAt: c.resolvedAt ? new Date(c.resolvedAt).toISOString() : null,
+            swapped: matched ? matched.status === "resolved" && matched.resolution === "replaced" : false,
+            oldItem: matched
+              ? {
+                  garmentName: (snap.garmentName as string) ?? (snap.name as string) ?? "Mẫu cũ",
+                  sizeLabel: (snap.sizeLabel as string | null) ?? null,
+                  assetCode: (snap.assetCode as string | null) ?? matched.assetCode ?? null,
+                  imageUrl: (snap.imageUrl as string | null) ?? null,
+                }
+              : null,
+            newItem: hasSnapshotItem
+              ? {
+                  garmentName: (crReplacement!.name as string) ?? "Mẫu mới",
+                  sizeLabel: (crReplacement!.sizeLabel as string | null) ?? null,
+                }
+              : null,
+          };
+        });
+        // Với dữ liệu cũ chưa lưu name/sizeLabel trong selection.replacements:
+        // lần đổi cũ hơn (index i) đã đổi sang đúng `oldItem` của lần đổi kế tiếp (index i - 1);
+        // lần đổi mới nhất (index 0) đổi sang `booking.items[0]`.
+        const currentItem = booking.items?.[0];
+        for (let i = 0; i < mapped.length; i++) {
+          if (mapped[i].newItem || !mapped[i].swapped) continue;
+          const nextNewer = i > 0 ? mapped[i - 1].oldItem : null;
+          if (nextNewer) {
+            mapped[i].newItem = {
+              garmentName: nextNewer.garmentName,
+              sizeLabel: nextNewer.sizeLabel,
+            };
+          } else if (i === 0 && currentItem) {
+            mapped[i].newItem = {
+              garmentName: currentItem.garment_sizes?.garments?.name ?? "Mẫu mới",
+              sizeLabel: currentItem.garment_sizes?.size_label ?? null,
+            };
+          }
+        }
+        return mapped;
       })(),
       deliveredAt: (() => {
         const record = (booking.deliveryRecords ?? []).find((r: any) => r.method === "delivery" && r.deliveredAt);

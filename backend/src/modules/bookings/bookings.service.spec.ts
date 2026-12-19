@@ -1181,8 +1181,8 @@ describe("BookingsService delivery workflow", () => {
       const { service, tx } = createDeliveryService("renting");
 
       await expect(
-        service.markReturned(BOOKING_ID, { packageCondition: "intact", packageImages: [packageUrl(1)] }, STAFF_ID),
-      ).rejects.toThrow(/ít nhất 2 ảnh/);
+        service.markReturned(BOOKING_ID, { packageCondition: "intact", packageImages: [] }, STAFF_ID),
+      ).rejects.toThrow(/ít nhất 1 ảnh/);
       expect(tx.booking.updateMany).not.toHaveBeenCalled();
     });
 

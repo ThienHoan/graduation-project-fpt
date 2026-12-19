@@ -15,7 +15,7 @@ import { MediaLightbox } from "@/components/common/media-lightbox";
 import { MediaThumbnailButton } from "@/components/common/media-thumbnail";
 
 /** Phải khớp backend RETURN_PACKAGE_MIN_IMAGES. */
-const MIN_PACKAGE_IMAGES = 2;
+const MIN_PACKAGE_IMAGES = 1;
 const MAX_PACKAGE_IMAGES = 10;
 
 const CONDITION_OPTIONS: Array<{

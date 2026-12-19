@@ -351,6 +351,36 @@ export function ManagerComplaintsTab({
                       <span className={`rounded-full px-2.5 py-0.5 font-bold ${badge.className}`}>
                         {badge.label}
                       </span>
+                      {item.resolutionOption === "exchange" && (() => {
+                        const cmp = summary?.exchangeComparison;
+                        const resolvedNewItem = cmp?.newItem ?? summary?.items?.[0];
+                        const newLabel = resolvedNewItem
+                          ? `${resolvedNewItem.sizeLabel ? `Size ${resolvedNewItem.sizeLabel}` : resolvedNewItem.garmentName}`
+                          : "mẫu mới";
+                        const exchangeBadgeText = cmp?.swapped
+                          ? `Đổi mẫu: Đã sang ${newLabel} (${summary?.status ?? ""})`
+                          : item.status === "open"
+                            ? "Đổi mẫu: Chờ duyệt"
+                            : "Đổi mẫu: Chưa chọn mẫu mới";
+                        const returnBadgeText =
+                          item.status === "awaiting_return"
+                            ? "Thu hồi mẫu cũ: Chờ khách gửi trả"
+                            : item.status === "under_review"
+                              ? "Thu hồi mẫu cũ: Khách đã chụp gửi trả"
+                              : item.status === "resolved"
+                                ? "Thu hồi mẫu cũ: Shop đã thu hồi (Đóng)"
+                                : "Thu hồi mẫu cũ: Chưa mở";
+                        return (
+                          <>
+                            <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
+                              {exchangeBadgeText}
+                            </span>
+                            <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                              {returnBadgeText}
+                            </span>
+                          </>
+                        );
+                      })()}
                       {summary && (
                         <span className="rounded-full border border-sand px-2 py-0.5 text-[10px] font-medium text-stone-600">
                           {summary.pickupMethod === "delivery" ? "Giao tận nơi" : "Nhận tại shop"} · {summary.status}
@@ -408,6 +438,40 @@ export function ManagerComplaintsTab({
                     </div>
                   </div>
                 )}
+
+                {/* Đối chiếu song song Mẫu cũ ↔ Mẫu mới (nếu là đổi mẫu) */}
+                {summary?.exchangeComparison && (() => {
+                  const cmp = summary.exchangeComparison;
+                  const resolvedNewItem = cmp.newItem ?? summary.items?.[0];
+                  const oldLabel = `${cmp.oldItem.garmentName}${cmp.oldItem.sizeLabel ? ` · Size ${cmp.oldItem.sizeLabel}` : ""}${cmp.oldItem.assetCode ? ` (${cmp.oldItem.assetCode})` : ""}`;
+                  const newLabel = cmp.swapped && resolvedNewItem
+                    ? `${resolvedNewItem.garmentName}${resolvedNewItem.sizeLabel ? ` · Size ${resolvedNewItem.sizeLabel}` : ""}${resolvedNewItem.assetCode ? ` (${resolvedNewItem.assetCode})` : ""}`
+                    : "Khách chưa chọn mẫu mới";
+                  return (
+                    <div className="grid grid-cols-1 gap-2 rounded-xl border border-blue-200 bg-blue-50/40 p-3 text-[11px] sm:grid-cols-3">
+                      <div>
+                        <span className="block text-[10px] font-bold uppercase text-stone-500">Mẫu cũ (Snapshot)</span>
+                        <span className="font-semibold text-ink">{oldLabel}</span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] font-bold uppercase text-stone-500">Mẫu mới (Sau đổi)</span>
+                        <span className={`font-semibold ${cmp.swapped ? "text-emerald-800" : "text-amber-700"}`}>
+                          {newLabel}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[10px] font-bold uppercase text-stone-500">Chênh lệch đổi mẫu</span>
+                        <span className="font-semibold text-ink">
+                          {cmp.chargeAmount > 0
+                            ? `Thu thêm +${formatVND(cmp.chargeAmount)}`
+                            : cmp.creditAmount > 0
+                              ? `Hoàn chênh +${formatVND(cmp.creditAmount)}`
+                              : "Ngang giá (0đ)"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <p className="rounded-xl bg-mist/60 p-3 text-stone-700">{item.description}</p>
 
