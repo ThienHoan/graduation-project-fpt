@@ -3357,7 +3357,14 @@ export class BookingsService {
           booking.deliveryRecords.find((r) => r.method === "delivery" && r.deliveredAt) ??
           booking.deliveryRecords.find((r) => r.method === "delivery") ??
           null;
-        const packageCondition = isConfirmed ? "intact" : dto.deliveryFailureReason!;
+        // DB constraint `delivery_records_package_condition_check` chỉ cho phép
+        // intact | damaged | tampered | in_person; chi tiết nguyên nhân
+        // (`carrier_issue` / `customer_refused`) được lưu ở `conditionImages.deliveryFailureReason`.
+        const packageCondition = isConfirmed
+          ? "intact"
+          : dto.deliveryFailureReason === "carrier_issue"
+            ? "damaged"
+            : "intact";
         if (deliveryRecord) {
           await tx.deliveryRecord.update({
             where: { id: deliveryRecord.id },
