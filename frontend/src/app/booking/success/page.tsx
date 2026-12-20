@@ -67,19 +67,12 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   qr_code: "Quét mã QR thanh toán",
 };
 
-function GarmentThumbnail({
-  imageUrl,
-  garmentId,
-  garmentName,
-  alt,
-}: {
-  imageUrl?: string | null;
-  garmentId?: string | null;
-  garmentName?: string | null;
-  alt: string;
-}) {
+function useResolvedGarmentImage(
+  imageUrl?: string | null,
+  garmentId?: string | null,
+  garmentName?: string | null,
+) {
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(imageUrl ?? null);
-  const [hasError, setHasError] = useState(false);
 
   useEffect(() => {
     if (imageUrl) {
@@ -131,6 +124,56 @@ function GarmentThumbnail({
       isMounted = false;
     };
   }, [imageUrl, garmentId, garmentName]);
+
+  return resolvedUrl;
+}
+
+/** Ảnh trang phục đầu tiên của đơn trong khung huy hiệu ở hero; chưa có ảnh thì hiện dấu tick. */
+function HeroGarmentImage({
+  imageUrl,
+  garmentId,
+  garmentName,
+}: {
+  imageUrl?: string | null;
+  garmentId?: string | null;
+  garmentName?: string | null;
+}) {
+  const resolvedUrl = useResolvedGarmentImage(imageUrl, garmentId, garmentName);
+  const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [resolvedUrl]);
+
+  if (!resolvedUrl || hasError) {
+    return <CheckCircle2 className="h-8 w-8 sm:h-10 sm:w-10 text-emerald-600" />;
+  }
+
+  return (
+    <img
+      src={resolvedUrl}
+      alt={garmentName ?? "Trang phục đã đặt"}
+      className="h-full w-full object-cover"
+      referrerPolicy="no-referrer"
+      loading="eager"
+      onError={() => setHasError(true)}
+    />
+  );
+}
+
+function GarmentThumbnail({
+  imageUrl,
+  garmentId,
+  garmentName,
+  alt,
+}: {
+  imageUrl?: string | null;
+  garmentId?: string | null;
+  garmentName?: string | null;
+  alt: string;
+}) {
+  const resolvedUrl = useResolvedGarmentImage(imageUrl, garmentId, garmentName);
+  const [hasError, setHasError] = useState(false);
 
   if (!resolvedUrl || hasError) {
     return (
@@ -263,8 +306,12 @@ function BookingSuccessInner() {
               <div className="flex items-start sm:items-center gap-4 sm:gap-5">
                 {/* Royal Seal Badge */}
                 <div className="relative flex h-16 w-16 sm:h-20 sm:w-20 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500 via-lotus to-oxblood p-0.5 shadow-md">
-                  <div className="flex h-full w-full items-center justify-center rounded-[14px] bg-white text-lotus">
-                    <CheckCircle2 className="h-8 w-8 sm:h-10 sm:w-10 text-emerald-600" />
+                  <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-[14px] bg-white text-lotus">
+                    <HeroGarmentImage
+                      imageUrl={booking?.items?.[0]?.imageUrl}
+                      garmentId={booking?.items?.[0]?.garmentId}
+                      garmentName={booking?.items?.[0]?.garmentName}
+                    />
                   </div>
                   <span className="absolute -top-1.5 -right-1.5 flex h-5 w-5">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
