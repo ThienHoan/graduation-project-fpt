@@ -493,7 +493,8 @@ function BookingReviewInner() {
         </div>
       )}
       <div className="grid gap-8 xl:grid-cols-12 xl:items-start">
-        <div className="space-y-8 xl:col-span-7">
+        {/* Cột chi tiết đơn dính theo khi cuộn để khách đối chiếu lại sản phẩm, lịch thuê, vận chuyển */}
+        <div className="space-y-8 xl:col-span-7 xl:sticky xl:top-28 xl:max-h-[calc(100vh-8rem)] xl:overflow-y-auto xl:overscroll-contain xl:p-1 xl:-m-1">
           <section className="rounded-xl border border-sand bg-white p-6 shadow-sm">
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-sand pb-3">
               <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-stone-500">
