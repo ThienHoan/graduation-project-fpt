@@ -2086,6 +2086,78 @@ export async function downloadInspectionSlip(
   }
 }
 
+export type GarmentImportError = { row: number; message: string };
+
+export type GarmentImportResult = {
+  importedGarments: number;
+  importedSizes: number;
+  importedAssets: number;
+  categoriesCreated: number;
+  garments: string[];
+  errors: GarmentImportError[];
+};
+
+/** Import trang phục từ Excel (.xlsx): mỗi dòng là một size, cùng ma_san_pham gom một sản phẩm. */
+export async function importGarmentsExcel(file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  return apiRequest<GarmentImportResult>("/garments/import", {
+    method: "POST",
+    body: form,
+  });
+}
+
+export async function downloadGarmentImportTemplate(): Promise<{
+  success: boolean;
+  filename?: string;
+  error?: string;
+}> {
+  const url = `${API_BASE_URL}/garments/import-template`;
+  const token = readStoredAccessToken();
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  try {
+    const res = await fetch(url, { headers });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return {
+        success: false,
+        error: err?.message ?? `Tải file mẫu thất bại (${res.status})`,
+      };
+    }
+
+    const disposition = res.headers.get("content-disposition");
+    let filename = "mau-import-trang-phuc.xlsx";
+    if (disposition && disposition.includes("filename=")) {
+      const match = disposition.match(/filename="?([^";]+)"?/);
+      if (match?.[1]) filename = match[1];
+    }
+
+    const blob = await res.blob();
+    if (typeof window !== "undefined") {
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(blobUrl);
+    }
+
+    return { success: true, filename };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      success: false,
+      error: message || "Không thể kết nối đến máy chủ để tải file mẫu.",
+    };
+  }
+}
+
 export async function downloadAssetsInventoryReport(): Promise<{
   success: boolean;
   filename?: string;
