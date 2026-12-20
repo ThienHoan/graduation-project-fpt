@@ -92,6 +92,8 @@ import {
   addGarmentImage,
   removeGarmentImage,
   getGarmentCategories,
+  importGarmentsExcel,
+  downloadGarmentImportTemplate,
   getGarmentSizes,
   getGarmentSizesByGarment,
   getGarmentAccessories,
@@ -1554,6 +1556,11 @@ export default function ManagerDashboardPage() {
               [...prev.filter((s) => s !== label), label].sort(),
             )
           }
+          onGarmentsImported={() => {
+            void refreshGarments();
+            void refreshCategories();
+            void refreshAllAssets();
+          }}
           showToast={showToast}
         />
       ) : tab === "inspection-log" ? (
@@ -2882,6 +2889,7 @@ function InventoryTab({
   onRestoreGarment,
   onCategoryCreated,
   onSizeCreated,
+  onGarmentsImported,
   showToast,
 }: {
   garments: GarmentSummary[];
@@ -2917,6 +2925,8 @@ function InventoryTab({
   onRestoreGarment: (id: string) => void;
   onCategoryCreated: (cat: GarmentCategory) => void;
   onSizeCreated: (label: string) => void;
+  /** Sau khi import Excel thành công: parent tải lại danh mục/assets. */
+  onGarmentsImported?: () => void;
   showToast?: (type: "success" | "error", message: string) => void;
 }) {
   const [garmentSearch, setGarmentSearch] = useState("");
@@ -2924,6 +2934,52 @@ function InventoryTab({
   const [assetSearch, setAssetSearch] = useState("");
   const [assetStatusFilter, setAssetStatusFilter] = useState("all");
   const [exportingInventory, setExportingInventory] = useState(false);
+  const [importingGarments, setImportingGarments] = useState(false);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+  const [importErrors, setImportErrors] = useState<string[]>([]);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
+
+  const handleDownloadImportTemplate = async () => {
+    setDownloadingTemplate(true);
+    try {
+      const res = await downloadGarmentImportTemplate();
+      if (!res.success) {
+        showToast?.("error", res.error ?? "Không thể tải file mẫu import.");
+      }
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "Lỗi khi tải file mẫu.");
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  };
+
+  const handleImportGarments = async (file: File | undefined) => {
+    if (!file) return;
+    setImportingGarments(true);
+    setImportErrors([]);
+    try {
+      const res = await importGarmentsExcel(file);
+      if (!res.success || !res.data) {
+        showToast?.("error", res.message ?? "Không thể import trang phục.");
+        return;
+      }
+      if (res.data.errors.length > 0) {
+        setImportErrors(res.data.errors.map((e) => `Dòng ${e.row}: ${e.message}`));
+        showToast?.("error", "Import thất bại — xem chi tiết lỗi bên dưới. Chưa có dữ liệu nào được tạo.");
+        return;
+      }
+      showToast?.(
+        "success",
+        `Đã nhập ${res.data.importedGarments} trang phục, ${res.data.importedSizes} size, ${res.data.importedAssets} asset.`,
+      );
+      onGarmentsImported?.();
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "Lỗi khi import trang phục.");
+    } finally {
+      setImportingGarments(false);
+      if (importFileRef.current) importFileRef.current.value = "";
+    }
+  };
 
   const handleExportInventory = async () => {
     setExportingInventory(true);
@@ -2994,7 +3050,37 @@ function InventoryTab({
             Quản lý tập trung {garments.length} mẫu cổ phục và {assets.length} hiện vật vật lý lưu kho
           </p>
         </div>
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleDownloadImportTemplate()}
+            disabled={downloadingTemplate}
+            className="inline-flex items-center gap-2 rounded-xl border border-sand bg-white px-4 py-2 text-xs font-semibold text-stone-700 shadow-sm transition hover:border-antique hover:text-antique disabled:opacity-50"
+            title="Tải file Excel mẫu để nhập trang phục mới vào kho"
+          >
+            <Download className="h-4 w-4 text-stone-500" />
+            <span>{downloadingTemplate ? "Đang tải mẫu..." : "Tải file mẫu import"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => importFileRef.current?.click()}
+            disabled={importingGarments}
+            className="inline-flex items-center gap-2 rounded-xl border border-sand bg-white px-4 py-2 text-xs font-semibold text-lotus shadow-sm transition hover:border-lotus hover:bg-lotus/5 disabled:opacity-50"
+            title="Import trang phục (kèm size + asset) từ file Excel theo mẫu"
+          >
+            <Upload className="h-4 w-4" />
+            <span>{importingGarments ? "Đang nhập dữ liệu..." : "Nhập dữ liệu (.xlsx)"}</span>
+          </button>
+          <input
+            ref={importFileRef}
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              void handleImportGarments(file);
+            }}
+          />
           <button
             type="button"
             onClick={handleExportInventory}
@@ -3007,6 +3093,17 @@ function InventoryTab({
           </button>
         </div>
       </div>
+
+      {importErrors.length > 0 ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <p className="font-semibold">Import thất bại — chưa có dữ liệu nào được tạo. Lỗi:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {importErrors.map((message, index) => (
+              <li key={`${message}-${index}`}>{message}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="flex h-[calc(100vh-280px)] -mx-4 sm:-mx-6 lg:-mx-8 overflow-hidden border-y border-sand bg-white">
         {/* Left Pane: Garment Catalog Grid */}

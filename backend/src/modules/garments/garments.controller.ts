@@ -1,17 +1,23 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  MaxFileSizeValidator,
   Param,
+  ParseFilePipe,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
   Req,
   Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { Roles } from "../auth/decorators/roles.decorator";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { RolesGuard } from "../auth/guards/roles.guard";
@@ -21,6 +27,7 @@ import { UpdateGarmentDto } from "./dto/update-garment.dto";
 import { CreateGarmentAccessoryDto } from "./dto/create-garment-accessory.dto";
 import { UpdateGarmentAccessoryDto } from "./dto/update-garment-accessory.dto";
 import { GarmentsService } from "./garments.service";
+import { GarmentsImportService } from "./garments-import.service";
 
 interface RawResponse {
   setHeader(name: string, value: string): void;
@@ -29,7 +36,10 @@ interface RawResponse {
 
 @Controller("garments")
 export class GarmentsController {
-  constructor(private readonly garmentsService: GarmentsService) {}
+  constructor(
+    private readonly garmentsService: GarmentsService,
+    private readonly garmentsImportService: GarmentsImportService,
+  ) {}
 
   // ── Public: Catalog ────────────────────────────────────────────────────────
 
@@ -113,6 +123,38 @@ export class GarmentsController {
       `attachment; filename="${result.filename}"`,
     );
     return res.send(result.buffer);
+  }
+
+  @Get("import-template")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("manager_owner", "admin")
+  async downloadImportTemplate(@Res() res: RawResponse) {
+    const result = await this.garmentsService.generateImportTemplateExcel();
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${result.filename}"`,
+    );
+    return res.send(result.buffer);
+  }
+
+  @Post("import")
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles("manager_owner", "admin")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: 5 * 1024 * 1024 } }))
+  importGarments(
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 })],
+      }),
+    )
+    file: Express.Multer.File,
+  ) {
+    if (!file?.buffer) throw new BadRequestException("Thiếu file Excel (.xlsx).");
+    return this.garmentsImportService.importGarments(file.buffer);
   }
 
   @Get(":id")

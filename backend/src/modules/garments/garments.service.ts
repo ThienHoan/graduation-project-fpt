@@ -960,7 +960,13 @@ export class GarmentsService {
     return ok(scored);
   }
 
-  // ── Inventory Excel Export ──────────────────────────────────────────────────
+  // ── Inventory Excel Export / Import ─────────────────────────────────────────
+
+  async generateImportTemplateExcel(): Promise<{ filename: string; buffer: Buffer }> {
+    const exportService = this.garmentsExportService ?? new GarmentsExportService();
+    const buffer = await exportService.generateImportTemplate();
+    return { filename: "mau-import-trang-phuc.xlsx", buffer };
+  }
 
   async exportAssetsExcel(actorName?: string): Promise<{ filename: string; buffer: Buffer }> {
     const [assets, garments] = await Promise.all([

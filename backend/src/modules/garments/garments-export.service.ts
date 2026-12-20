@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import ExcelJS from "exceljs";
+import { GARMENT_IMPORT_HEADERS, GARMENT_IMPORT_SAMPLE_ROWS } from "./garments-import.service";
 
 export interface GarmentAssetExportItem {
   id: string;
@@ -63,6 +64,58 @@ export class GarmentsExportService {
    * 1. "Danh Mục Hiện Vật" - Danh sách chi tiết từng hiện vật vật lý
    * 2. "Thống Kê Kho" - Tổng hợp số lượng & tỷ lệ theo trạng thái
    */
+  /**
+   * File mẫu import trang phục: sheet "SanPham" gồm header + 2 sản phẩm mẫu
+   * (1 sản phẩm 2 size, 1 sản phẩm 1 size), sheet "HuongDan" mô tả định dạng.
+   */
+  async generateImportTemplate(): Promise<Buffer> {
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = "Cổ Phục Việt ERP";
+    workbook.created = new Date();
+
+    const sheet = workbook.addWorksheet("SanPham");
+    sheet.columns = GARMENT_IMPORT_HEADERS.map((header) => ({
+      header,
+      key: header,
+      width: Math.max(14, header.length + 4),
+    }));
+    for (const row of GARMENT_IMPORT_SAMPLE_ROWS) {
+      const record: Record<string, string> = {};
+      GARMENT_IMPORT_HEADERS.forEach((header, index) => {
+        record[header] = row[index] ?? "";
+      });
+      sheet.addRow(record);
+    }
+    sheet.views = [{ state: "frozen", ySplit: 1 }];
+    sheet.getRow(1).font = { bold: true };
+    sheet.getRow(1).height = 18;
+
+    const guide = workbook.addWorksheet("HuongDan");
+    guide.columns = [{ header: "Nội dung", key: "content", width: 110 }];
+    const guideLines = [
+      "IMPORT TRANG PHỤC TỪ EXCEL (.xlsx)",
+      "",
+      "Cách đọc file:",
+      "- Dòng 1 là header, giữ nguyên thứ tự cột như file mẫu.",
+      "- Mỗi dòng dữ liệu = MỘT size của một sản phẩm.",
+      "- Các dòng có cùng ma_san_pham (nếu có) gom thành một sản phẩm; để trống ma_san_pham thì gom theo ten_san_pham + danh_muc.",
+      "- Các dòng cùng một sản phẩm phải giống nhau ở: tên, danh mục, màu, chất liệu, mô tả, occasion, image_url.",
+      "- danh_muc: nhập tên danh mục; chưa có trong hệ thống sẽ được tự tạo mới.",
+      "- chat_lieu, occasion, care_instructions, usage_conditions: phân tách nhiều giá trị bằng dấu ;.",
+      "- vai_cm, nguc_cm, eo_cm, mong_cm, dai_cm, tay_cm: số đo (cm) của size ở dòng đó, để trống nếu chưa có.",
+      "- is_active: 1 = hiển thị bán/thuê, 0 = ẩn (để trống mặc định 1).",
+      "- so_luong_asset: số hiện vật (asset) tạo cho size của dòng đó; để trống = 1, nhập 0 = không tạo asset.",
+      "- gia_von: giá vốn của từng asset (tùy chọn). ghi_chu_asset: ghi chú tình trạng asset.",
+      "- image_url: đường dẫn ảnh sản phẩm (http/https), nhiều ảnh cách nhau bằng dấu ;, tùy chọn.",
+      "- Sản phẩm trùng tên với kho hiện tại sẽ bị báo lỗi; import là all-or-nothing (có lỗi dòng nào thì không nhập dòng nào).",
+    ];
+    for (const line of guideLines) guide.addRow({ content: line });
+    guide.getRow(1).font = { bold: true, size: 13 };
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    return Buffer.from(buffer);
+  }
+
   async generateAssetsExcel(data: GarmentAssetsExportData): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "Cổ Phục Việt ERP";
