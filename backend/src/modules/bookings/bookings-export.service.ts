@@ -526,7 +526,7 @@ export class BookingsExportService {
             .text(`${txt("Thời gian:")} ${handoverTime}`, 410, rowY + 21 + condH);
           if (hasExtraLine) {
             doc.text(
-              `${txt("NV xuất kho (Pha 1):")} ${txt(staffName)}${handover.trackingCode ? `  |  ${txt("Mã vận đơn:")} ${handover.trackingCode}` : ""}`,
+              `${txt("NV xuất kho:")} ${txt(staffName)}${handover.trackingCode ? `  |  ${txt("Mã vận đơn:")} ${handover.trackingCode}` : ""}`,
               50,
               rowY + 35 + condH,
             );
