@@ -202,6 +202,19 @@ export class ReviewsService {
     return ok(deleted);
   }
 
+  private formatReviewOutput<T extends { comment: string | null; images?: string[]; video?: string | null }>(
+    review: T,
+  ) {
+    const { cleanComment, fitFeedback } = this.moderationService.extractFitFeedback(review.comment);
+    const hasMedia = (Array.isArray(review.images) && review.images.length > 0) || Boolean(review.video);
+    return {
+      ...review,
+      comment: cleanComment,
+      fitFeedback,
+      hasMedia,
+    };
+  }
+
   // --- Staff & Manager Methods ---
 
   /**
@@ -210,14 +223,24 @@ export class ReviewsService {
   async findAllStaff() {
     const reviews = await this.prisma.review.findMany({
       include: {
-        customer: { select: { id: true, profile: { select: { fullName: true } } } },
-        garment: { select: { id: true, name: true } },
+        customer: { select: { id: true, email: true, profile: { select: { fullName: true } } } },
+        garment: {
+          select: {
+            id: true,
+            name: true,
+            images: {
+              take: 1,
+              orderBy: { sortOrder: 'asc' },
+              select: { imageUrl: true },
+            },
+          },
+        },
         repliedByUser: { select: { id: true, profile: { select: { fullName: true } } } },
         reportedByUser: { select: { id: true, profile: { select: { fullName: true } } } },
       },
       orderBy: { createdAt: 'desc' },
     });
-    return ok(reviews);
+    return ok(reviews.map((r) => this.formatReviewOutput(r)));
   }
 
   /**
@@ -243,7 +266,7 @@ export class ReviewsService {
       },
     });
 
-    return ok(updated);
+    return ok(this.formatReviewOutput(updated));
   }
 
   /**
@@ -259,7 +282,7 @@ export class ReviewsService {
         reportedBy: staffId,
       },
     });
-    return ok(updated);
+    return ok(this.formatReviewOutput(updated));
   }
 
   /**
@@ -297,6 +320,52 @@ export class ReviewsService {
       data: { message },
     });
 
-    return ok(updated);
+    return ok(this.formatReviewOutput(updated));
+  }
+
+  /**
+   * Manager / Admin khôi phục hiển thị công khai cho đánh giá đã ẩn
+   */
+  async unhideReview(id: string) {
+    const review = await this.prisma.review.findUnique({ where: { id } });
+    if (!review) {
+      throw new NotFoundException(REVIEW_ERROR_MESSAGES.NOT_FOUND);
+    }
+
+    const updated = await this.prisma.review.update({
+      where: { id },
+      data: {
+        status: 'public',
+        isLocked: false,
+        isReported: false,
+        reportedReason: null,
+        reportedAt: null,
+        reportedBy: null,
+      },
+    });
+
+    return ok(this.formatReviewOutput(updated));
+  }
+
+  /**
+   * Manager / Admin gỡ cờ báo cáo nếu đánh giá không vi phạm
+   */
+  async dismissReviewReport(id: string) {
+    const review = await this.prisma.review.findUnique({ where: { id } });
+    if (!review) {
+      throw new NotFoundException(REVIEW_ERROR_MESSAGES.NOT_FOUND);
+    }
+
+    const updated = await this.prisma.review.update({
+      where: { id },
+      data: {
+        isReported: false,
+        reportedReason: null,
+        reportedAt: null,
+        reportedBy: null,
+      },
+    });
+
+    return ok(this.formatReviewOutput(updated));
   }
 }

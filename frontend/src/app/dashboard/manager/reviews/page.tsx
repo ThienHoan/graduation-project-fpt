@@ -8,10 +8,10 @@ export default function ManagerReviewsPage() {
     <ManagerPortalShell 
       active="reviews" 
       title="Quản lý đánh giá" 
-      subtitle="Xem, phản hồi và báo cáo đánh giá của khách hàng"
+      subtitle="Xem, phản hồi, kiểm duyệt và ẩn đánh giá của khách hàng"
     >
       <div className="space-y-6">
-        <StaffReviewsClient />
+        <StaffReviewsClient mode="manager" />
       </div>
     </ManagerPortalShell>
   );

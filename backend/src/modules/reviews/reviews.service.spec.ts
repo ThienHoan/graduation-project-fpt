@@ -194,4 +194,82 @@ describe("ReviewsService", () => {
       service.update("r-locked", "c1", { rating: 4 }),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it("extracts fitFeedback, cleanComment, and hasMedia in findAllStaff", async () => {
+    const prisma = createMockPrisma();
+    prisma.review.findMany.mockResolvedValue([
+      {
+        id: "r-staff-1",
+        rating: 5,
+        comment: "[FIT:true_to_size] Chất vải đẹp, mặc rất thoải mái",
+        images: ["https://cdn.example.com/1.jpg"],
+        video: "https://cdn.example.com/clip.mp4",
+        customer: { id: "c1", email: "c1@test.com", profile: { fullName: "Nguyễn A" } },
+        garment: { id: "g1", name: "Áo Tấc", images: [{ imageUrl: "https://cdn.example.com/g1.jpg" }] },
+      },
+      {
+        id: "r-staff-2",
+        rating: 4,
+        comment: "[FIT:loose]",
+        images: [],
+        video: null,
+        customer: { id: "c2", email: "c2@test.com", profile: null },
+        garment: { id: "g2", name: "Nhật Bình", images: [] },
+      },
+    ]);
+
+    const service = new ReviewsService(prisma as never, mockNotifications as never);
+    const res = await service.findAllStaff();
+
+    expect(res.success).toBe(true);
+    expect(res.data).toHaveLength(2);
+    expect(res.data![0]).toMatchObject({
+      id: "r-staff-1",
+      comment: "Chất vải đẹp, mặc rất thoải mái",
+      fitFeedback: "true_to_size",
+      hasMedia: true,
+    });
+    expect(res.data![1]).toMatchObject({
+      id: "r-staff-2",
+      comment: null,
+      fitFeedback: "loose",
+      hasMedia: false,
+    });
+  });
+
+  it("unhides a hidden review and dismisses report flag", async () => {
+    const prisma = createMockPrisma();
+    prisma.review.findUnique.mockResolvedValue({
+      id: "r-hidden",
+      status: "hidden",
+      isLocked: true,
+      isReported: true,
+      comment: "[FIT:tight] Vải hơi dày",
+    });
+    prisma.review.update.mockImplementation(({ data }) =>
+      Promise.resolve({
+        id: "r-hidden",
+        comment: "[FIT:tight] Vải hơi dày",
+        images: [],
+        video: null,
+        ...data,
+      }),
+    );
+
+    const service = new ReviewsService(prisma as never, mockNotifications as never);
+    const unhidden = await service.unhideReview("r-hidden");
+    expect(unhidden.data).toMatchObject({
+      status: "public",
+      isLocked: false,
+      isReported: false,
+      fitFeedback: "tight",
+      comment: "Vải hơi dày",
+    });
+
+    const dismissed = await service.dismissReviewReport("r-hidden");
+    expect(dismissed.data).toMatchObject({
+      isReported: false,
+      reportedReason: null,
+    });
+  });
 });

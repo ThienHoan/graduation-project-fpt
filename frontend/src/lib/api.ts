@@ -3620,9 +3620,10 @@ export async function getMyReviews() {
   return apiRequest<ReviewResponse[]>("/reviews/me");
 }
 
-export type StaffReviewResponse = ReviewResponse & {
-  garment?: { id: string; name: string } | null;
-  customer?: { id: string; profile?: { fullName: string | null } | null } | null;
+export type StaffReviewResponse = Omit<ReviewResponse, "garment" | "customer"> & {
+  hasMedia?: boolean;
+  garment?: { id: string; name: string; images?: { imageUrl: string }[] } | null;
+  customer?: { id: string; email?: string; profile?: { fullName: string | null } | null } | null;
   repliedByUser?: { id: string; profile?: { fullName: string | null } | null } | null;
   reportedByUser?: { id: string; profile?: { fullName: string | null } | null } | null;
 };
@@ -3649,6 +3650,18 @@ export async function hideReview(reviewId: string, reason?: string) {
   return apiRequest<StaffReviewResponse>(`/reviews/${reviewId}/hide`, {
     method: "PATCH",
     body: JSON.stringify({ reason }),
+  });
+}
+
+export async function unhideReview(reviewId: string) {
+  return apiRequest<StaffReviewResponse>(`/reviews/${reviewId}/unhide`, {
+    method: "PATCH",
+  });
+}
+
+export async function dismissReviewReport(reviewId: string) {
+  return apiRequest<StaffReviewResponse>(`/reviews/${reviewId}/dismiss-report`, {
+    method: "PATCH",
   });
 }
 

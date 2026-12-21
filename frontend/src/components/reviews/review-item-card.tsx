@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ReviewResponse } from "@/lib/api";
 import { RatingStars } from "./rating-stars";
+import { FIT_LABELS, parseReviewFitFeedback } from "./fit-feedback";
 import { BadgeCheck, MessageCircle, MoreVertical, Edit2, Trash2, X, Play } from "lucide-react";
 
 export type ReviewItemCardProps = {
@@ -11,21 +12,6 @@ export type ReviewItemCardProps = {
   onEdit?: (review: ReviewResponse) => void;
   onDelete?: (review: ReviewResponse) => void;
   className?: string;
-};
-
-const FIT_LABELS: Record<string, { label: string; badgeClass: string }> = {
-  true_to_size: {
-    label: "Vừa vặn chuẩn size",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  },
-  tight: {
-    label: "Hơi chật",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
-  },
-  loose: {
-    label: "Hơi rộng",
-    badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
-  },
 };
 
 export function ReviewItemCard({
@@ -52,7 +38,8 @@ export function ReviewItemCard({
     year: "numeric",
   });
 
-  const fitInfo = review.fitFeedback ? FIT_LABELS[review.fitFeedback] : null;
+  const { cleanComment, fitFeedback: parsedFit } = parseReviewFitFeedback(review.comment, review.fitFeedback);
+  const fitInfo = parsedFit ? FIT_LABELS[parsedFit] : null;
 
   return (
     <div
@@ -146,9 +133,9 @@ export function ReviewItemCard({
       )}
 
       {/* Comment Body */}
-      {review.comment && (
+      {cleanComment && (
         <p className="text-sm text-neutral-700 leading-relaxed whitespace-pre-line">
-          {review.comment}
+          {cleanComment}
         </p>
       )}
 
