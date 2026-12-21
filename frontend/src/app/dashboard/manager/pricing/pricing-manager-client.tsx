@@ -86,12 +86,13 @@ function formatDateRange(from: string, to: string) {
 function reasonSummary(reason: Record<string, unknown>): string {
   if (!reason || typeof reason !== "object") return "";
   const parts: string[] = [];
+  // Chỉ hiện 3 rổ tương ứng tín hiệu đầu vào thật (demand/booking/holidays).
+  // Rổ "season"/"inventory" trong reason_json là nhãn AI tự chia thêm, không có
+  // dữ liệu đầu vào riêng và dễ gây hiểu nhầm là thành phần cộng giá — ẩn đi.
   for (const [key, label] of [
     ["demand", "Nhu cầu"],
     ["booking", "Đặt trước"],
-    ["inventory", "Kho"],
     ["holiday", "Dịp lễ"],
-    ["season", "Mùa"],
   ] as const) {
     if (key in reason && typeof reason[key] === "string") parts.push(`${label} ${reason[key]}`);
   }
