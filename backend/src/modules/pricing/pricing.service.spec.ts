@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PricingService } from "./pricing.service";
+import { ABSOLUTE_PERIOD_PRIORITY, PricingService } from "./pricing.service";
 
 const BASE_DTO = {
   name: "Tết Nguyên Đán",
@@ -164,6 +164,30 @@ describe("PricingService.removeCalendar", () => {
   });
 });
 
+describe("PricingService.computeDemandVelocity — bộ lọc trạng thái nhu cầu", () => {
+  it("chỉ loại cancelled/rejected/refund_pending; completed/returned/inspection_pending vẫn tính nhu cầu", async () => {
+    const count = vi
+      .fn()
+      .mockResolvedValueOnce(2) // recent 7 ngày
+      .mockResolvedValueOnce(8); // baseline 4 tuần
+    const prisma = { bookingItem: { count } };
+    const service = new PricingService(prisma as never, {} as never);
+
+    const result = await (service as unknown as {
+      computeDemandVelocity: (id: string) => Promise<{ recent: number; baselinePerWeek: number; demandPressure: number }>;
+    }).computeDemandVelocity("size-1");
+
+    expect(count).toHaveBeenCalledTimes(2);
+    for (const call of count.mock.calls) {
+      expect(call[0].where.booking.status).toEqual({
+        notIn: ["cancelled", "rejected", "refund_pending"],
+      });
+    }
+    // recent 2/tuần vs baseline 8/4 = 2/tuần → demandPressure 0.
+    expect(result).toMatchObject({ recent: 2, baselinePerWeek: 2, demandPressure: 0 });
+  });
+});
+
 describe("PricingService.listSuggestions", () => {
   function makeSuggestionsService() {
     const prisma = {
@@ -188,6 +212,108 @@ describe("PricingService.listSuggestions", () => {
         { price_calendar: { name: { contains: "Tết", mode: "insensitive" } } },
       ]),
     );
+  });
+});
+
+describe("PricingService.approveSuggestion — priority của period", () => {
+  const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
+
+  function makeApproveService(opts: { source?: string; validPrice?: number; calendarPriority?: number } = {}) {
+    const suggestion: Record<string, unknown> = {
+      id: "sug-1",
+      garment_size_id: "size-1",
+      calendar_id: "cal-1",
+      from_date: d("2026-10-05"),
+      to_date: d("2026-10-07"),
+      base_price: 100_000,
+      purchase_cost: 3_000_000,
+      target_rental_days: 30,
+      recommended_adjustment_pct: 20,
+      suggested_price: 120_000,
+      min_price: 100_000,
+      max_price: 150_000,
+      valid_price: opts.validPrice ?? 120_000,
+      demand_score: null,
+      booking_score: null,
+      confidence: null,
+      reason_json: {},
+      status: "pending",
+      source: opts.source ?? "ai",
+      reviewed_by: null,
+      reviewed_at: null,
+      applied_at: null,
+      created_at: d("2026-10-01"),
+      updated_at: d("2026-10-01"),
+      garment_sizes: {
+        id: "size-1",
+        garment_id: "g1",
+        size_label: "M",
+        garments: { name: "Áo A" },
+      },
+      price_calendar: { name: "Lễ", occasion_type: "holiday" },
+    };
+    const createdPeriods: Array<Record<string, unknown>> = [];
+    const tx = {
+      price_periods: {
+        create: vi.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+          createdPeriods.push(data);
+          return data;
+        }),
+      },
+      price_suggestions: {
+        update: vi.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          ...suggestion,
+          ...data,
+          garment_sizes: suggestion.garment_sizes,
+          price_calendar: suggestion.price_calendar,
+        })),
+      },
+    };
+    const prisma = {
+      price_suggestions: { findUnique: vi.fn().mockResolvedValue(suggestion) },
+      systemSetting: { findUnique: vi.fn().mockResolvedValue(null) },
+      garment_sizes: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "size-1",
+          garment_id: "g1",
+          size_label: "M",
+          daily_price: 100_000,
+          garments: { name: "Áo A", description: "", occasion: [], categoryId: null },
+        }),
+      },
+      garmentAsset: { aggregate: vi.fn().mockResolvedValue({ _max: { purchaseCost: 3_000_000 } }) },
+      price_periods: { findFirst: vi.fn().mockResolvedValue(null) },
+      price_calendar: {
+        findUnique: vi.fn().mockResolvedValue({ priority: opts.calendarPriority ?? 30, occasion_type: "holiday" }),
+      },
+      $transaction: vi.fn().mockImplementation(async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)),
+    };
+    return { service: new PricingService(prisma as never, {} as never), createdPeriods };
+  }
+
+  it("duyệt thường: period kế thừa priority của calendar gốc", async () => {
+    const { service, createdPeriods } = makeApproveService({ calendarPriority: 30 });
+
+    await service.approveSuggestion("sug-1", undefined, {});
+
+    expect(createdPeriods).toHaveLength(1);
+    expect(createdPeriods[0]).toMatchObject({ priority: 30, source: "ai_suggestion" });
+  });
+
+  it("duyệt tuyệt đối: period mang priority cao nhất", async () => {
+    const { service, createdPeriods } = makeApproveService({ calendarPriority: 30 });
+
+    await service.approveSuggestion("sug-1", undefined, { absolutePriority: true });
+
+    expect(createdPeriods[0]).toMatchObject({ priority: ABSOLUTE_PERIOD_PRIORITY });
+  });
+
+  it("đề xuất của chủ shop: period luôn tuyệt đối dù không bấm tuyệt đối", async () => {
+    const { service, createdPeriods } = makeApproveService({ source: "owner", validPrice: 999_000 });
+
+    await service.approveSuggestion("sug-1", undefined, {});
+
+    expect(createdPeriods[0]).toMatchObject({ priority: ABSOLUTE_PERIOD_PRIORITY, source: "owner" });
   });
 });
 

@@ -27,7 +27,10 @@ import { PriceRulesService, type SizePriceTarget, type SizeRentalQuote } from ".
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
-// Các trạng thái booking không còn giữ hàng (không tính vào "committed" khi đo nhu cầu)
+/** Độ ưu tiên tuyệt đối của price_period (duyệt tuyệt đối / chủ shop chốt) — cao hơn mọi rule tự động thông thường. */
+export const ABSOLUTE_PERIOD_PRIORITY = 999999;
+
+// Các trạng thái booking không còn giữ hàng (không tính vào "committed" khi đo độ kín lịch)
 const RELEASED_STATUSES: BookingStatus[] = [
   BookingStatus.cancelled,
   BookingStatus.rejected,
@@ -35,6 +38,17 @@ const RELEASED_STATUSES: BookingStatus[] = [
   BookingStatus.completed,
   BookingStatus.returned,
   BookingStatus.inspection_pending,
+];
+
+/**
+ * Trạng thái bị loại khi đo NHU CẦU (demand velocity): chỉ hủy/từ chối/chờ hoàn —
+ * đơn đã thuê xong (`completed`), đã trả (`returned`) hay đang kiểm (`inspection_pending`)
+ * vẫn là nhu cầu thật đã phát sinh nên vẫn tính.
+ */
+const DEMAND_EXCLUDED_STATUSES: BookingStatus[] = [
+  BookingStatus.cancelled,
+  BookingStatus.rejected,
+  BookingStatus.refund_pending,
 ];
 
 const USABLE_ASSET_STATUSES: AssetStatus[] = [
@@ -275,7 +289,8 @@ export class PricingService {
         where: {
           garment_size_id: sizeId,
           booking: {
-            status: { notIn: RELEASED_STATUSES },
+            // Riêng nhu cầu: completed/returned/inspection_pending vẫn tính (đơn đã thuê thật).
+            status: { notIn: DEMAND_EXCLUDED_STATUSES },
             rentalStartDate: { gte, lt },
           },
         },
@@ -1084,8 +1099,8 @@ export class PricingService {
     return ok({ id, suggestion: this.serializeSuggestion(updated) });
   }
 
-  async approveSuggestion(id: string, actor?: AuthenticatedUser) {
-    const result = await this.approveOne(id, actor);
+  async approveSuggestion(id: string, actor?: AuthenticatedUser, dto?: { absolutePriority?: boolean }) {
+    const result = await this.approveOne(id, actor, dto);
     if (!result.ok) throw new BadRequestException(result.reason);
     return ok({ id, status: "approved", suggestion: result.suggestion });
   }
@@ -1093,6 +1108,7 @@ export class PricingService {
   private async approveOne(
     id: string,
     actor?: AuthenticatedUser,
+    options?: { absolutePriority?: boolean },
   ): Promise<{ ok: true; suggestion: ReturnType<PricingService["serializeSuggestion"]> } | { ok: false; reason: string }> {
     const suggestion = await this.prisma.price_suggestions.findUnique({ where: { id } });
     if (!suggestion) return { ok: false, reason: "Không tìm thấy đề xuất." };
@@ -1121,6 +1137,24 @@ export class PricingService {
     }
     const validPrice = Number(suggestion.valid_price);
 
+    // Độ ưu tiên lưu cứng vào period: duyệt tuyệt đối (hoặc chủ shop) dùng hằng số cao nhất;
+    // AI thường kế thừa priority suy từ calendar như lúc báo giá (xem periodPriority).
+    let periodPriorityValue: number;
+    if (options?.absolutePriority || isOwnerSource) {
+      periodPriorityValue = ABSOLUTE_PERIOD_PRIORITY;
+    } else {
+      const cal = suggestion.calendar_id
+        ? await this.prisma.price_calendar?.findUnique({
+            where: { id: suggestion.calendar_id },
+            select: { priority: true, occasion_type: true },
+          })
+        : null;
+      periodPriorityValue = this.periodPriority({
+        source: "ai_suggestion",
+        price_suggestions: { price_calendar: cal ?? null },
+      });
+    }
+
     const overlapping = await this.prisma.price_periods.findFirst({
       where: {
         garment_size_id: suggestion.garment_size_id,
@@ -1145,6 +1179,7 @@ export class PricingService {
             from_date: suggestion.from_date,
             to_date: suggestion.to_date,
             daily_price: validPrice,
+            priority: periodPriorityValue,
             source: isOwnerSource ? "owner" : "ai_suggestion",
             source_suggestion_id: suggestion.id,
             is_active: true,
@@ -1325,6 +1360,7 @@ export class PricingService {
         fromDate: r.from_date.toISOString().slice(0, 10),
         toDate: r.to_date.toISOString().slice(0, 10),
         dailyPrice: Number(r.daily_price),
+        priority: r.priority,
         source: r.source,
         sourceSuggestionId: r.source_suggestion_id ?? null,
         occasionType: r.price_suggestions?.price_calendar?.occasion_type ?? null,
@@ -1365,8 +1401,58 @@ export class PricingService {
   // ── Giá hiệu lực theo NGÀY (dùng cho booking tạo mới) ─────────────────────
 
   /**
+   * Độ ưu tiên hiệu lực của một price_period khi so với rule tự động cùng ngày:
+   * - Period của chủ shop (`owner`) luôn cao nhất — chủ shop chốt giá thủ công.
+   * - Period từ đề xuất AI: theo `priority` của sự kiện lịch gốc (suggestion →
+   *   price_calendar); nếu chưa đặt (>0) thì suy theo loại dịp lễ, cùng thang với
+   *   `DEFAULT_RULE_PRIORITY` của price_rules.
+   * Bên có priority cao hơn thắng; hòa nhau thì period (AI) thắng — logic so sánh
+   * nằm ở `PriceRulesService.quote`.
+   */
+  private periodPriority(p: {
+    priority?: number | null;
+    source?: string | null;
+    price_suggestions?: { price_calendar?: { priority?: number | null; occasion_type?: string | null } | null } | null;
+  }): number {
+    // Cột priority đã lưu cứng trên period (duyệt thường/AI/owner) được ưu tiên dùng thẳng;
+    // period cũ (priority = 0) mới suy ra từ source/calendar như trước.
+    if (typeof p.priority === "number" && p.priority > 0) return p.priority;
+    if (p.source === "owner") return Number.MAX_SAFE_INTEGER;
+    const cal = p.price_suggestions?.price_calendar;
+    if (cal && typeof cal.priority === "number" && cal.priority > 0) return cal.priority;
+    switch (cal?.occasion_type) {
+      case "holiday":
+        return 80;
+      case "peak_season":
+        return 50;
+      case "off_season":
+        return 0;
+      default:
+        return 70;
+    }
+  }
+
+  private toPeriodOverride(p: {
+    from_date: Date;
+    to_date: Date;
+    daily_price: Prisma.Decimal | number;
+    priority?: number | null;
+    source?: string | null;
+    price_suggestions?: { price_calendar?: { priority?: number | null; occasion_type?: string | null } | null } | null;
+  }) {
+    return {
+      from: p.from_date,
+      to: p.to_date,
+      price: Number(p.daily_price),
+      priority: this.periodPriority(p),
+      source: p.source ?? null,
+    };
+  }
+
+  /**
    * Trả Map<sizeId, giá hiệu lực> của nhiều size tại một ngày `onDate`.
-   * Ưu tiên price_period active chứa ngày đó; fallback về base (daily_price).
+   * Cùng thứ tự ưu tiên với quoteRental: period đã duyệt vs rule tự động theo
+   * priority (hòa thì period thắng), rồi mới tới giá gốc.
    */
   async effectiveDailyPriceMap(sizeIds: string[], onDate: Date = new Date()): Promise<Map<string, number>> {
     const uniqueIds = [...new Set(sizeIds)];
@@ -1381,21 +1467,33 @@ export class PricingService {
           from_date: { lte: day },
           to_date: { gte: day },
         },
-        select: { garment_size_id: true, daily_price: true },
+        select: {
+          garment_size_id: true,
+          daily_price: true,
+          from_date: true,
+          to_date: true,
+          source: true,
+          priority: true,
+          price_suggestions: { select: { price_calendar: { select: { priority: true, occasion_type: true } } } },
+        },
       }),
       this.prisma.garment_sizes.findMany({
         where: { id: { in: uniqueIds } },
-        select: { id: true, daily_price: true },
+        select: { id: true, daily_price: true, garment_id: true, garments: { select: { categoryId: true } } },
       }),
     ]);
 
+    const targets = sizes.map((s) => ({
+      sizeId: s.id,
+      garmentId: s.garment_id,
+      categoryId: s.garments?.categoryId ?? null,
+      basePrice: Number(s.daily_price ?? 0),
+      overrides: periods.filter((p) => p.garment_size_id === s.id).map((p) => this.toPeriodOverride(p)),
+    }));
+    const quotes = await this.priceRules.priceOnDay(targets, day);
     const map = new Map<string, number>();
     for (const s of sizes) {
-      map.set(s.id, Number(s.daily_price ?? 0));
-    }
-    // DB trigger chặn active overlap (cùng size), nên tối đa 1 period khớp.
-    for (const p of periods) {
-      map.set(p.garment_size_id, Number(p.daily_price));
+      map.set(s.id, quotes.get(s.id)?.discountPrice ?? Number(s.daily_price ?? 0));
     }
     return map;
   }
@@ -1411,7 +1509,7 @@ export class PricingService {
 
   /**
    * Giá hiệu lực hôm nay cho danh sách size (public cho /catalog).
-   * Thứ tự: price_period thủ công đã duyệt → luật giá tự động → giá gốc.
+   * Thứ tự theo priority: price_period đã duyệt vs luật tự động (hòa thì period thắng).
    * Trả base + effective + cờ hasOverride.
    */
   async effectivePrices(sizeIds: string[]) {
@@ -1426,7 +1524,16 @@ export class PricingService {
           from_date: { lte: day },
           to_date: { gte: day },
         },
-        select: { garment_size_id: true, daily_price: true, from_date: true, to_date: true, source_suggestion_id: true },
+        select: {
+          garment_size_id: true,
+          daily_price: true,
+          from_date: true,
+          to_date: true,
+          source: true,
+          source_suggestion_id: true,
+          priority: true,
+          price_suggestions: { select: { price_calendar: { select: { priority: true, occasion_type: true } } } },
+        },
       }),
       this.prisma.garment_sizes.findMany({
         where: { id: { in: uniqueIds } },
@@ -1440,10 +1547,9 @@ export class PricingService {
       basePrice: Number(s.daily_price ?? 0),
       overrides: periods
         .filter((p) => p.garment_size_id === s.id)
-        .map((p) => ({ from: p.from_date, to: p.to_date, price: Number(p.daily_price) })),
+        .map((p) => this.toPeriodOverride(p)),
     }));
     const quotes = await this.priceRules.priceOnDay(targets, day);
-    const periodMap = new Map(periods.map((p) => [p.garment_size_id, Number(p.daily_price)]));
     // Tên sự kiện cho period thủ công: period → suggestion → calendar.
     const suggestionIds = [...new Set(periods.map((p) => p.source_suggestion_id).filter((v): v is string => !!v))];
     const periodEvent = new Map<string, { name: string; type: string | null }>();
@@ -1467,24 +1573,25 @@ export class PricingService {
       const q = quotes.get(s.id);
       const effectivePrice = q?.discountPrice ?? basePrice;
       const hasOverride = effectivePrice !== basePrice;
-      const hasPeriod = periodMap.has(s.id);
       const applied = q?.appliedPriceRule ?? null;
+      // Bên thắng theo priority mới là nguồn giá (period có thể thua rule khi rule cao hơn).
+      const periodApplied = applied?.id === "manual";
       return {
         sizeId: s.id,
         basePrice,
         effectivePrice,
         hasOverride,
-        source: !hasOverride ? null : hasPeriod ? "period" : applied && applied.id !== "manual" ? "rule" : null,
+        source: !hasOverride ? null : periodApplied ? "period" : applied ? "rule" : null,
         eventName: !hasOverride
           ? null
-          : hasPeriod
-            ? (periodEvent.get(s.id)?.name ?? "Giá điều chỉnh thủ công")
-            : (applied && applied.id !== "manual" ? applied.name : null),
+          : periodApplied
+            ? (periodEvent.get(s.id)?.name ?? applied?.name ?? "Giá điều chỉnh thủ công")
+            : (applied ? applied.name : null),
         eventType: !hasOverride
           ? null
-          : hasPeriod
+          : periodApplied
             ? (periodEvent.get(s.id)?.type ?? null)
-            : (applied && applied.id !== "manual" ? applied.ruleType : null),
+            : (applied ? applied.ruleType : null),
       };
     });
     return ok(items);
@@ -1493,8 +1600,9 @@ export class PricingService {
   // ── Giá tự động theo luật (price_rules) ────────────────────────────────
 
   /**
-   * Báo giá thuê theo từng ngày cho các size. Thứ tự: price_period thủ công đã duyệt
-   * → luật giá tự động (ưu tiên cao nhất) → giá gốc. Không sửa garment_sizes.daily_price.
+   * Báo giá thuê theo từng ngày cho các size. Mỗi ngày so priority giữa price_period
+   * đã duyệt (gồm đề xuất AI) và luật giá tự động: bên cao hơn thắng, hòa thì
+   * period (AI) thắng; không có cả hai thì giá gốc. Không sửa garment_sizes.daily_price.
    */
   async quoteRental(sizeIds: string[], startDay: Date, endDay: Date): Promise<Map<string, SizeRentalQuote>> {
     const uniqueIds = [...new Set(sizeIds)];
@@ -1511,7 +1619,15 @@ export class PricingService {
           from_date: { lte: endDay },
           to_date: { gte: startDay },
         },
-        select: { garment_size_id: true, from_date: true, to_date: true, daily_price: true },
+        select: {
+          garment_size_id: true,
+          from_date: true,
+          to_date: true,
+          daily_price: true,
+          source: true,
+          priority: true,
+          price_suggestions: { select: { price_calendar: { select: { priority: true, occasion_type: true } } } },
+        },
       }),
     ]);
     const targets: SizePriceTarget[] = sizes.map((s) => ({
@@ -1521,7 +1637,7 @@ export class PricingService {
       basePrice: Number(s.daily_price ?? 0),
       overrides: periods
         .filter((p) => p.garment_size_id === s.id)
-        .map((p) => ({ from: p.from_date, to: p.to_date, price: Number(p.daily_price) })),
+        .map((p) => this.toPeriodOverride(p)),
     }));
     return this.priceRules.quote(targets, this.dayUtc(startDay), this.dayUtc(endDay));
   }
