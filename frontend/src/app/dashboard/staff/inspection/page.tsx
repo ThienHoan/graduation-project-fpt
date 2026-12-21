@@ -7,6 +7,7 @@ import { uploadFile } from "@/lib/upload";
 import { MediaEvidenceUploader } from "@/components/common/media-evidence-uploader";
 import { MediaLightbox } from "@/components/common/media-lightbox";
 import { MediaThumbnailButton } from "@/components/common/media-thumbnail";
+import { MobileQrCaptureModal } from "@/components/common/mobile-qr-capture-modal";
 import {
   getStaffReturnBookings,
   getBookingInspections,
@@ -76,6 +77,7 @@ import {
   ChevronDown,
   BarChart3,
   Printer,
+  QrCode,
   type LucideIcon,
 } from "lucide-react";
 
@@ -331,6 +333,7 @@ export default function StaffInspectionPage() {
   const [aiAnalyzing, setAiAnalyzing] = useState(false);
   const [applyingAiFindings, setApplyingAiFindings] = useState(false);
   const [uploadingReturnPhoto, setUploadingReturnPhoto] = useState(false);
+  const [qrCaptureOpen, setQrCaptureOpen] = useState(false);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const [deletingFindingId, setDeletingFindingId] = useState<string | null>(null);
   const [aiSuccessMsg, setAiSuccessMsg] = useState<string | null>(null);
@@ -3295,6 +3298,17 @@ async function handleComplete(finalAssetStatus: string) {
                         <button
                           type="button"
                           disabled={uploadingReturnPhoto}
+                          onClick={() => setQrCaptureOpen(true)}
+                          className="flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-semibold text-indigo-800 shadow-2xs transition-all hover:bg-indigo-100 active:scale-[0.98] disabled:opacity-50"
+                          title="Quét mã QR bằng điện thoại để chụp ảnh và đẩy thẳng vào biên bản kiểm tra"
+                        >
+                          <QrCode className="h-4 w-4 text-indigo-700" />
+                          <span>Chụp từ ĐT (QR)</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={uploadingReturnPhoto}
                           onClick={() => fileInputRef.current?.click()}
                           className="flex items-center justify-center gap-1.5 rounded-xl border border-sand bg-white px-3.5 py-2.5 text-xs font-semibold text-ink shadow-2xs transition-all hover:border-antique hover:bg-mist active:scale-[0.98] disabled:opacity-50"
                           title="Tải ảnh có sẵn từ máy"
@@ -3915,6 +3929,33 @@ async function handleComplete(finalAssetStatus: string) {
         sessionId={viewingModalSessionId}
         initialSessions={sessions}
         onClose={() => setViewingModalSessionId(null)}
+      />
+
+      <MobileQrCaptureModal
+        isOpen={qrCaptureOpen && Boolean(activeSession)}
+        onClose={() => setQrCaptureOpen(false)}
+        purpose="handover"
+        maxFiles={10}
+        allowVideo
+        onUrlsSynced={async (urls) => {
+          if (!activeSession) return;
+          for (const url of urls) {
+            const res = await addInspectionPhoto(activeSession.id, {
+              imageUrl: url,
+              photoType: "after",
+            }).catch(() => null);
+            if (res?.success && res.data) {
+              setSessions((prev) =>
+                prev.map((s) =>
+                  s.id === activeSession.id
+                    ? { ...s, photos: [...s.photos, res.data!] }
+                    : s,
+                ),
+              );
+            }
+          }
+        }}
+        onError={(msg) => setErrorMsg(msg)}
       />
     </StaffPortalShell>
   );

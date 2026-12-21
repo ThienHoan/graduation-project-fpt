@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useRef, useState } from "react";
 import {
   Camera,
   FolderOpen,
@@ -10,15 +9,7 @@ import {
   Smartphone,
   Trash2,
   Video,
-  X,
 } from "lucide-react";
-import {
-  createMediaCaptureSession,
-  getMediaCaptureSession,
-  type MediaCaptureSessionResponse,
-} from "@/lib/api";
-import { readStoredAccessToken } from "@/lib/auth";
-import { subscribeRealtimeSocket } from "@/lib/realtime";
 import { uploadFile, type UploadPurpose } from "@/lib/upload";
 import {
   ACCEPTED_IMAGE_MIME,
@@ -27,7 +18,7 @@ import {
 } from "@/lib/media";
 import { MediaLightbox } from "./media-lightbox";
 import { MediaThumbnailButton } from "./media-thumbnail";
-import { QrCodeSvg } from "./qr-code-svg";
+import { MobileQrCaptureModal } from "./mobile-qr-capture-modal";
 import { WebcamCaptureModal } from "./webcam-capture-modal";
 
 type Props = {
@@ -66,9 +57,6 @@ export function MediaEvidenceUploader({
   const [uploading, setUploading] = useState(false);
   const [webcamOpen, setWebcamOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
-  const [qrLoading, setQrLoading] = useState(false);
-  const [qrSession, setQrSession] = useState<MediaCaptureSessionResponse | null>(null);
-  const [qrSyncedCount, setQrSyncedCount] = useState(0);
   const [dragOver, setDragOver] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
@@ -86,71 +74,8 @@ export function MediaEvidenceUploader({
     if (allowed <= 0) return;
     const next = [...current, ...fresh.slice(0, allowed)];
     urlsRef.current = next;
-    setQrSyncedCount((prev) => prev + fresh.slice(0, allowed).length);
     onChangeRef.current(next);
   }, [maxFiles]);
-
-  async function openQrCapture() {
-    if (isBusy || remaining <= 0) return;
-    setQrOpen(true);
-    setQrLoading(true);
-    setQrSession(null);
-    setQrSyncedCount(0);
-    const res = await createMediaCaptureSession({
-      purpose,
-      maxFiles: remaining,
-      allowVideo,
-    });
-    setQrLoading(false);
-    if (!res.success || !res.data) {
-      setQrOpen(false);
-      onError?.(res.message ?? "Không thể tạo mã QR chụp ảnh.");
-      return;
-    }
-    setQrSession(res.data);
-  }
-
-  useEffect(() => {
-    if (!qrOpen || !qrSession) return;
-    const sessionId = qrSession.sessionId;
-    const token = readStoredAccessToken();
-
-    let attachedSocket: { off: (ev: string, fn: (...args: any[]) => void) => void } | null = null;
-    let attachedHandler: ((payload: { sessionId?: string; urls?: string[] }) => void) | null = null;
-
-    const unsub = token
-      ? subscribeRealtimeSocket(token, (socket) => {
-          const handler = (payload: { sessionId?: string; urls?: string[] }) => {
-            if (payload?.sessionId !== sessionId || !Array.isArray(payload.urls)) return;
-            mergeIncomingUrls(payload.urls);
-          };
-          attachedSocket = socket;
-          attachedHandler = handler;
-          socket.on("media-session.updated", handler);
-        })
-      : undefined;
-
-    const timer = setInterval(() => {
-      void getMediaCaptureSession(sessionId).then((res) => {
-        if (res.success && res.data?.urls) {
-          mergeIncomingUrls(res.data.urls);
-        }
-      });
-    }, 2500);
-
-    return () => {
-      if (attachedSocket && attachedHandler) {
-        attachedSocket.off("media-session.updated", attachedHandler);
-      }
-      unsub?.();
-      clearInterval(timer);
-    };
-  }, [qrOpen, qrSession, mergeIncomingUrls]);
-
-  const qrCaptureUrl =
-    qrSession && typeof window !== "undefined"
-      ? `${window.location.origin}/mobile-capture?token=${encodeURIComponent(qrSession.captureToken)}`
-      : "";
 
   const remaining = Math.max(0, maxFiles - urls.length);
   const isBusy = disabled || uploading;
@@ -302,7 +227,7 @@ export function MediaEvidenceUploader({
           <button
             type="button"
             disabled={isBusy || remaining <= 0}
-            onClick={() => void openQrCapture()}
+            onClick={() => setQrOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 disabled:opacity-50"
             title="Quét mã QR bằng điện thoại để chụp ảnh và đẩy thẳng lên màn hình máy tính"
           >
@@ -401,59 +326,15 @@ export function MediaEvidenceUploader({
         onChangeIndex={setLightboxIndex}
       />
 
-      {qrOpen && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-[9995] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl border border-sand bg-white p-5 shadow-xl">
-            <div className="flex items-center justify-between border-b border-sand pb-3">
-              <div className="flex items-center gap-2">
-                <QrCode className="h-5 w-5 text-indigo-700" />
-                <div>
-                  <h4 className="font-display text-base font-bold text-ink">Quét QR bằng điện thoại</h4>
-                  <p className="text-[11px] text-stone-500">Ảnh chụp sẽ hiện ngay tại đây, không cần tải lại trang</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setQrOpen(false)}
-                className="rounded-lg p-1 text-stone-500 hover:bg-parchment hover:text-ink"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-4 flex flex-col items-center justify-center space-y-3 text-center">
-              {qrLoading || !qrCaptureUrl ? (
-                <div className="flex h-48 w-48 items-center justify-center rounded-xl border border-sand bg-mist">
-                  <Loader2 className="h-8 w-8 animate-spin text-lotus" />
-                </div>
-              ) : (
-                <div className="rounded-xl border border-sand bg-white p-3 shadow-2xs">
-                  <QrCodeSvg value={qrCaptureUrl} size={196} />
-                </div>
-              )}
-
-              <div className="w-full rounded-xl bg-parchment/70 px-3 py-2 text-xs text-stone-700">
-                {qrSyncedCount > 0 ? (
-                  <span className="font-semibold text-emerald-700">
-                    ✔ Đã nhận {qrSyncedCount} tệp từ điện thoại!
-                  </span>
-                ) : (
-                  <span>Mở camera điện thoại quét mã QR trên để chụp ảnh/video.</span>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setQrOpen(false)}
-                className="w-full rounded-xl bg-lotus px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-oxblood"
-              >
-                {qrSyncedCount > 0 ? `Xong (${qrSyncedCount} tệp đã nhận)` : "Đóng"}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+      <MobileQrCaptureModal
+        isOpen={qrOpen}
+        onClose={() => setQrOpen(false)}
+        purpose={purpose}
+        maxFiles={remaining}
+        allowVideo={allowVideo}
+        onUrlsSynced={mergeIncomingUrls}
+        onError={onError}
+      />
     </div>
   );
 }
