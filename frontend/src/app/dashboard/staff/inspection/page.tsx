@@ -602,9 +602,26 @@ function findNextInspectableItem(items: BookingItem[]) {
   );
 }
 
+function getInspectableItemsForBooking(b: StaffBookingResponse | null | undefined): BookingItem[] {
+  if (!b) return [];
+  const exchangeAssets = b.exchangePendingAssets ?? [];
+  const isEndOfRentalReturn = b.status === "returned" || b.status === "inspection_pending";
+  if (!isEndOfRentalReturn) {
+    return exchangeAssets;
+  }
+  const seenAssetIds = new Set(
+    (b.items ?? []).map((it) => it.garmentAssetId).filter((id): id is string => Boolean(id)),
+  );
+  return [
+    ...(b.items ?? []),
+    ...exchangeAssets.filter((ex) => !ex.garmentAssetId || !seenAssetIds.has(ex.garmentAssetId)),
+  ];
+}
+
 // Selected booking + selected item/session
 const booking = bookings.find((b) => b.id === selectedBookingId) ?? null;
-const selectedItem = booking?.items.find((item) => item.id === selectedItemId) ?? booking?.items[0] ?? null;
+const inspectableItems = useMemo(() => getInspectableItemsForBooking(booking), [booking]);
+const selectedItem = inspectableItems.find((item) => item.id === selectedItemId) ?? inspectableItems[0] ?? null;
 const activeSession = selectedItem ? getActiveSessionForItem(selectedItem) : null;
 const selectedItemSession = selectedItem ? getSessionForItem(selectedItem) : null;
 const selectedItemState = selectedItem ? getItemInspectionState(selectedItem) : null;
@@ -763,6 +780,10 @@ const bookingReadiness = useMemo(() => {
   if (!booking) return { ready: false, blockers: [] as string[], garmentBlockers: [] as { name: string; hint: string }[], accessoryBlockers: [] as string[] };
 
   // 1. Trang phục: items có garmentAssetId mà chưa có session completed/pending_manager_approval
+  const isEndOfRentalReturn = booking.status === "returned" || booking.status === "inspection_pending";
+  if (!isEndOfRentalReturn) {
+    return { ready: false, blockers: [] as string[], garmentBlockers: [] as { name: string; hint: string }[], accessoryBlockers: [] as string[] };
+  }
   const assignedItems = (booking.items ?? []).filter((item) => item.garmentAssetId);
   const notInspectedItems = assignedItems.filter((item) => {
     const s = sessions.find((ss) => ss.garmentAssetId === item.garmentAssetId);
@@ -1379,20 +1400,21 @@ async function handleComplete(finalAssetStatus: string) {
         setBookings(queueRes.data);
         const refreshedBooking = queueRes.data.find((b) => b.id === currentBookingId);
         if (refreshedBooking) {
+          const refreshedItems = getInspectableItemsForBooking(refreshedBooking);
           const nextItem =
-            refreshedBooking.items.find((item) => {
+            refreshedItems.find((item) => {
               if (!item.garmentAssetId) return false;
               const session = refreshedSessions.find((s) => s.garmentAssetId === item.garmentAssetId);
               if (session?.status && session.status !== "completed" && session.status !== "pending_manager_approval") return true;
               if (session?.status === "completed" || session?.status === "pending_manager_approval") return false;
               return item.assetStatus === "inspection_pending";
-            }) ?? refreshedBooking.items[0] ?? null;
+            }) ?? refreshedItems[0] ?? null;
           setSelectedItemId(nextItem?.id ?? null);
         } else {
           const nextBooking = queueRes.data[0] ?? null;
           activeBookingIdRef.current = nextBooking?.id ?? null;
           setSelectedBookingId(nextBooking?.id ?? null);
-          setSelectedItemId(nextBooking?.items[0]?.id ?? null);
+          setSelectedItemId(getInspectableItemsForBooking(nextBooking)[0]?.id ?? null);
         }
       }
       setActioning(null);
@@ -1497,11 +1519,11 @@ async function handleComplete(finalAssetStatus: string) {
       setSelectedItemId(null);
       return;
     }
-    const currentItemExists = booking.items.some((item) => item.id === selectedItemId);
+    const currentItemExists = inspectableItems.some((item) => item.id === selectedItemId);
     if (!currentItemExists) {
-      setSelectedItemId(findNextInspectableItem(booking.items)?.id ?? null);
+      setSelectedItemId(findNextInspectableItem(inspectableItems)?.id ?? null);
     }
-  }, [booking, selectedItemId, sessions]);
+  }, [booking, inspectableItems, selectedItemId, sessions]);
 
   // ── Phụ kiện gom theo từng món trang phục trong đơn ──
   // acc.bookingItemId khớp item.id; dữ liệu cũ thiếu link thì khớp theo garmentId.
@@ -1674,6 +1696,7 @@ async function handleComplete(finalAssetStatus: string) {
               <div className="rounded-lg border border-dashed border-sand bg-white p-2.5">
                 <MediaEvidenceUploader
                   purpose="handover"
+                  draftKey={`inspection-acc:${acc.id}`}
                   urls={form.images}
                   onChange={(nextUrls) =>
                     setAccInspect((prev) => {
@@ -1834,16 +1857,16 @@ async function handleComplete(finalAssetStatus: string) {
                     Trang phục & phụ kiện
                   </h2>
                   <span className="text-xs text-stone-400">
-                    {booking.items.length} món
+                    {inspectableItems.length} món
                     {allAccessories.length > 0 ? ` · ${accInspectedCount}/${allAccessories.length} phụ kiện đã kiểm` : ""}
                   </span>
                 </div>
                 <div className="space-y-3">
-                  {booking.items.map((item, index) => {
+                  {inspectableItems.map((item, index) => {
                     const state = getItemInspectionState(item);
                     const meta = ITEM_STATE_META[state];
                     const isActive = item.id === selectedItem?.id;
-                    const itemAccs = accessoriesForItem(item);
+                    const itemAccs = item.isExchangeOldAsset ? [] : accessoriesForItem(item);
                     return (
                       <div key={item.id}>
                         <div
@@ -1888,6 +1911,11 @@ async function handleComplete(finalAssetStatus: string) {
                             <div className="min-w-0 flex-1">
                               <p className="text-sm font-semibold leading-6 text-ink">
                                 #{index + 1} · {item.garmentName ?? "Trang phục"}
+                                {item.isExchangeOldAsset && (
+                                  <span className="ml-2 inline-flex rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
+                                    Mẫu cũ thu hồi (Đổi mẫu)
+                                  </span>
+                                )}
                               </p>
                               <p className="mt-1 text-xs text-stone-500">
                                 {item.assetCode ? `Asset ID: ${item.assetCode}` : item.garmentAssetId ? "Asset: Đã gán" : "Chưa gán asset"}

@@ -1591,6 +1591,10 @@ export class BookingsService {
             status: BookingStatus.renting,
             complaints: { some: { resolutionOption: "exchange", status: { in: ["awaiting_return", "under_review"] } } },
           },
+          {
+            status: { in: [BookingStatus.ready_for_pickup, BookingStatus.delivering, BookingStatus.renting, BookingStatus.overdue] },
+            complaints: { some: { resolutionOption: "exchange", status: "resolved" } },
+          },
         ],
         ...(search?.trim() ? {
           AND: [
@@ -1625,7 +1629,7 @@ export class BookingsService {
         incidents: {
           where: { reason: { in: ["complaint_shop_fault", "complaint_exchange"] } },
           orderBy: { detectedAt: "desc" },
-          take: 5,
+          take: 10,
         },
         changeRequests: {
           where: { status: "applied" },
@@ -1635,7 +1639,83 @@ export class BookingsService {
         },
       },
     });
-    return ok(bookings.map((b) => this.serializeStaffBooking(b)));
+
+    const oldAssetIds = [
+      ...new Set(
+        bookings.flatMap((b) =>
+          (b.incidents ?? [])
+            .filter((inc) => inc.resolution === "replaced" && inc.assetId)
+            .map((inc) => inc.assetId as string),
+        ),
+      ),
+    ];
+    const oldAssets = oldAssetIds.length
+      ? await this.prisma.garmentAsset.findMany({
+          where: { id: { in: oldAssetIds } },
+          include: {
+            garment_sizes: { include: { garments: { include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } } } } },
+          },
+        })
+      : [];
+    const oldAssetById = new Map(oldAssets.map((a) => [a.id, a]));
+
+    const serialized = bookings
+      .map((b) => {
+        const exchangePendingAssets = (b.incidents ?? [])
+          .filter((inc) => inc.resolution === "replaced" && inc.assetId)
+          .map((inc) => {
+            const asset = oldAssetById.get(inc.assetId as string);
+            if (!asset || asset.status !== AssetStatus.inspection_pending) return null;
+            const snap = (inc.snapshot ?? {}) as Record<string, unknown>;
+            return {
+              id: `exchange-old-${inc.id}`,
+              incidentId: inc.id,
+              garmentSizeId: asset.garment_size_id,
+              garmentId: asset.garmentId,
+              garmentName:
+                asset.garment_sizes?.garments?.name ??
+                (snap.garmentName as string) ??
+                (snap.name as string) ??
+                "Mẫu cũ thu hồi",
+              imageUrl:
+                asset.garment_sizes?.garments?.images?.[0]?.imageUrl ??
+                (snap.imageUrl as string | null) ??
+                null,
+              sizeLabel: asset.garment_sizes?.size_label ?? (snap.sizeLabel as string | null) ?? null,
+              dailyPrice: Number(snap.dailyPrice ?? 0),
+              basePrice: Number(snap.dailyPrice ?? 0),
+              discountPrice: Number(snap.dailyPrice ?? 0),
+              appliedPriceRule: null,
+              depositAmount: Number(snap.depositAmount ?? 0),
+              garmentAssetId: asset.id,
+              assetCode: asset.assetCode,
+              assetStatus: asset.status,
+              conditionNote: asset.conditionNote ?? null,
+              purchaseCost: asset.purchaseCost ? Number(asset.purchaseCost) : null,
+              isExchangeOldAsset: true,
+            };
+          })
+          .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+        const inNormalReturnQueue =
+          RETURN_QUEUE_STATUSES.includes(b.status) ||
+          (b.complaints ?? []).some(
+            (c) =>
+              c.status === "awaiting_return" ||
+              c.status === "under_review",
+          );
+        if (!inNormalReturnQueue && exchangePendingAssets.length === 0) {
+          return null;
+        }
+
+        return {
+          ...this.serializeStaffBooking(b),
+          exchangePendingAssets,
+        };
+      })
+      .filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+    return ok(serialized);
   }
 
   async findAllForStaff(search?: string, status?: string, cursor?: string, limit = 200) {

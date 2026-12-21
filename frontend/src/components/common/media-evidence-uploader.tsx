@@ -24,6 +24,7 @@ import { WebcamCaptureModal } from "./webcam-capture-modal";
 
 type Props = {
   purpose: UploadPurpose;
+  draftKey?: string;
   urls: string[];
   onChange: (nextUrls: string[]) => void;
   maxFiles?: number;
@@ -39,6 +40,7 @@ type Props = {
 
 export function MediaEvidenceUploader({
   purpose,
+  draftKey: customDraftKey,
   urls,
   onChange,
   maxFiles = 10,
@@ -60,7 +62,7 @@ export function MediaEvidenceUploader({
   const [dragOver, setDragOver] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  const draftKey = purpose;
+  const draftKey = customDraftKey ?? purpose;
   const urlsRef = useRef(urls);
   urlsRef.current = urls;
   const onChangeRef = useRef(onChange);
@@ -325,7 +327,11 @@ export function MediaEvidenceUploader({
                 {!disabled && (
                   <button
                     type="button"
-                    onClick={() => onChange(urls.filter((_, i) => i !== idx))}
+                    onClick={() => {
+                      const nextUrls = urls.filter((_, i) => i !== idx);
+                      onChange(nextUrls);
+                      void syncMediaDraft({ draftKey, purpose, urls: nextUrls });
+                    }}
                     className="absolute right-1 top-1 z-10 rounded-full bg-black/65 p-1 text-white opacity-90 transition hover:bg-black sm:opacity-0 sm:group-hover:opacity-100"
                     title="Xóa tệp"
                     aria-label={`Xóa tệp ${idx + 1}`}

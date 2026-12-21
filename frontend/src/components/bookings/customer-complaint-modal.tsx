@@ -582,6 +582,7 @@ export function CustomerComplaintModal({
             <div>
               <MediaEvidenceUploader
                 purpose="complaint"
+                draftKey={`complaint:${booking.id}`}
                 urls={evidenceImages}
                 onChange={setEvidenceImages}
                 maxFiles={10}

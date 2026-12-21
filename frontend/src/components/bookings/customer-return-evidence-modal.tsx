@@ -149,6 +149,7 @@ export function CustomerReturnEvidenceModal({ booking, onClose, onSubmitted, onE
           <div>
             <MediaEvidenceUploader
               purpose="return-evidence"
+              draftKey={`return-evidence:${booking.id}:${isExchangeReturn ? "exchange" : "return"}`}
               urls={images}
               onChange={setImages}
               maxFiles={10}

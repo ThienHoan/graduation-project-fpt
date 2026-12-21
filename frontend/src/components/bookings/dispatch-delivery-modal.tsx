@@ -299,6 +299,7 @@ export function DispatchDeliveryModal({ booking, onClose, onCompleted, onError }
             </p>
             <MediaEvidenceUploader
               purpose="handover"
+              draftKey={`dispatch:${booking.id}:garment`}
               urls={garmentImages}
               onChange={setGarmentImages}
               maxFiles={20}
@@ -323,6 +324,7 @@ export function DispatchDeliveryModal({ booking, onClose, onCompleted, onError }
             </p>
             <MediaEvidenceUploader
               purpose="handover"
+              draftKey={`dispatch:${booking.id}:packaging`}
               urls={packagingImages}
               onChange={setPackagingImages}
               maxFiles={10}

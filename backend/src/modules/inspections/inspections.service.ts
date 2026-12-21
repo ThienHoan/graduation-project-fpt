@@ -65,13 +65,36 @@ export class InspectionsService {
   ) {}
 
   async createOrGet(dto: CreateInspectionDto, staffId: string) {
+    let isExchangedOldAssetSession = false;
     const session = await this.prisma.runSerializable(async (tx) => {
       const booking = await tx.booking.findUnique({
         where: { id: dto.bookingId },
         include: { items: true },
       });
       if (!booking) throw new NotFoundException("Booking not found.");
-      if (booking.status !== BookingStatus.returned && booking.status !== BookingStatus.inspection_pending) {
+
+      const assignedToBooking = booking.items.some((item) => item.garmentAssetId === dto.garmentAssetId);
+      const exchangedOldIncident = !assignedToBooking && typeof (tx as any).bookingIncident?.findFirst === "function"
+        ? await tx.bookingIncident.findFirst({
+            where: {
+              bookingId: dto.bookingId,
+              assetId: dto.garmentAssetId,
+              reason: { in: ["complaint_shop_fault", "complaint_exchange"] },
+              resolution: "replaced",
+            },
+            select: { id: true },
+          })
+        : null;
+      isExchangedOldAssetSession = Boolean(exchangedOldIncident);
+
+      if (!assignedToBooking && !exchangedOldIncident) {
+        throw new BadRequestException("Asset is not assigned to this booking.");
+      }
+      if (
+        !isExchangedOldAssetSession &&
+        booking.status !== BookingStatus.returned &&
+        booking.status !== BookingStatus.inspection_pending
+      ) {
         throw new BadRequestException("Booking is not ready for inspection.");
       }
 
@@ -83,9 +106,6 @@ export class InspectionsService {
       if (asset.status !== AssetStatus.inspection_pending) {
         throw new BadRequestException(`Asset '${asset.assetCode}' is not ready for inspection (current: ${asset.status}).`);
       }
-
-      const assignedToBooking = booking.items.some((item) => item.garmentAssetId === dto.garmentAssetId);
-      if (!assignedToBooking) throw new BadRequestException("Asset is not assigned to this booking.");
 
       // Món đã có phiên hoàn tất thì không tạo phiên mới (tránh staff tưởng chưa kiểm tra).
       const completedSession = await tx.inspectionSession.findFirst({
@@ -102,23 +122,25 @@ export class InspectionsService {
         );
       }
 
-      if (booking.status === BookingStatus.returned) {
-        const claimed = await tx.booking.updateMany({
-          where: { id: dto.bookingId, status: BookingStatus.returned },
-          data: { status: BookingStatus.inspection_pending },
-        });
-        if (claimed.count !== 1) throw new ConflictException("Booking status changed while starting inspection.");
-        await tx.bookingStatusHistory.create({
-          data: {
-            bookingId: dto.bookingId,
-            fromStatus: BookingStatus.returned,
-            toStatus: BookingStatus.inspection_pending,
-            changedBy: staffId,
-            note: "Bắt đầu kiểm tra",
-          },
-        });
-      } else {
-        await tx.booking.update({ where: { id: dto.bookingId }, data: {} });
+      if (!isExchangedOldAssetSession) {
+        if (booking.status === BookingStatus.returned) {
+          const claimed = await tx.booking.updateMany({
+            where: { id: dto.bookingId, status: BookingStatus.returned },
+            data: { status: BookingStatus.inspection_pending },
+          });
+          if (claimed.count !== 1) throw new ConflictException("Booking status changed while starting inspection.");
+          await tx.bookingStatusHistory.create({
+            data: {
+              bookingId: dto.bookingId,
+              fromStatus: BookingStatus.returned,
+              toStatus: BookingStatus.inspection_pending,
+              changedBy: staffId,
+              note: "Bắt đầu kiểm tra",
+            },
+          });
+        } else {
+          await tx.booking.update({ where: { id: dto.bookingId }, data: {} });
+        }
       }
 
       const existing = await tx.inspectionSession.findFirst({
@@ -153,7 +175,7 @@ export class InspectionsService {
     this.realtime.bookingChanged({
       id: session.bookingId,
       bookingId: session.bookingId,
-      status: BookingStatus.inspection_pending,
+      status: isExchangedOldAssetSession ? session.booking.status : BookingStatus.inspection_pending,
     });
 
     return ok(this.serialize(session));
@@ -2302,6 +2324,9 @@ export class InspectionsService {
       include: { items: true },
     });
     if (!booking || booking.items.length === 0) return false;
+    if (booking.status !== BookingStatus.returned && booking.status !== BookingStatus.inspection_pending) {
+      return false;
+    }
 
     // Chỉ xét các item đã được gán garmentAsset — item chưa gán không thể kiểm tra
     const assetIds = booking.items
