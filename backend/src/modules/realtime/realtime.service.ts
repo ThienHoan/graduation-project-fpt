@@ -87,6 +87,16 @@ export class RealtimeService {
     });
   }
 
+  emitMediaDraftUpdated(
+    userId: string,
+    payload: { draftKey: string; urls: string[] },
+  ) {
+    this.server?.to(`user:${userId}`).emit("media-draft.updated", {
+      ...payload,
+      occurredAt: new Date().toISOString(),
+    });
+  }
+
   private emitUserInvalidate(userId: string, resource: RealtimeResource, payload: Omit<RealtimeInvalidationPayload, "resource" | "occurredAt" | "audience">) {
     const fullPayload: RealtimeInvalidationPayload = {
       ...payload,

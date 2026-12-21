@@ -1,15 +1,17 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Camera,
   FolderOpen,
   Loader2,
-  QrCode,
   Smartphone,
   Trash2,
   Video,
 } from "lucide-react";
+import { getMediaDraft, syncMediaDraft } from "@/lib/api";
+import { readStoredAccessToken } from "@/lib/auth";
+import { subscribeRealtimeSocket } from "@/lib/realtime";
 import { uploadFile, type UploadPurpose } from "@/lib/upload";
 import {
   ACCEPTED_IMAGE_MIME,
@@ -18,7 +20,6 @@ import {
 } from "@/lib/media";
 import { MediaLightbox } from "./media-lightbox";
 import { MediaThumbnailButton } from "./media-thumbnail";
-import { MobileQrCaptureModal } from "./mobile-qr-capture-modal";
 import { WebcamCaptureModal } from "./webcam-capture-modal";
 
 type Props = {
@@ -56,10 +57,10 @@ export function MediaEvidenceUploader({
 
   const [uploading, setUploading] = useState(false);
   const [webcamOpen, setWebcamOpen] = useState(false);
-  const [qrOpen, setQrOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
+  const draftKey = purpose;
   const urlsRef = useRef(urls);
   urlsRef.current = urls;
   const onChangeRef = useRef(onChange);
@@ -76,6 +77,42 @@ export function MediaEvidenceUploader({
     urlsRef.current = next;
     onChangeRef.current(next);
   }, [maxFiles]);
+
+  useEffect(() => {
+    if (disabled) return;
+    const token = readStoredAccessToken();
+    if (!token) return;
+
+    const pullLatest = () => {
+      void getMediaDraft(draftKey).then((res) => {
+        if (res.success && res.data?.urls) {
+          mergeIncomingUrls(res.data.urls);
+        }
+      });
+    };
+
+    let attachedSocket: { off: (ev: string, fn: (...args: any[]) => void) => void } | null = null;
+    let attachedHandler: ((payload: { draftKey?: string; urls?: string[] }) => void) | null = null;
+
+    const unsub = subscribeRealtimeSocket(token, (socket) => {
+      const handler = (payload: { draftKey?: string; urls?: string[] }) => {
+        if (payload?.draftKey !== draftKey || !Array.isArray(payload.urls)) return;
+        mergeIncomingUrls(payload.urls);
+      };
+      attachedSocket = socket;
+      attachedHandler = handler;
+      socket.on("media-draft.updated", handler);
+    });
+
+    window.addEventListener("focus", pullLatest);
+    return () => {
+      if (attachedSocket && attachedHandler) {
+        attachedSocket.off("media-draft.updated", attachedHandler);
+      }
+      unsub();
+      window.removeEventListener("focus", pullLatest);
+    };
+  }, [disabled, draftKey, mergeIncomingUrls]);
 
   const remaining = Math.max(0, maxFiles - urls.length);
   const isBusy = disabled || uploading;
@@ -106,7 +143,9 @@ export function MediaEvidenceUploader({
       for (const file of files) {
         uploaded.push(await uploadFile(file, purpose));
       }
-      onChange([...urls, ...uploaded]);
+      const nextUrls = [...urls, ...uploaded];
+      onChange(nextUrls);
+      void syncMediaDraft({ draftKey, purpose, urls: nextUrls });
     } catch (err) {
       onError?.(err instanceof Error ? err.message : "Tải tệp thất bại.");
     } finally {
@@ -125,7 +164,9 @@ export function MediaEvidenceUploader({
     setBusy(true);
     try {
       const uploadedUrl = await uploadFile(file, purpose);
-      onChange([...urls, uploadedUrl]);
+      const nextUrls = [...urls, uploadedUrl];
+      onChange(nextUrls);
+      void syncMediaDraft({ draftKey, purpose, urls: nextUrls });
     } finally {
       setBusy(false);
     }
@@ -227,17 +268,6 @@ export function MediaEvidenceUploader({
           <button
             type="button"
             disabled={isBusy || remaining <= 0}
-            onClick={() => setQrOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100 disabled:opacity-50"
-            title="Quét mã QR bằng điện thoại để chụp ảnh và đẩy thẳng lên màn hình máy tính"
-          >
-            <QrCode className="h-3.5 w-3.5 text-indigo-700" />
-            <span>Chụp từ ĐT (QR)</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={isBusy || remaining <= 0}
             onClick={() => fileInputRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded-xl border border-lotus/40 bg-lotus/5 px-3 py-2 text-xs font-semibold text-lotus transition hover:bg-lotus/10 disabled:opacity-50"
           >
@@ -324,16 +354,6 @@ export function MediaEvidenceUploader({
         activeIndex={lightboxIndex}
         onClose={() => setLightboxIndex(null)}
         onChangeIndex={setLightboxIndex}
-      />
-
-      <MobileQrCaptureModal
-        isOpen={qrOpen}
-        onClose={() => setQrOpen(false)}
-        purpose={purpose}
-        maxFiles={remaining}
-        allowVideo={allowVideo}
-        onUrlsSynced={mergeIncomingUrls}
-        onError={onError}
       />
     </div>
   );

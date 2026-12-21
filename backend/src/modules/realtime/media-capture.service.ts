@@ -45,6 +45,7 @@ type MediaSessionRecord = {
 @Injectable()
 export class MediaCaptureService {
   private readonly sessions = new Map<string, MediaSessionRecord>();
+  private readonly drafts = new Map<string, { urls: string[]; expiresAt: number }>();
 
   constructor(
     private readonly jwtService: JwtService,
@@ -205,11 +206,45 @@ export class MediaCaptureService {
     return restored;
   }
 
+  setDraft(user: { id: string }, draftKey: string, purpose: string, rawUrls: string[]) {
+    this.pruneExpired();
+    if (!ALLOWED_PURPOSES.has(purpose as EvidencePurpose)) {
+      throw new BadRequestException("Mục đích tải tệp không hợp lệ.");
+    }
+    const validated = rawUrls.length
+      ? assertOwnedEvidenceUrls(rawUrls, {
+          purpose: purpose as EvidencePurpose,
+          ownerId: user.id,
+        })
+      : [];
+    const key = `${user.id}:${draftKey}`;
+    this.drafts.set(key, {
+      urls: validated,
+      expiresAt: Date.now() + SESSION_TTL_MS,
+    });
+    this.realtime.emitMediaDraftUpdated(user.id, {
+      draftKey,
+      urls: validated,
+    });
+    return { draftKey, urls: validated };
+  }
+
+  getDraft(user: { id: string }, draftKey: string) {
+    this.pruneExpired();
+    const record = this.drafts.get(`${user.id}:${draftKey}`);
+    return { draftKey, urls: record ? [...record.urls] : [] };
+  }
+
   private pruneExpired() {
     const now = Date.now();
     for (const [id, record] of this.sessions.entries()) {
       if (record.expiresAt <= now) {
         this.sessions.delete(id);
+      }
+    }
+    for (const [key, record] of this.drafts.entries()) {
+      if (record.expiresAt <= now) {
+        this.drafts.delete(key);
       }
     }
   }
