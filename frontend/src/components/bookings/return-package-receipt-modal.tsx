@@ -239,6 +239,7 @@ export function ReturnPackageReceiptModal({ booking, mode = "return", onClose, o
           {needsImages && (
             <MediaEvidenceUploader
               purpose="return-package"
+              draftKey={`return-package:${booking.id}:${mode}`}
               urls={images}
               onChange={setImages}
               maxFiles={MAX_PACKAGE_IMAGES}

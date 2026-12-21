@@ -445,6 +445,7 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
                 </div>
                 <MediaEvidenceUploader
                   purpose="handover"
+                  draftKey={`handover:${booking.id}:delivery`}
                   urls={imageUrls}
                   onChange={setImageUrls}
                   maxFiles={20}
@@ -647,6 +648,7 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
                 </div>
                 <MediaEvidenceUploader
                   purpose="handover"
+                  draftKey={`handover:${booking.id}:store`}
                   urls={imageUrls}
                   onChange={setImageUrls}
                   maxFiles={20}

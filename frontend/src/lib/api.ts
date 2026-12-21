@@ -356,6 +356,7 @@ export type BookingItem = {
   assetCode?: string | null;
   assetStatus?: string | null;
   conditionNote?: string | null;
+  isExchangeOldAsset?: boolean;
   purchaseCost?: number | null;
 };
 
@@ -1019,6 +1020,7 @@ export type StaffBookingResponse = BookingResponse & {
   customerPhone: string | null;
   customerEmail?: string | null;
   allAssignedAssetsInspected?: boolean;
+  exchangePendingAssets?: BookingItem[];
   /** Σ credit đổi mẫu/bỏ món còn treo, đã gộp vào số hoàn cọc (§11). */
   accruedCreditTotal?: number;
   /**
