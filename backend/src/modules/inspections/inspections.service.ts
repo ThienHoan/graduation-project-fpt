@@ -2324,7 +2324,11 @@ export class InspectionsService {
       include: { items: true },
     });
     if (!booking || booking.items.length === 0) return false;
-    if (booking.status !== BookingStatus.returned && booking.status !== BookingStatus.inspection_pending) {
+    if (
+      booking.status &&
+      booking.status !== BookingStatus.returned &&
+      booking.status !== BookingStatus.inspection_pending
+    ) {
       return false;
     }
 
