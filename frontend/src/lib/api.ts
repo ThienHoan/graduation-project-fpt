@@ -4807,4 +4807,22 @@ export async function appendMobileCaptureUrl(token: string, url: string) {
   });
 }
 
+export async function syncMediaDraft(payload: {
+  draftKey: string;
+  purpose: string;
+  urls: string[];
+}) {
+  return apiRequest<{ draftKey: string; urls: string[] }>("/realtime/media-sessions/drafts", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getMediaDraft(draftKey: string) {
+  return apiRequest<{ draftKey: string; urls: string[] }>(
+    `/realtime/media-sessions/drafts?key=${encodeURIComponent(draftKey)}`,
+    { cache: "no-store" },
+  );
+}
+
 

@@ -17,6 +17,7 @@ describe("MediaCaptureService", () => {
     const jwtService = new JwtService({ secret: "test-secret" });
     service = new MediaCaptureService(jwtService, {
       emitMediaSessionUpdated,
+      emitMediaDraftUpdated: vi.fn(),
     } as never);
   });
 
@@ -64,5 +65,12 @@ describe("MediaCaptureService", () => {
 
   it("rejects invalid capture tokens", async () => {
     await expect(service.resolveCaptureToken("invalid-token")).rejects.toThrow(UnauthorizedException);
+  });
+
+  it("syncs draft URLs for the same user across devices", () => {
+    const url = `https://example.supabase.co/storage/v1/object/public/products/handover/${USER_ID}/00000001-0000-4000-8000-000000000001.jpg`;
+    const res = service.setDraft({ id: USER_ID }, "handover", "handover", [url]);
+    expect(res.urls).toEqual([url]);
+    expect(service.getDraft({ id: USER_ID }, "handover").urls).toEqual([url]);
   });
 });

@@ -364,6 +364,7 @@ export class InspectionsService {
       });
     });
 
+    this.realtime.inspectionChanged({ id: sessionId });
     return ok({ id: photo.id, imageUrl: photo.imageUrl, note: photo.note, createdAt: photo.createdAt.toISOString() });
   }
 
@@ -387,6 +388,7 @@ export class InspectionsService {
       where: { id: photoId },
     });
 
+    this.realtime.inspectionChanged({ id: sessionId });
     return ok({ message: "Đã xoá ảnh thành công", photoId });
   }
 

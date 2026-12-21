@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, UseGuards } from "@nestjs/common";
-import { IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from "@nestjs/common";
+import { IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
 import { ok } from "../../common/api-response";
 import type { AuthenticatedUser } from "../auth/auth-user";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
@@ -28,6 +28,21 @@ class AppendCapturedMediaDto {
   url!: string;
 }
 
+class SyncMediaDraftDto {
+  @IsString()
+  @MaxLength(128)
+  draftKey!: string;
+
+  @IsString()
+  @MaxLength(64)
+  purpose!: string;
+
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(2048, { each: true })
+  urls!: string[];
+}
+
 @Controller("realtime/media-sessions")
 export class MediaCaptureController {
   constructor(private readonly mediaCapture: MediaCaptureService) {}
@@ -52,6 +67,24 @@ export class MediaCaptureController {
     @Body() dto: AppendCapturedMediaDto,
   ) {
     return ok(await this.mediaCapture.appendCapturedUrl(token, dto.url));
+  }
+
+  @Post("drafts")
+  @UseGuards(JwtAuthGuard)
+  syncDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SyncMediaDraftDto,
+  ) {
+    return ok(this.mediaCapture.setDraft(user, dto.draftKey, dto.purpose, dto.urls));
+  }
+
+  @Get("drafts")
+  @UseGuards(JwtAuthGuard)
+  getDraft(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("key") draftKey = "",
+  ) {
+    return ok(this.mediaCapture.getDraft(user, draftKey));
   }
 
   @Get(":id")
