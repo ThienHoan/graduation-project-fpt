@@ -4737,4 +4737,74 @@ export async function runIncidentScan() {
   return apiRequest<{ opened: number; resolved: number }>("/bookings/staff/incidents/run-scan", { method: "POST" });
 }
 
+// ---------- Mobile Media Capture Session API ----------
+
+export type MediaCaptureSessionResponse = {
+  sessionId: string;
+  captureToken: string;
+  purpose: string;
+  maxFiles: number;
+  allowVideo: boolean;
+  expiresAt: string;
+};
+
+export type MediaCaptureSessionState = {
+  sessionId: string;
+  purpose: string;
+  maxFiles: number;
+  allowVideo: boolean;
+  urls: string[];
+  expiresAt: string;
+};
+
+export type MobileCaptureTokenMeta = {
+  sessionId: string;
+  userId: string;
+  role: string;
+  purpose: string;
+  maxFiles: number;
+  allowVideo: boolean;
+  uploadedCount: number;
+  remaining: number;
+  expiresAt: string;
+};
+
+export async function createMediaCaptureSession(payload: {
+  purpose: string;
+  maxFiles?: number;
+  allowVideo?: boolean;
+}) {
+  return apiRequest<MediaCaptureSessionResponse>("/realtime/media-sessions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getMediaCaptureSession(sessionId: string) {
+  return apiRequest<MediaCaptureSessionState>(`/realtime/media-sessions/${sessionId}`, {
+    cache: "no-store",
+  });
+}
+
+export async function getMobileCaptureMeta(token: string) {
+  return apiRequest<MobileCaptureTokenMeta>(`/realtime/media-sessions/capture/${encodeURIComponent(token)}`, {
+    authToken: null,
+    cache: "no-store",
+  });
+}
+
+export async function appendMobileCaptureUrl(token: string, url: string) {
+  return apiRequest<{
+    sessionId: string;
+    urls: string[];
+    uploadedCount: number;
+    maxFiles: number;
+    remaining: number;
+  }>(`/realtime/media-sessions/capture/${encodeURIComponent(token)}`, {
+    method: "POST",
+    authToken: null,
+    body: JSON.stringify({ url }),
+  });
+}
+
 

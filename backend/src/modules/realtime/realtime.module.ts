@@ -1,6 +1,8 @@
 import { Module } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { JwtModule } from "@nestjs/jwt";
+import { MediaCaptureController } from "./media-capture.controller";
+import { MediaCaptureService } from "./media-capture.service";
 import { RealtimeGateway } from "./realtime.gateway";
 import { RealtimeService } from "./realtime.service";
 
@@ -18,7 +20,8 @@ import { RealtimeService } from "./realtime.service";
       }),
     }),
   ],
-  providers: [RealtimeGateway, RealtimeService],
-  exports: [RealtimeService],
+  controllers: [MediaCaptureController],
+  providers: [RealtimeGateway, RealtimeService, MediaCaptureService],
+  exports: [RealtimeService, MediaCaptureService],
 })
 export class RealtimeModule {}

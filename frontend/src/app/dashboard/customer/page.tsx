@@ -395,6 +395,8 @@ export default function CustomerDashboardPage() {
     if (!res.success || !res.data) return;
     const data = res.data;
     setBookings(data);
+    setReturnEvidenceBooking((prev) => (prev ? data.find((b) => b.id === prev.id) ?? prev : null));
+    setComplaintBooking((prev) => (prev ? data.find((b) => b.id === prev.id) ?? prev : null));
 
     // Thông báo realtime ngay khi Quản lý vừa duyệt đổi mẫu cho khách đang mở trang.
     const currentApprovedExchanges = data.flatMap((b) =>
@@ -465,6 +467,12 @@ export default function CustomerDashboardPage() {
   }, [refreshBookings]);
 
   useRealtimeInvalidation({ bookings: refreshBookings, refunds: refreshBookings });
+
+  useEffect(() => {
+    const onFocus = () => void refreshBookings();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshBookings]);
 
   async function handleCancel(id: string) {
     setCancellingId(id);
