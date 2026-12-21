@@ -13,6 +13,8 @@ describe('ReviewsController', () => {
     replyToReview: vi.fn().mockResolvedValue({ success: true, data: { id: 'r1' } }),
     reportReview: vi.fn().mockResolvedValue({ success: true, data: { id: 'r1' } }),
     hideReview: vi.fn().mockResolvedValue({ success: true, data: { id: 'r1' } }),
+    unhideReview: vi.fn().mockResolvedValue({ success: true, data: { id: 'r1' } }),
+    dismissReviewReport: vi.fn().mockResolvedValue({ success: true, data: { id: 'r1' } }),
   });
 
   it('delegates create to reviewsService with customerId from request', async () => {
@@ -98,6 +100,12 @@ describe('ReviewsController', () => {
 
     await controller.hideReview('r-1', { reason: 'Vi phạm' });
     expect(service.hideReview).toHaveBeenCalledWith('r-1', 'Vi phạm');
+
+    await controller.unhideReview('r-1');
+    expect(service.unhideReview).toHaveBeenCalledWith('r-1');
+
+    await controller.dismissReviewReport('r-1');
+    expect(service.dismissReviewReport).toHaveBeenCalledWith('r-1');
   });
 });
 

@@ -1,4 +1,4 @@
-import {
+gitimport {
   Controller,
   Get,
   Post,
@@ -15,6 +15,7 @@ import { CreateReviewDto } from './dto/create-review.dto';
 import { UpdateReviewDto } from './dto/update-review.dto';
 import { ReplyReviewDto } from './dto/reply-review.dto';
 import { ReportReviewDto } from './dto/report-review.dto';
+import { HideReviewDto } from './dto/hide-review.dto';
 import { ReviewQueryDto } from './dto/review-query.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -115,7 +116,21 @@ export class ReviewsController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('manager_owner', 'admin')
   @Patch(':id/hide')
-  hideReview(@Param('id') id: string, @Body() body: { reason?: string }) {
+  hideReview(@Param('id') id: string, @Body() body: HideReviewDto) {
     return this.reviewsService.hideReview(id, body.reason);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('manager_owner', 'admin')
+  @Patch(':id/unhide')
+  unhideReview(@Param('id') id: string) {
+    return this.reviewsService.unhideReview(id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('manager_owner', 'admin')
+  @Patch(':id/dismiss-report')
+  dismissReviewReport(@Param('id') id: string) {
+    return this.reviewsService.dismissReviewReport(id);
   }
 }
