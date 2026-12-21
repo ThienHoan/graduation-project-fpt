@@ -42,6 +42,7 @@ import {
   Pencil,
   Eye,
   EyeOff,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 
@@ -1251,7 +1252,7 @@ function SuggestionsTab({ showToast }: { showToast: (k: "success" | "error", m: 
   const [dateFilter, setDateFilter] = useState<DateFilter>(EMPTY_FILTER);
   const [draftFilter, setDraftFilter] = useState<DateFilter>(EMPTY_FILTER);
   const [loading, setLoading] = useState(true);
-  const [actionTarget, setActionTarget] = useState<{ id: string; action: "approve" | "reject" | "deactivate" } | null>(null);
+  const [actionTarget, setActionTarget] = useState<{ id: string; action: "approve" | "approve_absolute" | "reject" | "deactivate" } | null>(null);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<"approve" | "reject" | null>(null);
@@ -1289,9 +1290,11 @@ function SuggestionsTab({ showToast }: { showToast: (k: "success" | "error", m: 
     const res =
       actionTarget.action === "approve"
         ? await approvePricingSuggestion(actionTarget.id)
-        : actionTarget.action === "reject"
-          ? await rejectPricingSuggestion(actionTarget.id)
-          : await deactivatePricingSuggestion(actionTarget.id);
+        : actionTarget.action === "approve_absolute"
+          ? await approvePricingSuggestion(actionTarget.id, true)
+          : actionTarget.action === "reject"
+            ? await rejectPricingSuggestion(actionTarget.id)
+            : await deactivatePricingSuggestion(actionTarget.id);
     setBusy(false);
     setActionTarget(null);
     if (res.success) {
@@ -1299,6 +1302,8 @@ function SuggestionsTab({ showToast }: { showToast: (k: "success" | "error", m: 
         "success",
         actionTarget.action === "approve"
           ? "Đã duyệt đề xuất — tạo price period"
+          : actionTarget.action === "approve_absolute"
+            ? "Đã duyệt tuyệt đối — price period có độ ưu tiên cao nhất"
           : actionTarget.action === "reject"
             ? "Đã từ chối đề xuất"
             : "Đã vô hiệu hóa đề xuất — tắt price period cũ",
@@ -1340,10 +1345,42 @@ function SuggestionsTab({ showToast }: { showToast: (k: "success" | "error", m: 
       return next;
     });
 
-  const pageIds = items.map((s) => s.id);
-  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const pendingPageIds = items.filter((s) => s.status === "pending").map((s) => s.id);
+  const allPageSelected = pendingPageIds.length > 0 && pendingPageIds.every((id) => selected.has(id));
 
   const clearSelection = () => setSelected(new Set());
+
+  // Ô chọn-all ở header: chọn TẤT CẢ đề xuất đang chờ duyệt khớp bộ lọc hiện tại
+  // (mọi trang, không chỉ các dòng pending trên trang này).
+  const handleSelectAllPending = async (checked: boolean) => {
+    if (!checked) {
+      setSelected((prev) => new Set([...prev].filter((id) => !pendingPageIds.includes(id))));
+      return;
+    }
+    setBusy(true);
+    const ids = new Set<string>();
+    let fetchPage = 1;
+    for (;;) {
+      const res = await getPricingSuggestions({
+        status: "pending",
+        search: dateFilter.search || undefined,
+        from: dateFilter.from || undefined,
+        to: dateFilter.to || undefined,
+        page: fetchPage,
+        limit: 100,
+      });
+      if (!res.success || !res.data) {
+        showToast("error", res.message || "Không thể tải danh sách chờ duyệt");
+        setBusy(false);
+        return;
+      }
+      for (const s of res.data.items) ids.add(s.id);
+      if (res.data.items.length === 0 || ids.size >= res.data.total || fetchPage >= 100) break;
+      fetchPage += 1;
+    }
+    setBusy(false);
+    setSelected((prev) => new Set([...prev, ...ids]));
+  };
 
   return (
     <section className="space-y-4">
@@ -1431,11 +1468,10 @@ function SuggestionsTab({ showToast }: { showToast: (k: "success" | "error", m: 
                   <input
                     type="checkbox"
                     checked={allPageSelected}
-                    onChange={(e) => {
-                      if (e.target.checked) setSelected(new Set([...selected, ...pageIds]));
-                      else setSelected(new Set([...selected].filter((id) => !pageIds.includes(id))));
-                    }}
-                    className="h-4 w-4 rounded border-sand text-lotus focus:ring-lotus"
+                    disabled={pendingPageIds.length === 0}
+                    title="Chọn tất cả đề xuất đang chờ duyệt (mọi trang)"
+                    onChange={(e) => void handleSelectAllPending(e.target.checked)}
+                    className="h-4 w-4 rounded border-sand text-lotus focus:ring-lotus disabled:opacity-40"
                   />
                 </th>
                 <th className="py-3 px-4">Trang phục</th>
@@ -1455,8 +1491,10 @@ function SuggestionsTab({ showToast }: { showToast: (k: "success" | "error", m: 
                     <input
                       type="checkbox"
                       checked={selected.has(s.id)}
+                      disabled={s.status !== "pending"}
+                      title={s.status === "pending" ? undefined : "Chỉ đề xuất chờ duyệt mới chọn được"}
                       onChange={() => toggleSelect(s.id)}
-                      className="h-4 w-4 rounded border-sand text-lotus focus:ring-lotus"
+                      className="h-4 w-4 rounded border-sand text-lotus focus:ring-lotus disabled:opacity-40"
                     />
                   </td>
                   <td className="py-3 px-4">
@@ -1485,7 +1523,7 @@ function SuggestionsTab({ showToast }: { showToast: (k: "success" | "error", m: 
                   </td>
                   <td className="py-3 px-4">
                     <div className="text-xs text-stone-600">
-                      Nhu cầu {s.demandPressure != null ? `${Math.round(s.demandPressure * 100)}%` : "—"} · Đặt trước {s.bookingPressure != null ? `${Math.round(s.bookingPressure * 100)}%` : "—"}
+                      Chỉ số nhu cầu: {s.demandPressure != null ? s.demandPressure.toFixed(2).replace(".", ",") : "—"} · Chỉ số đặt trước: {s.bookingPressure != null ? s.bookingPressure.toFixed(2).replace(".", ",") : "—"}
                     </div>
                     {s.calendarName && (
                       <div className="mt-0.5 text-xs text-lotus">
@@ -1518,6 +1556,15 @@ function SuggestionsTab({ showToast }: { showToast: (k: "success" | "error", m: 
                           >
                             <Check className="h-3.5 w-3.5" />
                             Duyệt
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActionTarget({ id: s.id, action: "approve_absolute" })}
+                            title="Duyệt với độ ưu tiên tuyệt đối: price period thắng mọi luật giá tự động trong khoảng ngày"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-lotus px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-oxblood"
+                          >
+                            <Zap className="h-3.5 w-3.5" />
+                            Ưu tiên tuyệt đối
                           </button>
                           <button
                             type="button"
@@ -1584,19 +1631,29 @@ function SuggestionsTab({ showToast }: { showToast: (k: "success" | "error", m: 
         title={
           actionTarget?.action === "approve"
             ? "Duyệt đề xuất"
-            : actionTarget?.action === "reject"
-              ? "Từ chối đề xuất"
-              : "Vô hiệu hóa đề xuất"
+            : actionTarget?.action === "approve_absolute"
+              ? "Duyệt tuyệt đối"
+              : actionTarget?.action === "reject"
+                ? "Từ chối đề xuất"
+                : "Vô hiệu hóa đề xuất"
         }
         message={
           actionTarget?.action === "approve"
             ? "Xác nhận duyệt? Hệ thống sẽ tạo price period (khoảng giá hiệu lực) cho size này trong khoảng ngày đề xuất. Chỉ booking tạo mới chịu ảnh hưởng."
-            : actionTarget?.action === "reject"
-              ? "Xác nhận từ chối đề xuất này? Không có price period nào được tạo."
-              : "Vô hiệu hóa đề xuất này? Price period đã tạo sẽ bị tắt (trống lại khoảng ngày) để có thể duyệt đề xuất mới. Đề xuất không quay về trạng thái chờ duyệt."
+            : actionTarget?.action === "approve_absolute"
+              ? "Xác nhận duyệt với ĐỘ ƯU TIÊN TUYỆT ĐỐI? Price period tạo ra sẽ thắng mọi luật giá tự động trong khoảng ngày đề xuất, kể cả khi hòa mức ưu tiên."
+              : actionTarget?.action === "reject"
+                ? "Xác nhận từ chối đề xuất này? Không có price period nào được tạo."
+                : "Vô hiệu hóa đề xuất này? Price period đã tạo sẽ bị tắt (trống lại khoảng ngày) để có thể duyệt đề xuất mới. Đề xuất không quay về trạng thái chờ duyệt."
         }
         confirmLabel={
-          actionTarget?.action === "approve" ? "Duyệt" : actionTarget?.action === "reject" ? "Từ chối" : "Vô hiệu hóa"
+          actionTarget?.action === "approve"
+            ? "Duyệt"
+            : actionTarget?.action === "approve_absolute"
+              ? "Duyệt tuyệt đối"
+              : actionTarget?.action === "reject"
+                ? "Từ chối"
+                : "Vô hiệu hóa"
         }
         cancelLabel="Hủy"
         danger={actionTarget?.action === "reject"}
@@ -2054,11 +2111,22 @@ function PeriodsTab({ showToast }: { showToast: (k: "success" | "error", m: stri
                   </td>
                   <td className="py-3 px-4 text-right font-semibold text-lotus">{formatVND(p.dailyPrice)}</td>
                   <td className="py-3 px-4">
-                    {p.source !== "owner" && (
-                      <span className={`text-xs font-semibold px-2.5 py-1 rounded ${p.source === "ai_suggestion" ? "bg-amber-50 text-amber-700" : "bg-stone-100 text-stone-600"}`}>
-                        {PERIOD_SOURCE_LABELS[p.source] ?? p.source}
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {p.source !== "owner" && (
+                        <span className={`text-xs font-semibold px-2.5 py-1 rounded ${p.source === "ai_suggestion" ? "bg-amber-50 text-amber-700" : "bg-stone-100 text-stone-600"}`}>
+                          {PERIOD_SOURCE_LABELS[p.source] ?? p.source}
+                        </span>
+                      )}
+                      {(p.priority ?? 0) >= 999999 && (
+                        <span
+                          className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded bg-lotus text-white"
+                          title="Độ ưu tiên tuyệt đối: thắng mọi luật giá tự động (kể cả khi hòa mức ưu tiên)"
+                        >
+                          <Zap className="h-3.5 w-3.5" />
+                          Ưu tiên tuyệt đối
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="py-3 px-4">
                     <span className={statusBadgeClass(p.isActive ? "bg-jade/10 text-jade" : "bg-stone-100 text-stone-500")}>

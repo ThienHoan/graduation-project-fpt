@@ -72,6 +72,44 @@ describe("PriceRulesService.quote", () => {
     expect(q.breakdown.map((b) => b.price)).toEqual([90_000, 130_000]);
   });
 
+  it("rule tự động có priority CAO HƠN period → rule thắng ngày đó", async () => {
+    const svc = makeService([rule({ start_date: d("2026-10-01"), end_date: d("2026-10-31"), percentage: 30, priority: 100 })]);
+    const q = (
+      await svc.quote(
+        [{ ...target, overrides: [{ from: d("2026-10-05"), to: d("2026-10-05"), price: 90_000, priority: 80, source: "ai_suggestion" }] }],
+        d("2026-10-05"),
+        d("2026-10-05"),
+      )
+    ).get("s1")!;
+    expect(q.breakdown.map((b) => b.price)).toEqual([130_000]);
+    expect(q.appliedPriceRule).toMatchObject({ percentage: 30, priority: 100 });
+  });
+
+  it("cùng mức priority giữa AI period và rule → AI thắng", async () => {
+    const svc = makeService([rule({ start_date: d("2026-10-01"), end_date: d("2026-10-31"), percentage: 30, priority: 80 })]);
+    const q = (
+      await svc.quote(
+        [{ ...target, overrides: [{ from: d("2026-10-05"), to: d("2026-10-05"), price: 90_000, priority: 80, source: "ai_suggestion" }] }],
+        d("2026-10-05"),
+        d("2026-10-05"),
+      )
+    ).get("s1")!;
+    expect(q.breakdown.map((b) => b.price)).toEqual([90_000]);
+    expect(q.appliedPriceRule).toMatchObject({ id: "manual", name: "Giá đề xuất AI đã duyệt", priority: 80 });
+  });
+
+  it("AI period có priority CAO HƠN rule → AI thắng", async () => {
+    const svc = makeService([rule({ start_date: d("2026-10-01"), end_date: d("2026-10-31"), percentage: 30, priority: 40 })]);
+    const q = (
+      await svc.quote(
+        [{ ...target, overrides: [{ from: d("2026-10-05"), to: d("2026-10-05"), price: 90_000, priority: 80, source: "ai_suggestion" }] }],
+        d("2026-10-05"),
+        d("2026-10-05"),
+      )
+    ).get("s1")!;
+    expect(q.breakdown.map((b) => b.price)).toEqual([90_000]);
+  });
+
   it("cộng số tiền cố định và không âm", async () => {
     const svc = makeService([rule({ start_date: d("2026-10-01"), end_date: d("2026-10-31"), fixed_amount: -500_000 })]);
     const q = (await svc.quote([target], d("2026-10-05"), d("2026-10-05"))).get("s1")!;

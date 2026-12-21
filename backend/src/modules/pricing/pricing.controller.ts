@@ -19,6 +19,7 @@ import { CreatePriceCalendarDto } from "./dto/create-price-calendar.dto";
 import { CreateSuggestionDto } from "./dto/create-suggestion.dto";
 import { UpdatePriceCalendarDto } from "./dto/update-price-calendar.dto";
 import { UpdateSuggestionPriceDto } from "./dto/update-suggestion-price.dto";
+import { ApproveSuggestionDto } from "./dto/approve-suggestion.dto";
 import { GenerateSuggestionsDto } from "./dto/generate-suggestions.dto";
 import { ListSuggestionsQueryDto } from "./dto/list-suggestions-query.dto";
 import { BulkSuggestionActionDto } from "./dto/bulk-suggestion-action.dto";
@@ -130,8 +131,9 @@ export class PricingController {
   approveSuggestion(
     @CurrentUser() actor: AuthenticatedUser,
     @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: ApproveSuggestionDto,
   ) {
-    return this.pricing.approveSuggestion(id, actor);
+    return this.pricing.approveSuggestion(id, actor, dto);
   }
 
   @Post("suggestions/:id/reject")

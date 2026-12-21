@@ -3147,6 +3147,8 @@ export type PricePeriodEntry = {
   fromDate: string;
   toDate: string;
   dailyPrice: number;
+  /** Độ ưu tiên của period khi so với luật giá tự động (999999 = tuyệt đối). */
+  priority?: number;
   source: "base" | "ai_suggestion" | "owner";
   sourceSuggestionId: string | null;
   occasionType: string | null;
@@ -3303,8 +3305,11 @@ export async function updatePricingSuggestionPrice(id: string, validPrice: numbe
   });
 }
 
-export async function approvePricingSuggestion(id: string) {
-  return apiRequest<{ id: string; status: string }>(`/pricing/suggestions/${id}/approve`, { method: "POST" });
+export async function approvePricingSuggestion(id: string, absolutePriority = false) {
+  return apiRequest<{ id: string; status: string }>(`/pricing/suggestions/${id}/approve`, {
+    method: "POST",
+    body: JSON.stringify({ absolutePriority }),
+  });
 }
 
 export async function rejectPricingSuggestion(id: string) {

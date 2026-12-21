@@ -730,6 +730,9 @@ model price_periods {
   from_date            DateTime            @db.Date
   to_date              DateTime            @db.Date
   daily_price          Decimal             @db.Decimal(12, 2)
+  /// Độ ưu tiên khi so với price_rules cùng ngày (cao hơn thắng, hòa thì period thắng).
+  /// 0 = chưa đặt (hệ thống suy ra từ source/calendar như trước); 999999 = ưu tiên tuyệt đối.
+  priority             Int                 @default(0)
   source               price_period_source @default(ai_suggestion)
   source_suggestion_id String?             @db.Uuid
   is_active            Boolean             @default(true)

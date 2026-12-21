@@ -43,8 +43,12 @@ export type SizePriceTarget = {
   garmentId: string;
   categoryId: string | null;
   basePrice: number;
-  /** Giá chốt thủ công (price_periods đã duyệt) — thắng mọi rule tự động trong ngày đó */
-  overrides?: Array<{ from: Date; to: Date; price: number }>;
+  /**
+   * Giá theo price_period đã duyệt. So với rule tự động cùng ngày theo `priority`:
+   * bên cao hơn thắng; hòa nhau thì period thắng (đề xuất AI tạo được duyệt thắng rule).
+   * Không truyền priority = coi như tuyệt đối (giữ hành vi cũ cho period thủ công).
+   */
+  overrides?: Array<{ from: Date; to: Date; price: number; priority?: number; source?: string | null }>;
 };
 
 export type DailyPriceBreakdown = {
@@ -211,16 +215,20 @@ export class PriceRulesService {
       let total = 0;
       for (const day of dayList) {
         const override = target.overrides?.find((o) => o.from <= day && o.to >= day);
-        const rule = override ? null : this.pickRule(rules, day, target);
-        const price = override ? override.price : this.applyRule(target.basePrice, rule);
-        const applied: AppliedPriceRule | null = override
+        const rule = this.pickRule(rules, day, target);
+        // So độ ưu tiên: period cao hơn rule thì period thắng, rule cao hơn thì rule thắng,
+        // hòa nhau period thắng (AI tạo được duyệt thắng rule tự động).
+        const overridePriority = override ? (override.priority ?? Number.MAX_SAFE_INTEGER) : null;
+        const useOverride = !!override && (!rule || overridePriority! >= rule.priority);
+        const price = useOverride ? override!.price : this.applyRule(target.basePrice, rule);
+        const applied: AppliedPriceRule | null = useOverride
           ? {
               id: "manual",
-              name: "Giá điều chỉnh thủ công",
+              name: override!.source === "ai_suggestion" ? "Giá đề xuất AI đã duyệt" : "Giá điều chỉnh thủ công",
               ruleType: "store_program",
               percentage: null,
               fixedAmount: null,
-              priority: Number.MAX_SAFE_INTEGER,
+              priority: overridePriority!,
             }
           : rule
             ? this.toApplied(rule)
