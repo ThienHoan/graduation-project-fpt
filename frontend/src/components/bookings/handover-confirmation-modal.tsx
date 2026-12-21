@@ -77,6 +77,9 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
       booking.handover?.status === "PENDING",
   );
 
+  const bookingId = booking?.id ?? null;
+  const bookingHandoverStatus = booking?.handover?.status ?? null;
+
   useEffect(() => {
     if (!booking) return;
     const session = readStoredSession();
@@ -111,7 +114,9 @@ export function HandoverConfirmationModal({ booking, onClose, onCompleted, onErr
     setPhase1LightboxIndex(null);
     setSubmitting(null);
     setFormError(null);
-  }, [booking]);
+    // Chỉ reset khi mở đơn khác hoặc trạng thái bàn giao đổi, tránh mất ảnh khi background refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookingId, bookingHandoverStatus]);
 
   const normalizedImages = useMemo(
     () => imageUrls.map((url) => url.trim()).filter(Boolean),

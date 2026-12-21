@@ -107,11 +107,41 @@ function bearerToken(request: NextRequest) {
   return token.length > 0 ? token : null;
 }
 
-async function authenticate(request: NextRequest): Promise<Identity | NextResponse> {
+async function authenticate(request: NextRequest, requestedUploadPurpose?: UploadPurpose | null): Promise<Identity | NextResponse> {
+  const apiBase = (process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api").replace(/\/$/, "");
+  const captureToken = request.headers.get("x-capture-token")?.trim();
+  if (captureToken) {
+    try {
+      const response = await fetch(`${apiBase}/realtime/media-sessions/capture/${encodeURIComponent(captureToken)}`, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) return errorResponse("Mã QR chụp ảnh không hợp lệ hoặc đã hết hạn.", 401);
+      const payload = (await response.json()) as {
+        success?: boolean;
+        data?: { userId?: string; role?: AppRole; purpose?: string };
+      };
+      const meta = payload.data;
+      if (
+        !payload.success ||
+        !meta ||
+        typeof meta.userId !== "string" ||
+        !["customer", "staff", "manager_owner", "admin"].includes(meta.role ?? "")
+      ) {
+        return errorResponse("Mã QR chụp ảnh không hợp lệ.", 401);
+      }
+      if (requestedUploadPurpose && meta.purpose !== requestedUploadPurpose) {
+        return errorResponse("Mục đích tải tệp không khớp với mã QR.", 403);
+      }
+      return { id: meta.userId, role: meta.role as AppRole, isActive: true };
+    } catch {
+      return errorResponse("Authentication unavailable", 503);
+    }
+  }
+
   const token = bearerToken(request);
   if (!token) return errorResponse("Authentication required", 401);
 
-  const apiBase = (process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api").replace(/\/$/, "");
   try {
     const response = await fetch(`${apiBase}/auth/me`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -172,12 +202,12 @@ function isResponse(value: Identity | NextResponse): value is NextResponse {
 }
 
 export async function POST(req: NextRequest) {
-  const identity = await authenticate(req);
-  if (isResponse(identity)) return identity;
-
   try {
     const data = await req.formData();
     const purpose = requestedPurpose(data);
+    const identity = await authenticate(req, purpose);
+    if (isResponse(identity)) return identity;
+
     const policy = purpose ? policies()[purpose] : null;
     const file = data.get("file");
     if (!policy || !file || typeof file === "string") return errorResponse("Invalid upload purpose or file", 400);

@@ -390,9 +390,13 @@ export default function StaffBookingManagementPage() {
           : () => getStaffAllBookings(statusFilter ? { status: statusFilter } : undefined);
     const res = await fetcher();
     if (res.success && res.data) {
-      setBookings(res.data);
+      const nextBookings = res.data;
+      setBookings(nextBookings);
+      setHandoverBooking((prev) => (prev ? nextBookings.find((b) => b.id === prev.id) ?? prev : null));
+      setDispatchBooking((prev) => (prev ? nextBookings.find((b) => b.id === prev.id) ?? prev : null));
+      setReturnReceiptBooking((prev) => (prev ? nextBookings.find((b) => b.id === prev.id) ?? prev : null));
       if (tab === "pending" || tab === "all") {
-        setPendingCount(res.data.filter((b) => b.status === "pending_confirmation").length);
+        setPendingCount(nextBookings.filter((b) => b.status === "pending_confirmation").length);
       }
     }
   }, [tab, statusFilter]);
@@ -401,6 +405,13 @@ export default function StaffBookingManagementPage() {
     bookings: refreshActiveTab,
     refunds: refreshActiveTab,
   }, tab !== "map");
+
+  useEffect(() => {
+    if (tab === "map") return;
+    const onFocus = () => void refreshActiveTab();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [tab, refreshActiveTab]);
 
   const CONFIRM_REQUIRED = new Set(["cancelled", "rejected", "overdue"]);
 

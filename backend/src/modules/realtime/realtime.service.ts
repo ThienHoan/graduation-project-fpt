@@ -77,6 +77,16 @@ export class RealtimeService {
     this.emitUserInvalidate(customerId, "refunds", payload);
   }
 
+  emitMediaSessionUpdated(
+    userId: string,
+    payload: { sessionId: string; urls: string[]; latestUrl: string },
+  ) {
+    this.server?.to(`user:${userId}`).emit("media-session.updated", {
+      ...payload,
+      occurredAt: new Date().toISOString(),
+    });
+  }
+
   private emitUserInvalidate(userId: string, resource: RealtimeResource, payload: Omit<RealtimeInvalidationPayload, "resource" | "occurredAt" | "audience">) {
     const fullPayload: RealtimeInvalidationPayload = {
       ...payload,

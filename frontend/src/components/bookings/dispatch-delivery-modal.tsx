@@ -43,6 +43,8 @@ export function DispatchDeliveryModal({ booking, onClose, onCompleted, onError }
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const bookingId = booking?.id ?? null;
+
   useEffect(() => {
     if (!booking) return;
     const session = readStoredSession();
@@ -58,7 +60,9 @@ export function DispatchDeliveryModal({ booking, onClose, onCompleted, onError }
     setNote("");
     setSubmitting(false);
     setFormError(null);
-  }, [booking]);
+    // Chỉ reset form khi mở đơn khác, tránh xóa ảnh đang chụp dở khi background refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookingId]);
 
   const normalizedGarmentImages = useMemo(
     () => garmentImages.map((u) => u.trim()).filter(Boolean),
